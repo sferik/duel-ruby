@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report has each benchmark's `improved` timings. A benchmark's verdict
   is `faster` only where it improved. An improvement never changes
   whether a run passes.
+- A plugin's resource can start its server with `w.on_free_port { |port|
+  ... }`, which gives the block a free port and runs it again on another
+  if the server fails because that port was taken first. `w.free_port`
+  chooses a port that's free and lets go of it, so another process can
+  take it before the server listens on it, and on Windows any
+  connection's own end can be given it. When the block fails with a log
+  that says the port was in use (`Address already in use`, or Windows's
+  `Only one usage of each socket address`), what it started is stopped
+  and forgotten, and it runs again, up to 3 times. Duel's PostgreSQL,
+  MySQL, Redis and memcached plugins use it.
+- `Duel::Testing.taking_ports(*calls)` runs its block with the ports
+  that `w.free_port` gives at those calls already taken, to test that a
+  plugin starts its server again on another.
 
 ### Fixed
 

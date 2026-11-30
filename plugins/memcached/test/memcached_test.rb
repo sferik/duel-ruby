@@ -77,6 +77,20 @@ class MemcachedTest < PluginTest
     refute Duel::Memcached::Connection.ready?(server), "stopped with the worker"
   end
 
+  # A port taken before its server listens on it (as another process may
+  # take one, on Windows) is given up for another: the server that
+  # couldn't listen, forgotten, and one started on the next.
+  def test_a_port_taken_first
+    Duel::Testing.taking_ports(0) do |given|
+      worker(config(tcp: true)) do |env|
+        server = env.fetch("DUEL_MEMCACHED_SERVERS")
+
+        assert_equal [2, "127.0.0.1:#{given.last}"], [given.size, server]
+        assert Duel::Memcached::Connection.ready?(server)
+      end
+    end
+  end
+
   # Elsewhere, by default, on a Unix socket.
   def test_on_a_unix_socket_by_default
     unix_sockets!

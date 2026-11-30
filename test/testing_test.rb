@@ -71,6 +71,48 @@ class TestingTest < DuelTest
     assert_equal ["before", nil], [ENV.fetch("DUEL_TESTING_B"), ENV.fetch("DUEL_TESTING_A", nil)], "as it was"
   end
 
+  # The ports Resource#free_port gives at the calls named are taken until
+  # the block's done, by a server that hangs up on whatever connects; the
+  # rest are free. After, free_port takes none, and gives none to it.
+  def test_taking_ports
+    r = Duel::Resource.new(File.join(tmpdir, "w"), "head-1", tmpdir, timeout: 5.0, cache: tmpdir)
+    ports = nil
+    returned = Duel::Testing.taking_ports(1) do |given|
+      ports = Array.new(3) { r.free_port }
+
+      assert_equal ports, given
+      [0, 2].each { |i| TCPServer.new("127.0.0.1", ports.fetch(i)).close }
+      assert_raises(Errno::EADDRINUSE) { TCPServer.new("127.0.0.1", ports.fetch(1)) }
+      assert_equal "", hung_up_on(ports.fetch(1))
+      :returned
+    end
+
+    assert_equal :returned, returned
+    TCPServer.new("127.0.0.1", ports.fetch(1)).close
+    Duel::Testing.taking_ports(0) { nil }
+    TCPServer.new("127.0.0.1", r.free_port).close
+  end
+
+  # A server that hangs up on each connection, on a thread that ends,
+  # with no error, once it's closed.
+  def test_hanging_up
+    port = Duel::Resource.new(File.join(tmpdir, "w"), "head-1", tmpdir, timeout: 5.0, cache: tmpdir).free_port
+    server, thread = Duel::Testing.hanging_up(port)
+
+    assert_equal ["127.0.0.1", port], server.local_address.ip_unpack, "on no other address"
+    assert_equal ["", ""], Array.new(2) { hung_up_on(port) }, "each time"
+    server.close
+
+    assert_nil thread.value
+  end
+
+  # What a connection to +port+ read before it was hung up on.
+  def hung_up_on(port)
+    TCPSocket.new("127.0.0.1", port).read
+  rescue Errno::ECONNRESET
+    ""
+  end
+
   # Each in a directory of its own, short as a lane's (for Unix sockets),
   # removed after.
   def test_prepare_directories

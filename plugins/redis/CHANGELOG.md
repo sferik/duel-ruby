@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A worker's server on a port (`tcp: true`, the default on Windows) no
+  longer fails the run when another process takes its port first. The
+  port was free when Duel chose it, but redis-server only binds it
+  later, and on Windows any connection can be given that port in
+  between. The server then failed with `Could not create server TCP
+  listening socket`. Now it's started again on another port
+  (`w.on_free_port`), up to 3 times. This takes Duel 0.3.2.
+
 ## [0.3.1] - 2026-11-22
 
 No changes of its own: released in step with the other Duel gems.

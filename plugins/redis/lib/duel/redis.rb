@@ -45,20 +45,24 @@ module Duel
       config.prepare(:worker) do |w|
         program = Duel.find_program(server) ||
           w.fail!("no #{server}#{" on the PATH" unless Duel.path?(server)} (give redis-server's path as server:, or DUEL_REDIS_SERVER)")
-        if tcp
-          port = w.free_port
-          listen = ["--port", port.to_s, "--bind", "127.0.0.1"]
-          url = "redis://127.0.0.1:#{port}"
-        else
-          socket = w.path("redis.sock")
-          listen = ["--unixsocket", socket]
-          url = "unix://#{socket}"
+        # The server started, listening as +listen+ says, and its +url+ once
+        # it's ready.
+        serve = lambda do |listen, url|
+          # (Where it listens after OPTIONS, whose port of 0 a port takes the
+          # place of, and +settings+ last: of a directive given twice, the
+          # server takes the last.)
+          w.spawn(program, "--dir", w.dir, *OPTIONS, *listen, *settings.flat_map { |name, value| ["--#{name}", value.to_s] })
+          w.wait_until { Connection.ping(url) }
+          url
         end
-        # (Where it listens after OPTIONS, whose port of 0 a port takes the
-        # place of, and +settings+ last: of a directive given twice, the
-        # server takes the last.)
-        w.spawn(program, "--dir", w.dir, *OPTIONS, *listen, *settings.flat_map { |name, value| ["--#{name}", value.to_s] })
-        w.wait_until { Connection.ping(url) }
+        url =
+          if tcp
+            # (On a port, another if the one it's given is taken first.)
+            w.on_free_port { |port| serve.call(["--port", port.to_s, "--bind", "127.0.0.1"], "redis://127.0.0.1:#{port}") }
+          else
+            socket = w.path("redis.sock")
+            serve.call(["--unixsocket", socket], "unix://#{socket}")
+          end
         ([URL] + env).to_h { |name| [name, url] }
       end
       connection = config.in_worker { |w| Connection.new(url).tap { |redis| w.at_stop { redis.close } } }

@@ -247,6 +247,7 @@ A prepare block can use the following methods:
 | `w.name` | The worker's name, for example `"base-1"`. |
 | `w.dir` | The worker's directory. `w.path("name")` returns the path of a file in it. |
 | `w.free_port` | A free port of 127.0.0.1's, for a server to listen on, rather than on a Unix socket in `w.dir`: another each call, so keep the one you give the server. |
+| `w.on_free_port { \|port\| ... }` | Yields a free port to a block that starts a server on it and waits until it's ready, and returns what the block returns. A port is free only when it's chosen, and another process can take it before the server listens on it, which happens on Windows. If the block fails because the server's log says the port was in use, what the block started is stopped, and the block runs again on another port, up to 3 times. Prefer it to `w.free_port`. |
 | `w.root` | The tree of the version that the worker runs. |
 | `w.ruby` | The path of the Ruby that the version runs on. See [Run each version on its own Ruby](#run-each-version-on-its-own-ruby). |
 | `w.env` | The version's environment variables. See the following paragraph. |

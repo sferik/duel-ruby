@@ -116,6 +116,74 @@ class ResourceTest < DuelTest
     TCPServer.new("127.0.0.1", ports.last).close
   end
 
+  # A server whose port was taken before it listened on it (here by the
+  # test, as another process would on Windows) is stopped, with what it
+  # started, and started again on another port. What was started before
+  # is left alone.
+  def test_a_server_on_a_port_taken_first
+    r = resource
+    stopped = []
+    r.spawn(*ruby("sleep"), log: "before")
+    r.at_stop { stopped << :before }
+    taken = nil
+    ports = []
+    port = r.on_free_port do |free|
+      ports << free
+      taken ||= TCPServer.new("127.0.0.1", free)
+      r.at_stop { stopped << free }
+      r.spawn(*ruby("require 'socket'; TCPServer.new('127.0.0.1', #{free}); puts 'listening'; $stdout.flush; sleep"), log: "server")
+      r.wait_until { logged(r.path("server.log")).include?("listening") }
+      free
+    end
+    processes = r.instance_variable_get(:@processes)
+
+    assert_equal 2, ports.size
+    assert_equal ports.last, port
+    assert_equal [ports.first], stopped, "the first try's at_stop block, and not the one before"
+    assert_equal %w[before server], processes.map(&:program), "the first try's server forgotten"
+    assert processes.all? { |process| process.child.alive? }
+    assert_match Duel::Resource::PORT_TAKEN, logged(r.path("server.log")), "what the first try said, kept"
+    r.stop
+
+    assert_equal [ports.first, ports.last, :before], stopped
+  ensure
+    taken&.close
+  end
+
+  # It gives up after PORT_TRIES ports, each taken, with the last
+  # failure.
+  def test_every_port_taken
+    r = resource
+    ports = []
+    error = assert_raises(Duel::Failed) do
+      r.on_free_port { |port| r.fail!("Address already in use: #{(ports << port).size}") }
+    end
+
+    assert_equal Duel::Resource::PORT_TRIES, ports.size
+    assert_equal "head-1's resource: Address already in use: 3", error.message
+  end
+
+  # A failure for any other reason, or what isn't a failure of a
+  # resource's, is the block's own: it's run once.
+  def test_another_failure_on_a_free_port
+    r = resource
+    tries = 0
+    error = assert_raises(Duel::Failed) { r.on_free_port { (tries += 1) && r.fail!("no postgres") } }
+
+    assert_equal ["head-1's resource: no postgres", 1], [error.message, tries]
+    assert_raises(Errno::EADDRINUSE) { r.on_free_port { (tries += 1) && raise(Errno::EADDRINUSE) } }
+    assert_equal 2, tries
+  end
+
+  # What a server says when its port was taken first: Unix's words, and
+  # Windows's.
+  def test_what_a_port_taken_says
+    assert_match Duel::Resource::PORT_TAKEN, 'could not bind IPv4 address "127.0.0.1": Address already in use'
+    assert_match Duel::Resource::PORT_TAKEN,
+      'could not bind IPv4 address "127.0.0.1": Only one usage of each socket address (protocol/network address/port) is normally permitted.'
+    refute_match Duel::Resource::PORT_TAKEN, "could not bind IPv4 address \"127.0.0.1\": Permission denied"
+  end
+
   # Its version's Ruby (the runner's, by default), and its version's
   # environment for what it runs, under a command's own.
   def test_its_versions_ruby_and_environment

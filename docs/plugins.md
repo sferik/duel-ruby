@@ -95,12 +95,15 @@ When you write a plugin, follow these guidelines:
   (or `c.processes`) given would run more. A version of Duel before
   0.3.1 ignores it.
 - If a worker's server listens on a Unix socket in `w.dir`, give the
-  plugin an option to listen on `w.free_port` instead, and default it to
+  plugin an option to listen on a port instead, and default it to
   where `Duel.unix_sockets?` is false, for example
   `def self.configure(config, tcp: !Duel.unix_sockets?)`. It's false on
   Windows, where a server's own build often has Unix sockets that Ruby
   can't reach, and where Ruby has no Unix sockets at all (JRuby on
-  Windows).
+  Windows). Start the server, and wait until it's ready, inside
+  `w.on_free_port { |port| ... }`, so that a server whose port another
+  process took first is started again on another. A version of Duel
+  before 0.3.2 has `w.free_port` alone.
 - If the plugin does something differently on Windows, ask
   `Duel.windows?`, for example
   `def self.configure(config, pg_ctl: Duel.windows?)`, not
@@ -385,6 +388,13 @@ Duel::Testing.compare(base, candidate).passed? # whole comparisons, in workers
   worker's metric instances. Check what a worker holds, such as a
   subscription or an open connection, inside the block: after a
   `measure` of its own, a worker has ended.
+- `taking_ports(*calls) { |given| ... }`: runs its block with the
+  ports that `w.free_port` gives at the numbered calls (0 is the first)
+  already taken, each by a server that hangs up on whatever connects,
+  to test that a plugin starts its server again on another port (see
+  `w.on_free_port`). Its block gets the ports given so far:
+  `taking_ports(0) { |given| prepare(config) { ... } }` takes the
+  first, and the server should end up on `given.last`.
 - `project(dir, files)`: writes a small project of the given files.
 - `compare(base, candidate)`: compares two projects in workers. See the
   following paragraphs.

@@ -47,18 +47,23 @@ module Duel
       config.prepare(:worker) do |w|
         program = Duel.find_program(server) ||
           w.fail!("no #{server}#{" on the PATH" unless Duel.path?(server)} (give memcached's path as server:, or DUEL_MEMCACHED_SERVER)")
-        if tcp
-          port = w.free_port
-          listen = ["-l", "127.0.0.1", "-p", port.to_s]
-          address = "127.0.0.1:#{port}"
-        else
-          address = w.path("memcached.sock")
-          listen = ["-s", address]
+        # The server started, listening as +listen+ says, and its +address+
+        # once it's ready.
+        serve = lambda do |listen, address|
+          # (+settings+ last: of an option given twice, the server takes the
+          # last.)
+          w.spawn(program, *listen, "-m", "32", "-t", "1", *settings.map { |name, value| (value == true) ? "--#{name}" : "--#{name}=#{value}" })
+          w.wait_until { Connection.ready?(address) }
+          address
         end
-        # (+settings+ last: of an option given twice, the server takes the
-        # last.)
-        w.spawn(program, *listen, "-m", "32", "-t", "1", *settings.map { |name, value| (value == true) ? "--#{name}" : "--#{name}=#{value}" })
-        w.wait_until { Connection.ready?(address) }
+        address =
+          if tcp
+            # (On a port, another if the one it's given is taken first.)
+            w.on_free_port { |port| serve.call(["-l", "127.0.0.1", "-p", port.to_s], "127.0.0.1:#{port}") }
+          else
+            socket = w.path("memcached.sock")
+            serve.call(["-s", socket], socket)
+          end
         ([SERVERS] + env).to_h { |name| [name, address] }
       end
       connection = config.in_worker { |w| Connection.new(servers).tap { |memcached| w.at_stop { memcached.close } } }

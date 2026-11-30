@@ -612,6 +612,21 @@ class MySQLTest < PluginTest
     refute Duel::MySQL::Connection.ping(address), "stopped with the worker"
   end
 
+  # A port taken before its server listens on it (as another process may
+  # take one, on Windows) is given up for another: the server that
+  # couldn't listen, forgotten, and one started on the next, its URL and
+  # port the next's.
+  def test_a_port_taken_first
+    Duel::Testing.taking_ports(0) do |given|
+      prepare(config(tcp: true)) do |env|
+        port = given.last
+
+        assert_equal [2, "mysql2://root@127.0.0.1:#{port}/duel", port.to_s], [given.size, *env.values_at("DUEL_MYSQL_URL", "MYSQL_TCP_PORT")]
+        assert_equal [[port]], query("SELECT @@port")
+      end
+    end
+  end
+
   # On Windows, by default.
   def test_on_a_port_on_windows
     windows = Duel.method(:windows?)

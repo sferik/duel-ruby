@@ -73,6 +73,54 @@ module Duel
       end
     end
 
+    # Runs the block with the ports Resource#free_port gives at its calls
+    # numbered +calls+ (0 is the first) taken before a server can listen
+    # on them, as another process may take one (on Windows, any
+    # connection's own end may be given it), to test that a server is
+    # started again on another (see Resource#on_free_port). Each is held
+    # by a server of its own that hangs up on whatever connects, so a
+    # server's check that it's ready says it isn't, at once. (A socket
+    # bound to it alone, as a connection's end is, would do as well, but
+    # on macOS, a connection to it waits seconds to fail.) Yields the
+    # ports given, so far.
+    #
+    #   Duel::Testing.taking_ports(0) do |given|
+    #     Duel::Testing.prepare(config) { |env| env.fetch("MY_PORT") } # => given.last.to_s
+    #   end
+    def taking_ports(*calls)
+      free_port = Resource.instance_method(:free_port)
+      taken = [] #: Array[[TCPServer, Thread]]
+      given = [] #: Array[Integer]
+      Resource.define_method(:free_port) do
+        port = free_port.bind_call(self)
+        taken << Testing.hanging_up(port) if calls.include?(given.size)
+        given << port
+        port
+      end
+      begin
+        yield given
+      ensure
+        Resource.define_method(:free_port, free_port)
+        # (A server's thread ends as it's closed.)
+        taken.each { |server, _thread| server.close }
+      end
+    end
+
+    # A server on +port+ that hangs up on each connection, until it's
+    # closed, and the thread it does so on.
+    # @api private
+    def hanging_up(port)
+      # (RBS's TCPServer.new takes a port alone, but Ruby's takes the host
+      # before it.)
+      server = TCPServer.new(Control::HOST, port) # steep:ignore UnexpectedPositionalArgument
+      thread = Thread.new do
+        loop { server.accept.close }
+      rescue IOError, SystemCallError # (closed)
+        nil
+      end
+      [server, thread]
+    end
+
     # Runs the block with +env+ set, and the environment as it was after.
     # @api private
     def with_env(env)

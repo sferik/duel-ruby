@@ -81,6 +81,20 @@ class RedisTest < PluginTest
     refute Duel::Redis::Connection.ping(url), "stopped with the worker"
   end
 
+  # A port taken before its server listens on it (as another process may
+  # take one, on Windows) is given up for another: the server that
+  # couldn't listen, forgotten, and one started on the next.
+  def test_a_port_taken_first
+    Duel::Testing.taking_ports(0) do |given|
+      Duel::Testing.prepare(config(tcp: true)) do |env|
+        url = env.fetch("DUEL_REDIS_URL")
+
+        assert_equal [2, "redis://127.0.0.1:#{given.last}"], [given.size, url]
+        assert Duel::Redis::Connection.ping(url)
+      end
+    end
+  end
+
   # Elsewhere, by default, on a Unix socket.
   def test_on_a_unix_socket_by_default
     unix_sockets!

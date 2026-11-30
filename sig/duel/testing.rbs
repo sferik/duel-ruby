@@ -60,6 +60,17 @@ module Duel
     # @api private
     def with_env: [T] (Hash[String, String?] env) { () -> T } -> T
 
+    # Runs the block with the ports Resource#free_port gives at its calls
+    # numbered +calls+ taken before a server can listen on them, each held
+    # by a server that hangs up on whatever connects. Yields the ports
+    # given, so far.
+    def taking_ports: [T] (*Integer calls) { (Array[Integer] given) -> T } -> T
+
+    # A server on +port+ that hangs up on each connection, until it's
+    # closed, and the thread it does so on.
+    # @api private
+    def hanging_up: (Integer port) -> [TCPServer, Thread]
+
     # Each config's worker's Stops.
     # @api private
     STOPS: Hash[Config, Stops]

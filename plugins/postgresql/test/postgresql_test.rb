@@ -235,6 +235,34 @@ class PostgreSQLTest < PluginTest
     end
   end
 
+  # A port taken before its server listens on it (as another process may
+  # take one, on Windows) is given up for another: the one pg_ctl starts
+  # the cluster's server on as it's built, and the worker's.
+  def test_a_port_taken_first
+    Duel::Testing.taking_ports(0, 2) do |given|
+      prepare(config(pg_ctl: true, tcp: true), cache: File.join(@dir, "cache")) do |env|
+        assert_equal 4, given.size, "two tries each"
+        assert_equal given.last.to_s, env.fetch("PGPORT")
+        data = query("SELECT current_setting('port'), current_setting('data_directory')").first
+
+        assert_equal given.last.to_s, data.shift
+        assert_match Duel::Resource::PORT_TAKEN, File.read(File.join(File.dirname(data.first), "postgres.log")), "what the first try said"
+      end
+    end
+  end
+
+  # And a server postgres's own: started again, the one that failed
+  # forgotten.
+  def test_a_port_taken_first_without_pg_ctl
+    unix!
+    Duel::Testing.taking_ports(0) do |given|
+      prepare(config(tcp: true, pg_ctl: false)) do |env|
+        assert_equal [2, given.last.to_s], [given.size, env.fetch("PGPORT")]
+        assert_equal [[given.last.to_s]], query("SELECT current_setting('port')")
+      end
+    end
+  end
+
   # A server's programs: the real directory of the postgres on the PATH
   # (the initdb on the PATH may be another version's), or at a path, or
   # of the newest Debian's.

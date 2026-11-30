@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A worker's server on a port (`tcp: true`, the default on Windows) no
+  longer fails the run when another process takes its port first. The
+  port was free when Duel chose it, but postgres only binds it later,
+  and on Windows any connection can be given that port in between. The
+  server then failed with `could not bind IPv4 address "127.0.0.1": Only
+  one usage of each socket address`. Now it's started again on another
+  port (`w.on_free_port`), up to 3 times. The same goes for the server
+  that pg_ctl starts to build the cluster that each worker's copies.
+  This takes Duel 0.3.2.
+
 ## [0.3.1] - 2026-11-22
 
 ### Fixed

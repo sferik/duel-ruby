@@ -145,6 +145,47 @@ module Duel
       end
     end
 
+    # How many ports #on_free_port gives a server before it gives up.
+    # @api private
+    PORT_TRIES = 3
+
+    # What a server says (in the end of its log, which a failure shows)
+    # when the port it was given was taken before it could listen on it:
+    # the system's words for EADDRINUSE, on Unix (and in Cygwin's and
+    # MSYS2's builds), and on Windows.
+    # @api private
+    PORT_TAKEN = /Address already in use|Only one usage of each socket address/
+
+    # Yields a free port (see #free_port) for the block to start a server
+    # on, and returns what the block returns. A port is free only when
+    # it's chosen: another process can take it before the server listens
+    # on it (on Windows, any connection's own end may be given it). If the
+    # block fails because it was (PORT_TAKEN), what the block started is
+    # stopped (its #at_stop blocks run, and its processes are stopped and
+    # forgotten), and it's run again on another port, up to PORT_TRIES
+    # times. Any other failure is the block's own.
+    #
+    #   port = w.on_free_port do |port|
+    #     w.spawn("memcached", "-l", "127.0.0.1", "-p", port.to_s)
+    #     w.wait_until { ready?(port) }
+    #     port
+    #   end
+    def on_free_port
+      tries = 1
+      processes = @processes.size
+      stops = @stops.size
+      begin
+        yield free_port
+      rescue Failed => e
+        raise unless tries < PORT_TRIES && e.message.match?(PORT_TAKEN)
+
+        # (Its log keeps what it said, which the next try adds to.)
+        stop_from(processes, stops)
+        tries += 1
+        retry
+      end
+    end
+
     # A directory built once, by the block, for every worker of this run
     # and later ones (a database's initial files, say, for each worker to
     # copy): the first that asks for +key+ builds it, in a directory the
@@ -220,15 +261,22 @@ module Duel
 
     # Stops it: the at_stop blocks, last first, then each process.
     # @api private
-    def stop
-      @stops.reverse_each(&:call)
-      @processes.each do |process|
+    # mutant:disable -- popping more than there are pops them all, as 0 does
+    def stop = stop_from(0, 0)
+
+    private
+
+    # Stops what it started after its first +processes+ processes and
+    # +stops+ at_stop blocks: those blocks, last first, then those
+    # processes, which it forgets (as #wait_until would take one that
+    # ended for a server that failed).
+    def stop_from(processes, stops)
+      @stops.pop(@stops.size - stops).reverse_each(&:call)
+      @processes.pop(@processes.size - processes).each do |process|
         process.child.signal(process.stop_signal)
         process.child.stop(STOP_WAIT)
       end
     end
-
-    private
 
     # Builds +dir+ in a directory of its own, then renames it into place:
     # if another run got there first, its build stands.

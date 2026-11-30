@@ -93,34 +93,46 @@ module Duel
         data = w.path("data")
         cluster = Cluster.new(w, programs, pg_ctl: pg_ctl)
         cluster.create(data)
-        host, port, listen = tcp ? ["127.0.0.1", w.free_port, TCP] : [w.dir, PORT, {"unix_socket_directories" => w.dir}]
-        # (+settings+' last: of a setting given twice, postgres takes the
-        # last.)
-        all = SETTINGS.merge(listen, "port" => port).merge(settings)
-        if pg_ctl
-          # (Its settings in its postgresql.conf, as pg_ctl takes no
-          # others whole.)
-          cluster.start(data, all)
-          w.at_stop { cluster.stop(data) }
-        else
-          # (Stopped by INT: its clients are disconnected, not waited for, as
-          # TERM would.)
-          w.spawn(File.join(programs, "postgres"), "-D", data, *all.flat_map { |name, value| ["-c", "#{name}=#{value}"] }, stop_signal: "INT")
-        end
-        # (The user in the query, with no authority at all: Ruby's URI, which
-        # Rails parses DATABASE_URL with, takes a user without a host for
-        # a malformed host.)
-        url = "postgres:///#{DATABASE}?host=#{host}&port=#{port}&user=#{USER}"
-        begin
-          w.wait_until { PG::Connection.ping(url) == PG::PQPING_OK }
-        rescue Failed
-          # (Its log, which pg_ctl writes too, is there by then.)
-          log = w.path("postgres.log")
-          raise unless File.read(log).include?(NO_SEGMENT)
+        # The server started, listening on +host+ and +port+ (+listen+'s
+        # settings), and its URL once it's ready.
+        serve = lambda do |host, port, listen|
+          # (+settings+' last: of a setting given twice, postgres takes the
+          # last.)
+          all = SETTINGS.merge(listen, "port" => port).merge(settings)
+          if pg_ctl
+            # (Its settings in its postgresql.conf, as pg_ctl takes no
+            # others whole: a try on another port adds them again, and
+            # postgres takes the last.)
+            cluster.start(data, all)
+            w.at_stop { cluster.stop(data) }
+          else
+            # (Stopped by INT: its clients are disconnected, not waited for, as
+            # TERM would.)
+            w.spawn(File.join(programs, "postgres"), "-D", data, *all.flat_map { |name, value| ["-c", "#{name}=#{value}"] }, stop_signal: "INT")
+          end
+          # (The user in the query, with no authority at all: Ruby's URI, which
+          # Rails parses DATABASE_URL with, takes a user without a host for
+          # a malformed host.)
+          url = "postgres:///#{DATABASE}?host=#{host}&port=#{port}&user=#{USER}"
+          begin
+            w.wait_until { PG::Connection.ping(url) == PG::PQPING_OK }
+          rescue Failed
+            # (Its log, which pg_ctl writes too, is there by then.)
+            log = w.path("postgres.log")
+            raise unless File.read(log).include?(NO_SEGMENT)
 
-          w.fail!("postgres couldn't make its System V shared memory segment, which each server takes one of (macOS allows 32 in all): " \
-            "run fewer workers at once (--processes, DUEL_PROCESSES or c.processes, and --jobs)", log:)
-        end
+            w.fail!("postgres couldn't make its System V shared memory segment, which each server takes one of (macOS allows 32 in all): " \
+              "run fewer workers at once (--processes, DUEL_PROCESSES or c.processes, and --jobs)", log:)
+          end
+          [host, port, url]
+        end #: ^(String, Integer, Hash[String, String]) -> [String, Integer, String]
+        # (On a port, another if the one it's given is taken first.)
+        host, port, url =
+          if tcp
+            w.on_free_port { |free| serve.call("127.0.0.1", free, TCP) }
+          else
+            serve.call(w.dir, PORT, {"unix_socket_directories" => w.dir})
+          end
         run(url, sql) if sql
         {URL => url, "PGHOST" => host, "PGPORT" => port.to_s, "PGUSER" => USER, "PGDATABASE" => DATABASE}
           .merge(env.to_h { |name| [name, url] })
@@ -522,8 +534,10 @@ module Duel
       def make_with_pg_ctl(dir)
         data = File.join(dir, PG_CTL)
         initdb(data)
-        port = @resource.free_port
-        start(data, TCP.merge("port" => port))
+        port = @resource.on_free_port do |free|
+          start(data, TCP.merge("port" => free))
+          free
+        end
         begin
           url = "postgres://#{USER}@127.0.0.1:#{port}"
           # (In the user's own database, postgres, which initdb made.)

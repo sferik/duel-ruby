@@ -90,6 +90,19 @@ module Duel
     # on: another each call.
     def free_port: () -> Integer
 
+    # How many ports #on_free_port gives a server before it gives up.
+    # @api private
+    PORT_TRIES: Integer
+
+    # What a server says when the port it was given was taken first.
+    # @api private
+    PORT_TAKEN: Regexp
+
+    # Yields a free port for the block to start a server on, and returns
+    # what the block returns: if it fails because the port was taken
+    # first, what it started is stopped, and it's run again on another.
+    def on_free_port: [T] () { (Integer port) -> T } -> T
+
     # A directory built once, by the block, for every worker of this run
     # and later ones. The first that asks for +key+ builds it.
     def cached: (String key) { (String dir) -> void } -> String
@@ -120,6 +133,10 @@ module Duel
 
 
     private
+
+    # Stops what it started after its first +processes+ processes and
+    # +stops+ at_stop blocks, and forgets those processes.
+    def stop_from: (Integer processes, Integer stops) -> void
 
     # Builds +dir+ in a directory of its own, then renames it into place.
     def build: (String dir) { (String building) -> void } -> void

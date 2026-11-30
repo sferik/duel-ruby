@@ -89,16 +89,32 @@ module Duel
         # (A Unix socket even with +tcp+, which MySQL can't do without:
         # its own default's in a directory of the system's.)
         socket = w.path("mysqld.sock")
+        # The server started, listening as +listen+ says, at +address+, once
+        # it's ready.
+        serve = lambda do |listen, address|
+          # (+settings+' last: of an option given twice, mysqld takes the
+          # last.)
+          w.spawn(program, *(DataDir.options(data) + listen), "--pid-file=#{w.path("mysqld.pid")}", "--tmpdir=#{w.dir}", *RUNNING,
+            *settings.map { |name, value| "--#{name}=#{value}" })
+          # (Stopped with SHUTDOWN, before it's killed: on Windows, mysqld is
+          # a monitor, the server its child, which killing it would leave
+          # running.)
+          w.at_stop { shutdown(address) }
+          w.wait_until { Connection.ping(address) }
+        end
         if tcp
-          port = w.free_port
-          listen = ["--port=#{port}", "--bind-address=127.0.0.1", "--socket=#{socket}"]
+          # (On a port, another if the one it's given is taken first.)
+          port = w.on_free_port do |free|
+            serve.call(["--port=#{free}", "--bind-address=127.0.0.1", "--socket=#{socket}"], "127.0.0.1:#{free}")
+            free
+          end
           address = "127.0.0.1:#{port}"
           url = "#{scheme}://#{USER}@#{address}/#{DATABASE}"
           vars = {URL => url, TCP_PORT => port.to_s}
         else
           # (No network at all.)
           address = socket
-          listen = ["--skip-networking", "--socket=#{socket}"]
+          serve.call(["--skip-networking", "--socket=#{socket}"], address)
           url = "#{scheme}://#{USER}@localhost/#{DATABASE}?socket=#{address}"
           vars = {URL => url, SOCKET => address}
         end
@@ -106,15 +122,6 @@ module Duel
         # its port, for 127.0.0.1, and its socket, which it takes for
         # localhost, wherever there's one, even with +tcp+.)
         vars[UNIX_PORT] = socket if Duel.unix_sockets?
-        # (+settings+' last: of an option given twice, mysqld takes the
-        # last.)
-        w.spawn(program, *(DataDir.options(data) + listen), "--pid-file=#{w.path("mysqld.pid")}", "--tmpdir=#{w.dir}", *RUNNING,
-          *settings.map { |name, value| "--#{name}=#{value}" })
-        # (Stopped with SHUTDOWN, before it's killed: on Windows, mysqld is
-        # a monitor, the server its child, which killing it would leave
-        # running.)
-        w.at_stop { shutdown(address) }
-        w.wait_until { Connection.ping(address) }
         run(address, sql) if sql
         vars.merge(env.to_h { |name| [name, url] })
       end
