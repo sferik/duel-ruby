@@ -45,7 +45,7 @@ jobs:
         # No JRuby: its Rails needs JDBC adapters, which lag behind Rails.
         # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
         # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["3.4", "4.0", "ruby-head"]') }}
+        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["3.3", "3.4", "4.0", "ruby-head"]') }}
         rails: [">= 7.2"]
         include: ${{ fromJSON(github.event_name == 'schedule' && '[]' || '[{"ruby-version":"3.4","rails":"~> 7.2.0"},{"ruby-version":"3.4","rails":"~> 8.0.0"}]') }}
     env:
@@ -111,7 +111,7 @@ jobs:
       fail-fast: false
       matrix:
         # Steep runs on CRuby only.
-        ruby-version: ["3.4", "4.0"]
+        ruby-version: ["3.3", "3.4", "4.0"]
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1

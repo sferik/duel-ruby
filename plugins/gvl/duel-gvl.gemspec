@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
     "threads waited for the GVL too, so a change that adds contention fails even when its CPU time doesn't."
   spec.homepage = "https://github.com/sferik/duel-ruby/tree/main/plugins/gvl"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.4"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata = {
     "source_code_uri" => spec.homepage,

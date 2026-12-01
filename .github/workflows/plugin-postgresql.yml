@@ -44,7 +44,7 @@ jobs:
         # The slowest first, so they start before the rest of the queue
         # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
         # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.4", "4.0", "ruby-head"]') }}
+        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.3", "3.4", "4.0", "ruby-head"]') }}
         exclude:
           # The pg gem, a runtime dependency, is a C extension: it doesn't
           # install on JRuby.
@@ -118,7 +118,7 @@ jobs:
       fail-fast: false
       matrix:
         # Steep runs on CRuby only.
-        ruby-version: ["3.4", "4.0"]
+        ruby-version: ["3.3", "3.4", "4.0"]
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1

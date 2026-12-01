@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
     "judged on the Redis CPU time, commands and round trips it took too."
   spec.homepage = "https://github.com/sferik/duel-ruby/tree/main/plugins/redis"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.4"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata = {
     "source_code_uri" => spec.homepage,

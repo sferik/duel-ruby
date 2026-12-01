@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
     "alive after a full garbage collection, so a leak, or a cache that grows with every call, fails."
   spec.homepage = "https://github.com/sferik/duel-ruby/tree/main/plugins/retained"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.4"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata = {
     "source_code_uri" => spec.homepage,

@@ -225,8 +225,9 @@ class WorkerTest < DuelTest
     assert_equal 5, reply.fetch("backtrace").size, "where it went wrong, no more"
     assert_match(/worker_test\.rb/, reply.fetch("backtrace").first)
     assert_equal "KeyError: key not found: \"nope\"", worker.handle("op" => "setup", "name" => "nope").fetch("error")
-    assert_equal 'ArgumentError: unknown request {"op" => "dance", "name" => "x"}',
-      worker.handle("op" => "dance", "name" => "x").fetch("error")
+    unknown = {"op" => "dance", "name" => "x"}
+
+    assert_equal "ArgumentError: unknown request #{unknown.inspect}", worker.handle(unknown).fetch("error")
   end
 
   # Nothing a version could be: in json's own repository, a json of

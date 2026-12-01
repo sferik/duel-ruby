@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Duel::Testing.taking_ports(*calls)` runs its block with the ports
   that `w.free_port` gives at those calls already taken, to test that a
   plugin starts its server again on another.
+- Ruby 3.3 support: Duel needed Ruby 3.4.
 
 ### Fixed
 

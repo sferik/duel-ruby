@@ -35,7 +35,7 @@ jobs:
         # The slowest first, so they start before the rest of the queue
         # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
         # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.4", "4.0", "ruby-head"]') }}
+        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.3", "3.4", "4.0", "ruby-head"]') }}
     steps:
       - uses: actions/checkout@v7
       - id: ruby

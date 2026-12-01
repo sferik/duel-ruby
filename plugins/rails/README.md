@@ -460,5 +460,5 @@ Duel fails the run rather than measure without it.
 
 ## Requirements
 
-duel-rails needs Rails 7.2 or later, and Ruby 3.4 or later. It doesn't
+duel-rails needs Rails 7.2 or later, and Ruby 3.3 or later. It doesn't
 run on JRuby, whose Rails needs JDBC adapters.

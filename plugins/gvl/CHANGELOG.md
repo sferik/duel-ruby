@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Ruby 3.3 support: it needed Ruby 3.4.
+
 ## [0.3.1] - 2026-11-22
 
 No changes of its own: released in step with the other Duel gems.

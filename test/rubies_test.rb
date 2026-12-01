@@ -26,7 +26,7 @@ class RubiesTest < DuelTest
 
   # rbenv, mise and asdf, each with Rubies of its own (and chruby's,
   # under @root/rubies), on a PATH with nothing else of theirs. None is
-  # one the runner could be (Duel needs Ruby 3.4, which JRuby 9.4 isn't),
+  # one the runner could be (Duel needs Ruby 3.3, which JRuby 9.4 isn't),
   # so a version file that asks for one is looked up with the managers.
   def managers
     skip "the managers (rbenv, chruby, mise, asdf) are Unix's" if windows?
@@ -36,7 +36,7 @@ class RubiesTest < DuelTest
     executable(File.join(bin, "mise"), %{case "$1 $2" in "where ruby@3.1") echo "#{@root}/mise/3.1.7";; *) exit 1;; esac})
     executable(File.join(bin, "asdf"), %([ "$1 $2" = "where ruby" ] && [ -d "#{@root}/asdf/$3" ] && echo "#{@root}/asdf/$3" && exit; exit 1))
     ENV["PATH"] = [bin, "/bin", "/usr/bin"].join(File::PATH_SEPARATOR)
-    {rbenv: executable(File.join(@root, "rbenv", "3.3.6", "bin", "ruby")),
+    {rbenv: executable(File.join(@root, "rbenv", "3.2.6", "bin", "ruby")),
      jruby: executable(File.join(@root, "rbenv", "jruby-9.4.14.0", "bin", "jruby")),
      chruby: executable(File.join(@root, "rubies", "ruby-3.2.10", "bin", "ruby")),
      mise: executable(File.join(@root, "mise", "3.1.7", "bin", "ruby")),
@@ -78,12 +78,12 @@ class RubiesTest < DuelTest
   def test_a_version_file
     rubies = managers
 
-    assert_equal rubies.fetch(:rbenv), asked("ruby-3.3.6\n"), "rbenv's, by its name without ruby-"
+    assert_equal rubies.fetch(:rbenv), asked("ruby-3.2.6\n"), "rbenv's, by its name without ruby-"
     assert_equal rubies.fetch(:jruby), asked("jruby-9.4.14.0"), "JRuby's program"
     assert_equal rubies.fetch(:chruby), asked("3.2"), "chruby's"
     assert_equal rubies.fetch(:mise), asked("ruby-3.1"), "mise's"
     assert_equal rubies.fetch(:asdf), asked("ruby-3.0.7"), "asdf's"
-    assert_equal rubies.fetch(:rbenv), asked("ruby 3.3.6\n", file: ".tool-versions")
+    assert_equal rubies.fetch(:rbenv), asked("ruby 3.2.6\n", file: ".tool-versions")
     assert_equal rubies.fetch(:mise), asked(%([tools]\nruby = "3.1"\n), file: "mise.toml")
     error = assert_raises(Duel::Error) { asked("2.9.9") }
 
@@ -113,9 +113,9 @@ class RubiesTest < DuelTest
 
   def test_a_manager_without_the_program
     managers
-    FileUtils.rm_f(File.join(@root, "rbenv", "3.3.6", "bin", "ruby"))
+    FileUtils.rm_f(File.join(@root, "rbenv", "3.2.6", "bin", "ruby"))
 
-    assert_raises(Duel::Error) { asked("3.3.6") }
+    assert_raises(Duel::Error) { asked("3.2.6") }
   end
 
   # The runner's own Ruby, where it's the one asked for, though no

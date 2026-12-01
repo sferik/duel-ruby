@@ -39,7 +39,7 @@ end
 ```
 
 > [!NOTE]
-> It needs CRuby (3.4 or later), and builds a small C extension when it's
+> It needs CRuby (3.3 or later), and builds a small C extension when it's
 > installed. Elsewhere (JRuby and TruffleRuby, which have no GVL, Windows,
 > or no C compiler) it installs without it, and there's no `gvl_wait`.
 

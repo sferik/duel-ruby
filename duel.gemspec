@@ -14,7 +14,7 @@ Gem::Specification.new do |spec|
     "confirmed in fresh processes, so it fails on real regressions, not noise."
   spec.homepage = "https://github.com/sferik/duel-ruby"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.4"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata = {
     "source_code_uri" => spec.homepage,

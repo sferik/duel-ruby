@@ -69,7 +69,7 @@ out are Duel's.
    It adds StackProf to your `Gemfile`, for profiles of regressions, so
    run `bundle install` again.
 
-Duel needs Ruby 3.4 or later. It runs on Linux, macOS and Windows, on
+Duel needs Ruby 3.3 or later. It runs on Linux, macOS and Windows, on
 CRuby and JRuby 10 (and on Linux, TruffleRuby).
 
 ### Windows

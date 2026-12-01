@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Ruby 3.3 support: it needed Ruby 3.4.
+
 ### Fixed
 
 - A worker's server on a port (`tcp: true`, the default on Windows) no
