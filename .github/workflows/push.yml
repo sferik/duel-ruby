@@ -24,7 +24,7 @@ jobs:
         with:
           ruby-version: '3.4'
       # Trusted publishing: RubyGems.org trusts this workflow, no API key.
-      - uses: rubygems/configure-rubygems-credentials@v2.1.0
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
       - name: Update RubyGems
         run: gem update --system
       # The tag must be the version the gem builds as (v0.1.0: 0.1.0).
