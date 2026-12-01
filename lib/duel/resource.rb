@@ -125,6 +125,7 @@ module Duel
       @starter = starter
       @processes = []
       @stops = []
+      @shown = {}
       FileUtils.mkdir_p(dir)
     end
 
@@ -163,11 +164,13 @@ module Duel
     # block fails because it was (PORT_TAKEN), what the block started is
     # stopped (its #at_stop blocks run, and its processes are stopped and
     # forgotten), and it's run again on another port, up to PORT_TRIES
-    # times. Any other failure is the block's own.
+    # times. Any other failure is the block's own. (What took the port may
+    # answer as the block's server would, so wait for what only that
+    # server does: memcached makes its pid file once it has its port.)
     #
     #   port = w.on_free_port do |port|
-    #     w.spawn("memcached", "-l", "127.0.0.1", "-p", port.to_s)
-    #     w.wait_until { ready?(port) }
+    #     w.spawn("memcached", "-l", "127.0.0.1", "-p", port.to_s, "-P", w.path("pid"))
+    #     w.wait_until { File.exist?(w.path("pid")) && ready?(port) }
     #     port
     #   end
     def on_free_port
@@ -179,8 +182,10 @@ module Duel
       rescue Failed => e
         raise unless tries < PORT_TRIES && e.message.match?(PORT_TAKEN)
 
-        # (Its log keeps what it said, which the next try adds to.)
         stop_from(processes, stops)
+        # (Its logs keep what it said, which the next try adds to: that
+        # one's failure shows, and is told by, what it said alone.)
+        @shown = Dir.children(@dir).map { |file| path(file) }.to_h { |file| [file, File.size(file)] }
         tries += 1
         retry
       end
@@ -256,7 +261,7 @@ module Duel
     # Fails, saying it's this resource that did, with the end of +log+ (a
     # path) to say why.
     def fail!(message, log: nil)
-      raise Failed, Spawn.with_tail("#{@name}'s resource: #{message}", log)
+      raise Failed, Spawn.with_tail("#{@name}'s resource: #{message}", log, @shown[log])
     end
 
     # Stops it: the at_stop blocks, last first, then each process.

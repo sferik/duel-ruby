@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection's own end can be given it. When the block fails with a log
   that says the port was in use (`Address already in use`, or Windows's
   `Only one usage of each socket address`), what it started is stopped
-  and forgotten, and it runs again, up to 3 times. Duel's PostgreSQL,
+  and forgotten, and it runs again, up to 3 times. Each try is told by
+  what it said in its log alone. Duel's PostgreSQL,
   MySQL, Redis and memcached plugins use it.
 - `Duel::Testing.taking_ports(*calls)` runs its block with the ports
   that `w.free_port` gives at those calls already taken, to test that a

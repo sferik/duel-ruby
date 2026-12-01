@@ -185,6 +185,9 @@ module Duel
       # On Windows, gives the user the cluster in +data+.
       def self.grant: (Resource resource, String data, ?windows: bool) -> void
 
+      # Whether the cluster in +data+ has a server that's ready.
+      def self.ready?: (String data) -> bool
+
       # Starts a server on the cluster in +data+ with pg_ctl, with
       # +settings+, once it's ready.
       def start: (String data, Hash[String | Symbol, String | Integer] settings) -> void

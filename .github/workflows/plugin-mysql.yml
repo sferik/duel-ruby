@@ -225,7 +225,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # (Duel::MySQL.configure takes most of 20 minutes alone, as each of its
+    # mutations starts servers, and those that keep one from getting ready
+    # wait for it.)
+    timeout-minutes: 30
     env:
       COVERAGE: "false"
       # Subjects a runner takes, sized so a shard of the slowest stays well

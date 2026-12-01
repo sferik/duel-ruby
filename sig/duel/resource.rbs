@@ -43,6 +43,8 @@ module Duel
     @processes: Array[Spawned]
     @starter: Spawn::starter
     @stops: Array[^() -> void]
+    # How much of each log an earlier try wrote (see #on_free_port).
+    @shown: Hash[String?, Integer]
 
     # +env+ with +vars+ too: two prepare blocks that set a variable differently
     # fail.

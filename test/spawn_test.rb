@@ -540,10 +540,11 @@ class SpawnTest < DuelTest
     File.binwrite(@log, (1..12).map { |i| "line #{i}\r\n" }.join)
 
     assert_equal 10, Duel::Spawn::LOG_LINES
-    assert_equal (3..12).map { |i| "line #{i}\n" }.join, Duel::Spawn.tail(@log)
+    assert_equal (3..12).map { |i| "line #{i}\n" }.join, Duel::Spawn.tail(@log, nil)
+    assert_equal "line 12\n", Duel::Spawn.tail(@log, File.size(@log) - 9), "from there on"
     File.write(@log, "")
 
-    assert_equal "", Duel::Spawn.tail(@log)
+    assert_equal "", Duel::Spawn.tail(@log, nil)
   end
 
   # A failure's message, with the end of its log where there's a log with
@@ -556,6 +557,8 @@ class SpawnTest < DuelTest
     File.write(@log, "it ended\n")
 
     assert_equal "failed\nit ended\n", Duel::Spawn.with_tail("failed", @log)
+    assert_equal "failed\nended\n", Duel::Spawn.with_tail("failed", @log, 3), "from there on"
+    assert_equal "failed", Duel::Spawn.with_tail("failed", @log, File.size(@log)), "nothing after it"
   end
 
   # A Child's thread is the one it was given, or Process.detach's, made

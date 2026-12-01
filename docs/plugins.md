@@ -102,8 +102,13 @@ When you write a plugin, follow these guidelines:
   can't reach, and where Ruby has no Unix sockets at all (JRuby on
   Windows). Start the server, and wait until it's ready, inside
   `w.on_free_port { |port| ... }`, so that a server whose port another
-  process took first is started again on another. A version of Duel
-  before 0.3.2 has `w.free_port` alone.
+  process took first is started again on another. Check that the server
+  that answers is the worker's own: what took the port may be another
+  worker's server, which answers just the same. Wait for something that
+  only a server that has its port does, such as making its pid file
+  (memcached and MySQL), or compare its pid with the one in its pid file
+  (Redis). Don't stop a server by its port unless it's the worker's own.
+  A version of Duel before 0.3.2 has `w.free_port` alone.
 - If the plugin does something differently on Windows, ask
   `Duel.windows?`, for example
   `def self.configure(config, pg_ctl: Duel.windows?)`, not

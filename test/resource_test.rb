@@ -163,6 +163,21 @@ class ResourceTest < DuelTest
     assert_equal "head-1's resource: Address already in use: 3", error.message
   end
 
+  # What a try's log said of its port is that try's: one that fails for
+  # another reason after it isn't tried again.
+  def test_another_failure_after_a_port_taken
+    r = resource
+    tries = 0
+    error = assert_raises(Duel::Failed) do
+      r.on_free_port { r.run(*ruby(((tries += 1) == 1) ? "abort 'Address already in use'" : "abort 'no space left'"), log: "server") }
+    end
+
+    assert_equal 2, tries
+    assert_match(/no space left/, error.message)
+    refute_match(/Address already in use/, error.message)
+    assert_equal "Address already in use\nno space left\n", logged(r.path("server.log")), "kept"
+  end
+
   # A failure for any other reason, or what isn't a failure of a
   # resource's, is the block's own: it's run once.
   def test_another_failure_on_a_free_port

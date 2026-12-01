@@ -13,7 +13,8 @@ class RedisTest < PluginTest
   if defined?(Mutant)
     FIRST = %w[test_used_by_name test_a_ping test_a_ping_refused test_a_reset_closes_its_connection test_a_reply_of_another_type test_a_reply_cut_short].freeze
     LAST = %w[test_the_server_from_the_environment test_a_server_that_doesnt_start test_a_server_of_the_workers_own
-      test_a_server_on_a_port test_on_a_port_on_windows test_its_options test_its_directory test_the_connection].freeze
+      test_a_server_on_a_port test_on_a_port_on_windows test_its_options test_its_directory test_the_connection
+      test_a_port_taken_first test_waits_until_it_answers test_another_workers_server_on_its_port].freeze
 
     def self.runnable_methods
       super.sort_by { |name| [FIRST.index(name) || (FIRST.size + (LAST.index(name)&.succ || 0)), name] }
@@ -93,6 +94,78 @@ class RedisTest < PluginTest
         assert Duel::Redis::Connection.ping(url)
       end
     end
+  end
+
+  # Runs the block with +port+ the first that Resource#free_port gives,
+  # and the rest free: as where another worker's server took it first.
+  def given_first(port)
+    free_port = Duel::Resource.instance_method(:free_port)
+    given = []
+    Duel::Resource.define_method(:free_port) { (given << (given.empty? ? port : free_port.bind_call(self))).last }
+    yield given
+  ensure
+    Duel::Resource.define_method(:free_port, free_port)
+  end
+
+  # Another worker's server on its port, which answers as its own would,
+  # isn't taken for its own.
+  def test_another_workers_server_on_its_port
+    Duel::Testing.prepare(config(tcp: true)) do |other|
+      port = Integer(other.fetch("DUEL_REDIS_URL")[/\d+\z/])
+      given_first(port) do |given|
+        Duel::Testing.prepare(config(tcp: true)) do |env|
+          assert_equal [2, "redis://127.0.0.1:#{given.last}"], [given.size, env.fetch("DUEL_REDIS_URL")]
+        end
+      end
+
+      assert Duel::Redis::Connection.ping(other.fetch("DUEL_REDIS_URL")), "the other's, still there"
+    end
+  end
+
+  # A server's own pid, as it says: none where there's no server, or
+  # where it wants a password.
+  def test_whose_server_it_is
+    Duel::Testing.prepare(config(tcp: true)) do |env|
+      url = env.fetch("DUEL_REDIS_URL")
+      pid = Duel::Redis::Connection.pid(url)
+      file = File.join(Dir.mktmpdir("duel"), "pid")
+
+      assert_match(/\A\d+\z/, pid)
+      refute Duel::Redis.own?(url, file), "no pid file"
+      File.write(file, "#{pid}\n")
+
+      assert Duel::Redis.own?(url, file)
+      File.write(file, "1#{pid}\n")
+
+      refute Duel::Redis.own?(url, file), "another's"
+      Duel::Redis::Connection.new(url).call("CONFIG", "SET", "requirepass", "secret")
+
+      assert_nil Duel::Redis::Connection.pid(url)
+      closed = 0
+      connection = Object.new
+      connection.define_singleton_method(:call) { |*| "process_id:12\r\n" }
+      connection.define_singleton_method(:close) { closed += 1 }
+      made = Duel::Redis::Connection.method(:new)
+      Duel::Redis::Connection.define_singleton_method(:new) { |_| connection }
+
+      assert_equal ["12", 1], [Duel::Redis::Connection.pid(url), closed], "closed after"
+    ensure
+      Duel::Redis::Connection.define_singleton_method(:new, made) if made
+      FileUtils.rm_rf(File.dirname(file))
+    end
+
+    assert_nil Duel::Redis::Connection.pid("redis://127.0.0.1:1"), "no server"
+  end
+
+  # It waits until the server answers, too.
+  def test_waits_until_it_answers
+    answers = Duel::Redis::Connection.method(:ping)
+    asked = 0
+    Duel::Redis::Connection.define_singleton_method(:ping) { |at| (asked += 1) > 1 && answers.call(at) }
+
+    Duel::Testing.prepare(config(tcp: true)) { assert_operator asked, :>=, 2 }
+  ensure
+    Duel::Redis::Connection.define_singleton_method(:ping, answers)
   end
 
   # Elsewhere, by default, on a Unix socket.

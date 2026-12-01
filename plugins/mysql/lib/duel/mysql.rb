@@ -89,18 +89,21 @@ module Duel
         # (A Unix socket even with +tcp+, which MySQL can't do without:
         # its own default's in a directory of the system's.)
         socket = w.path("mysqld.sock")
+        pid_file = w.path("mysqld.pid")
         # The server started, listening as +listen+ says, at +address+, once
-        # it's ready.
+        # it's ready: itself, and not another that has its port, as it makes
+        # its pid file only once it's listening.
         serve = lambda do |listen, address|
           # (+settings+' last: of an option given twice, mysqld takes the
           # last.)
-          w.spawn(program, *(DataDir.options(data) + listen), "--pid-file=#{w.path("mysqld.pid")}", "--tmpdir=#{w.dir}", *RUNNING,
-            *settings.map { |name, value| "--#{name}=#{value}" })
+          w.spawn(program, *(DataDir.options(data) + listen), "--tmpdir=#{w.dir}", *RUNNING,
+            *settings.map { |name, value| "--#{name}=#{value}" }, "--pid-file=#{pid_file}")
           # (Stopped with SHUTDOWN, before it's killed: on Windows, mysqld is
           # a monitor, the server its child, which killing it would leave
-          # running.)
-          w.at_stop { shutdown(address) }
-          w.wait_until { Connection.ping(address) }
+          # running. Not where it never had its port: another's server,
+          # another worker's say, may have it.)
+          w.at_stop { shutdown(address) if File.exist?(pid_file) }
+          w.wait_until { File.exist?(pid_file) && Connection.ping(address) }
         end
         if tcp
           # (On a port, another if the one it's given is taken first.)

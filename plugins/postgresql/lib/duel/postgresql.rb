@@ -115,7 +115,8 @@ module Duel
           # a malformed host.)
           url = "postgres:///#{DATABASE}?host=#{host}&port=#{port}&user=#{USER}"
           begin
-            w.wait_until { PG::Connection.ping(url) == PG::PQPING_OK }
+            # (Itself, and not another that has its port.)
+            w.wait_until { Cluster.ready?(data) && PG::Connection.ping(url) == PG::PQPING_OK }
           rescue Failed
             # (Its log, which pg_ctl writes too, is there by then.)
             log = w.path("postgres.log")
@@ -484,6 +485,14 @@ module Duel
       # couldn't open its own files. (initdb's are the user's already.)
       def self.grant(resource, data, windows: Duel.windows?)
         resource.run("icacls", data, "/grant", "#{ENV.fetch("USERNAME")}:(OI)(CI)F", "/T", "/Q") if windows
+      end
+
+      # Whether the cluster in +data+ has a server that's ready, as the
+      # last line of its postmaster.pid says once it has its port.
+      def self.ready?(data)
+        File.read(File.join(data, "postmaster.pid")).lines.last.to_s.start_with?("ready")
+      rescue SystemCallError # (there's none, or on Windows, it's being written)
+        false
       end
 
       # Starts a server on the cluster in +data+ with pg_ctl, with

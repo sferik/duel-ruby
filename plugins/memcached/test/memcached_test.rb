@@ -14,7 +14,8 @@ class MemcachedTest < PluginTest
       test_a_reset_closes_its_connection test_its_statistics test_its_errors test_its_statistics_errors
       test_its_statistics_in_pieces].freeze
     LAST = %w[test_the_server_from_the_environment test_a_server_that_doesnt_start test_a_server_of_the_workers_own
-      test_a_server_on_a_port test_on_a_port_on_windows test_its_options test_the_connection].freeze
+      test_a_server_on_a_port test_on_a_port_on_windows test_its_options test_the_connection
+      test_a_port_taken_first test_waits_until_it_answers test_another_workers_server_on_its_port].freeze
 
     def self.runnable_methods
       super.sort_by { |name| [FIRST.index(name) || (FIRST.size + (LAST.index(name)&.succ || 0)), name] }
@@ -89,6 +90,43 @@ class MemcachedTest < PluginTest
         assert Duel::Memcached::Connection.ready?(server)
       end
     end
+  end
+
+  # Runs the block with +port+ the first that Resource#free_port gives,
+  # and the rest free: as where another worker's server took it first.
+  def given_first(port)
+    free_port = Duel::Resource.instance_method(:free_port)
+    given = []
+    Duel::Resource.define_method(:free_port) { (given << (given.empty? ? port : free_port.bind_call(self))).last }
+    yield given
+  ensure
+    Duel::Resource.define_method(:free_port, free_port)
+  end
+
+  # Another worker's server on its port, which answers as its own would,
+  # isn't taken for its own.
+  def test_another_workers_server_on_its_port
+    worker(config(tcp: true)) do |other|
+      server = other.fetch("DUEL_MEMCACHED_SERVERS")
+      given_first(Integer(server[/\d+\z/])) do |given|
+        worker(config(tcp: true)) do |env|
+          assert_equal [2, "127.0.0.1:#{given.last}"], [given.size, env.fetch("DUEL_MEMCACHED_SERVERS")]
+        end
+      end
+
+      assert Duel::Memcached::Connection.ready?(server), "the other's, still there"
+    end
+  end
+
+  # It waits until the server answers, too.
+  def test_waits_until_it_answers
+    answers = Duel::Memcached::Connection.method(:ready?)
+    asked = 0
+    Duel::Memcached::Connection.define_singleton_method(:ready?) { |at| (asked += 1) > 1 && answers.call(at) }
+
+    worker(config(tcp: true)) { assert_operator asked, :>=, 2 }
+  ensure
+    Duel::Memcached::Connection.define_singleton_method(:ready?, answers)
   end
 
   # Elsewhere, by default, on a Unix socket.

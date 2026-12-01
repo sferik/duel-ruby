@@ -173,6 +173,13 @@ module SharedServer
   end
 end
 
+# A server that never gets ready (as a mutation may keep it from looking)
+# fails its test in half the time, as each such mutation waits that long.
+if defined?(Mutant)
+  defaults = Duel::Settings.method(:defaults)
+  Duel::Settings.define_singleton_method(:defaults) { defaults.call.tap { |settings| settings.timeout = 30.0 } }
+end
+
 class PluginTest < Minitest::Test
   # The directory of the postgres the tests run, found as the plugin
   # finds it (Cluster.programs).

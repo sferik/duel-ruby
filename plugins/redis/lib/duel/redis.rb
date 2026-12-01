@@ -45,14 +45,16 @@ module Duel
       config.prepare(:worker) do |w|
         program = Duel.find_program(server) ||
           w.fail!("no #{server}#{" on the PATH" unless Duel.path?(server)} (give redis-server's path as server:, or DUEL_REDIS_SERVER)")
+        pid_file = w.path("redis.pid")
         # The server started, listening as +listen+ says, and its +url+ once
-        # it's ready.
+        # it's ready: itself, and not another that has its port.
         serve = lambda do |listen, url|
           # (Where it listens after OPTIONS, whose port of 0 a port takes the
           # place of, and +settings+ last: of a directive given twice, the
           # server takes the last.)
-          w.spawn(program, "--dir", w.dir, *OPTIONS, *listen, *settings.flat_map { |name, value| ["--#{name}", value.to_s] })
-          w.wait_until { Connection.ping(url) }
+          w.spawn(program, "--dir", w.dir, *OPTIONS, *listen, *settings.flat_map { |name, value| ["--#{name}", value.to_s] },
+            "--pidfile", pid_file)
+          w.wait_until { Connection.ping(url) && own?(url, pid_file) }
           url
         end
         url =
@@ -69,6 +71,11 @@ module Duel
       config.metric(METRICS) { stats(connection.value) }.costly
       connection
     end
+
+    # Whether the server at +url+ is the one whose pid file is +pid_file+.
+    # (Redis makes it before it takes its port, so that it's there doesn't
+    # say it has.)
+    def self.own?(url, pid_file) = File.exist?(pid_file) && Connection.pid(url) == File.read(pid_file).rstrip
 
     # redis_cpu is the server's time on the clock (Redis times each
     # command so), and another process's, so what else the machine does
@@ -150,6 +157,19 @@ module Duel
         end
       rescue SystemCallError, IOError # (JRuby's refusal on a Unix socket is an IOError)
         false
+      end
+
+      # The pid of the server at +url+, as it says, or nil if it doesn't.
+      def self.pid(url)
+        connection = new(url)
+        begin
+          info = connection.call("INFO") #: String
+          info[/^process_id:(\d+)/, 1]
+        ensure
+          connection.close
+        end
+      rescue SystemCallError, IOError, RuntimeError # (gone, or it wants a password)
+        nil
       end
 
       def initialize(url)

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server then failed with `failed to listen on TCP port`. Now it's
   started again on another port (`w.on_free_port`), up to 3 times. This
   takes Duel 0.3.2.
+- Another's server that took a worker's port (another worker's, say) is
+  no longer mistaken for the worker's own, as it answers just the same:
+  the two versions could be measured on one server.
 
 ## [0.3.1] - 2026-11-22
 

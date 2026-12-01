@@ -14,7 +14,7 @@ class MySQLTest < PluginTest
       test_finding_the_server test_no_server test_initializing_that_fails].freeze
     LAST = %w[test_a_reading_waits_for_other_statements test_a_server_of_the_workers_own test_a_server_that_doesnt_start test_its_options
       test_a_data_directory_made_once test_a_reading_waits_for_clients_only test_a_server_on_a_port test_on_a_port_on_windows
-      test_a_wrong_database test_comparisons].freeze
+      test_a_wrong_database test_waits_until_it_answers test_another_workers_server_on_its_port test_comparisons].freeze
 
     def self.runnable_methods
       super.sort_by { |name| [FIRST.index(name) || (FIRST.size + (LAST.index(name)&.succ || 0)), name] }
@@ -625,6 +625,41 @@ class MySQLTest < PluginTest
         assert_equal [[port]], query("SELECT @@port")
       end
     end
+  end
+
+  # Runs the block with +port+ the first that Resource#free_port gives,
+  # and the rest free: as where another worker's server took it first.
+  def given_first(port)
+    free_port = Duel::Resource.instance_method(:free_port)
+    given = []
+    Duel::Resource.define_method(:free_port) { (given << (given.empty? ? port : free_port.bind_call(self))).last }
+    yield given
+  ensure
+    Duel::Resource.define_method(:free_port, free_port)
+  end
+
+  # Another worker's server on its port, which answers as its own would,
+  # isn't taken for its own, nor stopped for it.
+  def test_another_workers_server_on_its_port
+    prepare(config(tcp: true)) do |other|
+      port = Integer(other.fetch("MYSQL_TCP_PORT"))
+      given_first(port) do |given|
+        prepare(config(tcp: true)) { |env| assert_equal [2, given.last.to_s], [given.size, env.fetch("MYSQL_TCP_PORT")] }
+      end
+
+      assert Duel::MySQL::Connection.ping("127.0.0.1:#{port}"), "the other's, still there"
+    end
+  end
+
+  # It waits until the server answers, too.
+  def test_waits_until_it_answers
+    answers = Duel::MySQL::Connection.method(:ping)
+    asked = 0
+    Duel::MySQL::Connection.define_singleton_method(:ping) { |at| (asked += 1) > 1 && answers.call(at) }
+
+    prepare(config(tcp: true)) { assert_operator asked, :>=, 2 }
+  ensure
+    Duel::MySQL::Connection.define_singleton_method(:ping, answers)
   end
 
   # On Windows, by default.

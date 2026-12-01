@@ -16,7 +16,9 @@ class PostgreSQLTest < PluginTest
       test_command].freeze
     LAST = %w[test_a_server_of_the_workers_own test_stopped_with_a_client_connected test_its_options test_a_server_that_doesnt_start
       test_a_program_that_fails test_a_server_that_cant_make_its_segment test_making_a_cluster test_a_cluster_made_once test_a_server_pg_ctl_starts
-      test_a_server_pg_ctl_cant_start test_a_cluster_made_with_pg_ctl test_pg_ctl_on_windows test_comparisons].freeze
+      test_a_server_pg_ctl_cant_start test_a_cluster_made_with_pg_ctl test_pg_ctl_on_windows test_a_port_taken_first
+      test_a_port_taken_first_without_pg_ctl test_waits_until_it_answers
+      test_another_workers_server_on_its_port test_comparisons].freeze
 
     def self.runnable_methods
       super.sort_by { |name| [FIRST.index(name) || (FIRST.size + (LAST.index(name)&.succ || 0)), name] }
@@ -261,6 +263,58 @@ class PostgreSQLTest < PluginTest
         assert_equal [[given.last.to_s]], query("SELECT current_setting('port')")
       end
     end
+  end
+
+  # Runs the block with +port+ the first that Resource#free_port gives,
+  # and the rest free: as where another worker's server took it first.
+  def given_first(port)
+    free_port = Duel::Resource.instance_method(:free_port)
+    given = []
+    Duel::Resource.define_method(:free_port) { (given << (given.empty? ? port : free_port.bind_call(self))).last }
+    yield given
+  ensure
+    Duel::Resource.define_method(:free_port, free_port)
+  end
+
+  # Another worker's server on its port, which answers as its own would,
+  # isn't taken for its own.
+  def test_another_workers_server_on_its_port
+    unix!
+    prepare(config(tcp: true, pg_ctl: false)) do |other|
+      given_first(Integer(other.fetch("PGPORT"))) do |given|
+        prepare(config(tcp: true, pg_ctl: false)) { |env| assert_equal [2, given.last.to_s], [given.size, env.fetch("PGPORT")] }
+      end
+      url = other.fetch("DUEL_POSTGRESQL_URL")
+
+      assert_equal PG::PQPING_OK, PG::Connection.ping(url), "the other's, still there"
+    end
+  end
+
+  # It waits until the server answers, too.
+  def test_waits_until_it_answers
+    unix!
+    answers = PG::Connection.method(:ping)
+    asked = 0
+    ping = lambda do |url|
+      asked += 1
+      (asked > 1) ? answers.call(url) : PG::PQPING_REJECT
+    end
+
+    replacing(PG::Connection, :ping, ping) { prepare(config(tcp: true, pg_ctl: false)) { assert_operator asked, :>=, 2 } }
+  end
+
+  # A server's ready when its postmaster.pid, which it makes before it has
+  # its port, says so.
+  def test_a_server_thats_ready
+    file = File.join(FileUtils.mkdir_p(File.join(@dir, "pid")).first, "postmaster.pid")
+    ready = ->(text) { File.write(file, text) && Duel::PostgreSQL::Cluster.ready?(File.dirname(file)) }
+
+    refute Duel::PostgreSQL::Cluster.ready?(File.dirname(file)), "none"
+    refute ready.call(""), "not written yet"
+    refute ready.call("123\n/data\n1796143182\n51073\n\n"), "not listening yet"
+    refute ready.call("123\n/data\n1796143182\n51073\n\n127.0.0.1\n 1 2\nstarting\n")
+    assert ready.call("123\n/data\n1796143182\n51073\n\n127.0.0.1\n 1 2\nready   \n")
+    refute ready.call("ready\n/data\nstopping\n"), "its last line"
   end
 
   # A server's programs: the real directory of the postgres on the PATH

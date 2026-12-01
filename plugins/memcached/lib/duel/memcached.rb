@@ -47,13 +47,16 @@ module Duel
       config.prepare(:worker) do |w|
         program = Duel.find_program(server) ||
           w.fail!("no #{server}#{" on the PATH" unless Duel.path?(server)} (give memcached's path as server:, or DUEL_MEMCACHED_SERVER)")
+        pid_file = w.path("memcached.pid")
         # The server started, listening as +listen+ says, and its +address+
-        # once it's ready.
+        # once it's ready: itself, and not another that has its port, as it
+        # makes its pid file only once it's listening.
         serve = lambda do |listen, address|
           # (+settings+ last: of an option given twice, the server takes the
           # last.)
-          w.spawn(program, *listen, "-m", "32", "-t", "1", *settings.map { |name, value| (value == true) ? "--#{name}" : "--#{name}=#{value}" })
-          w.wait_until { Connection.ready?(address) }
+          w.spawn(program, *listen, "-m", "32", "-t", "1", *settings.map { |name, value| (value == true) ? "--#{name}" : "--#{name}=#{value}" },
+            "-P", pid_file)
+          w.wait_until { File.exist?(pid_file) && Connection.ready?(address) }
           address
         end
         address =

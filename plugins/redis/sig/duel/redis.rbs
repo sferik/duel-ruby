@@ -22,6 +22,9 @@ module Duel
     # What the worker's server has done so far, read over +connection+.
     def self.stats: (Connection connection) -> Hash[String, Integer]
 
+    # Whether the server at +url+ is the one whose pid file is +pid_file+.
+    def self.own?: (String url, String pid_file) -> bool
+
     # For benchmarks: the worker's server.
     def self.url: () -> String
 
@@ -54,6 +57,9 @@ module Duel
       def self.address: (String url) -> [String, Integer]?
 
       def self.ping: (String url) -> bool
+
+      # The pid of the server at +url+, as it says, or nil.
+      def self.pid: (String url) -> String?
 
       def initialize: (String url) -> void
 
