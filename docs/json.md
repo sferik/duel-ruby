@@ -56,11 +56,7 @@ A run that found one regression, abridged to two benchmarks:
     "processes": 8,
     "timeout": 60.0,
     "warm": null,
-    "force": false,
-    "regression_checks": 3,
-    "improvement_checks": 3,
-    "max_regression_checks": null,
-    "max_improvement_checks": 3
+    "force": false
   },
   "seconds": 14.2,
   "baseline": {
@@ -184,8 +180,7 @@ A run that found one regression, abridged to two benchmarks:
       "confirmed": false
     }
   },
-  "cut_short": null,
-  "unchecked": null
+  "cut_short": null
 }
 ```
 
@@ -199,16 +194,14 @@ A run with nothing to compare has the same keys, with nothing compared:
   "exit": 0,
   "passed_anyway": null,
   "message": "duel: lib, ext, duel, .duel.rb unchanged since the baseline, so there's nothing to compare (--force to anyway)",
-  "settings": {"confidence": 0.99, "limit": 1.02, "filter": "", "jobs": 4, "processes": 8, "timeout": 60.0, "warm": null, "force": false,
-               "regression_checks": 3, "improvement_checks": 3, "max_regression_checks": null, "max_improvement_checks": 3},
+  "settings": {"confidence": 0.99, "limit": 1.02, "filter": "", "jobs": 4, "processes": 8, "timeout": 60.0, "warm": null, "force": false},
   "seconds": null,
   "baseline": null,
   "candidate": null,
   "plugins": [],
   "benchmarks": [],
   "across": {},
-  "cut_short": null,
-  "unchecked": null
+  "cut_short": null
 }
 ```
 
@@ -236,7 +229,6 @@ jq -r '.benchmarks[] | select(.verdict == "regressed") | .name' tmp/duel.json
 | `benchmarks` | Every benchmark compared, in the order Duel found them (see below). |
 | `across` | The verdicts across the board, by metric (see below). |
 | `cut_short` | What the run left undone when it reached its time limit (`--time-limit`): `{"unmeasured": [names], "unconfirmed": [names], "across": true or false, "unimproved": [names]}`. `unmeasured` are the benchmarks that it didn't measure, which are errors. `unconfirmed` are those that it judged without measuring them again as often as it usually does, `across` is whether it judged across the board without measuring every benchmark again, and `unimproved` are those that looked faster that it didn't measure again as often as it takes to say they improved. `null` for a run that finished within its limit. |
-| `unchecked` | What the run didn't measure again, past the most it measures again: `{"regressions": [names], "improvements": [names]}`. `regressions` looked worse and were judged on one measurement, past `--max-regression-checks`. `improvements` looked faster and weren't measured again, past `--max-improvement-checks`, so they didn't improve. `null` for a run that measured again everything it would. |
 
 A run fails when a benchmark regressed, a benchmark failed, or a metric
 was slower across the board and confirmed (`"confirmed": true`).
@@ -254,10 +246,6 @@ was slower across the board and confirmed (`"confirmed": true`).
 | `time_limit` | The seconds that a run measures for, at most (`--time-limit`). |
 | `warm` | The seconds of warm-up for each benchmark (`--warm`), or `null` for the default: until steady, for up to as long as the Ruby takes. |
 | `force` | Whether `--force` was given. |
-| `regression_checks` | How many measurements again of what looks worse must agree before it fails (`--regression-checks`). |
-| `improvement_checks` | How many measurements again of what looks faster must agree before it improved (`--improvement-checks`). |
-| `max_regression_checks` | The most benchmarks that look worse that it measures again (`--max-regression-checks`), or `null` for every one. |
-| `max_improvement_checks` | The most benchmarks that look faster that it measures again (`--max-improvement-checks`). |
 
 ### The versions
 
@@ -277,7 +265,7 @@ was slower across the board and confirmed (`"confirmed": true`).
 | `verdict` | `"regressed"`, `"error"`, `"unsettled"` (a timing too close to its limit to settle), `"faster"` (it improved: see `improved`), `"changed"` (a count changed), `"skipped"`, or `"same"`, as in the Markdown report's table. |
 | `passed` | Whether it regressed on nothing and didn't fail. |
 | `regressed` | The metrics that it regressed on, in every measurement, such as `["cpu", "allocations"]`. Peak memory is `"peak_memory"`. |
-| `improved` | The timed metrics that it was faster on, in its first measurement and in three more (`--improvement-checks`), from scratch, with none of its timings slower or too close to call and nothing worse in any of them, such as `["cpu"]`. Otherwise `[]`. It never changes whether the run passed. |
+| `improved` | The timed metrics that it was faster on, in its first measurement and in three more, from scratch, with none of its timings slower or too close to call and nothing worse in any of them, such as `["cpu"]`. Otherwise `[]`. It never changes whether the run passed, and only a run that passed measures what looks faster again. |
 | `iterations` | The iterations in each sample. `null` for a benchmark that failed or was skipped. |
 | `seconds` | How long its first measurement took. `null` for a benchmark that failed or was skipped. |
 | `confirmations` | How many times it was measured again, from scratch, because it looked worse. |

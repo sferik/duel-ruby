@@ -11,30 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The report says what got faster. A benchmark that looks faster is
   measured again from scratch, three times, as one that looks slower
-  is, once whatever can fail the run is done, and one faster in every
-  measurement improved: the Markdown report's heading is extra green
-  (`💚 Duel: 100% of benchmarks passed, 1 faster`, or `🔻 Duel: 1
-  benchmark failed, 1 faster`) and a table in view says by how much,
+  is, where nothing failed, and one faster in every measurement
+  improved: the Markdown report's heading is extra green (`💚 Duel: 100%
+  of benchmarks passed, 1 faster`) and a table in view says by how much,
   the terminal report says `IMPROVEMENT` and counts them, and the JSON
-  report has each benchmark's `improved` timings. A benchmark's
-  verdict is `faster` only where it improved. An improvement never
-  changes whether a run passes. It measures again the first three that
-  look faster, in the order they ran, and the report says how many it
-  didn't.
-- `--regression-checks N` and `--improvement-checks N` (`c.regression_checks`,
-  `c.improvement_checks`, `DUEL_REGRESSION_CHECKS` and
-  `DUEL_IMPROVEMENT_CHECKS`) set how many measurements again of what
-  looks worse or faster must agree, 3 by default, and
-  `--max-regression-checks N` and `--max-improvement-checks N` the most
-  benchmarks measured again, every one and 3 by default. Past the most
-  that look worse, the rest are judged on their first measurement, so
-  they fail. The report says what it didn't measure again (`CHECK
-  LIMIT:` in the terminal, "Check limit:" in the Markdown report, and
-  `unchecked` in the JSON report's), and the JSON report's `settings`
-  have all four.
+  report has each benchmark's `improved` timings. A benchmark's verdict
+  is `faster` only where it improved. An improvement never changes
+  whether a run passes.
 
 ### Fixed
 
+- A benchmark that looked slower no longer passes where measuring it
+  again failed (its worker died, say). The failed measurement cleared
+  it, so the run could pass code that was slower. Now the benchmark is
+  an error, which fails the run and says what it looked worse on.
+- A worker that won't start when a benchmark that looked slower is
+  measured again no longer ends the run without a report: the benchmark
+  is an error, as above.
 - On GitHub, `duel mark-passed` no longer fails with "Resource not
   accessible by integration (HTTP 403)" after a push that changes a
   workflow file, such as Dependabot's bump of an action. It moved the

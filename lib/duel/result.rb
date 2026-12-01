@@ -118,20 +118,19 @@ module Duel
 
     # Whether it's to be measured again, to tell whether it improved (see
     # Runner#improve): it looks better in every measurement so far, and
-    # there are fewer measurements again than +checks+
-    # (Settings#improvement_checks).
+    # there are fewer measurements again than Runner::CONFIRM.
     # @api private
-    def improving?(checks) = @rechecks.size < checks && [self, *@rechecks].all?(&:better?)
+    def improving? = @rechecks.size < Runner::CONFIRM && [self, *@rechecks].all?(&:better?)
 
     # Sets #improved to the timed metrics it was faster on in the first
-    # measurement and in each of +checks+ measurements again
-    # (Settings#improvement_checks), better in every one: as sure as a
-    # regression is before it fails. One that wasn't measured again that
-    # often (the run reached its time limit) improved on nothing.
+    # measurement and in each of Runner::CONFIRM measurements again,
+    # better in every one: as sure as a regression is before it fails. One
+    # that wasn't measured again that often (the run reached its time
+    # limit) improved on nothing.
     # @api private
-    def judge_improvement(checks)
+    def judge_improvement
       checked = [self, *@rechecks]
-      @improved = (@rechecks.size < checks || !checked.all?(&:better?)) ? [] : checked.map(&:faster).reduce(:&)
+      @improved = (@rechecks.size < Runner::CONFIRM || !checked.all?(&:better?)) ? [] : checked.map(&:faster).reduce(:&)
     end
 
     # Whether its timings say slower: one is, and none says it isn't
@@ -141,27 +140,27 @@ module Duel
 
     # Whether it's to be measured again (see Runner#confirm): it looks
     # worse in every measurement so far, and there are fewer confirmations
-    # than it takes to fail (+checks+, Settings#regression_checks, or one
-    # more where it's #mixed?).
+    # than it takes to fail (Runner::CONFIRM, or one more where it's
+    # #mixed?).
     # @api private
-    def confirming?(checks)
+    def confirming?
       return false if regressed.empty?
 
-      @confirmations.size < (mixed? ? checks + 1 : checks)
+      @confirmations.size < (mixed? ? Runner::CONFIRM + 1 : Runner::CONFIRM)
     end
 
     # Keeps +again+, a measurement of it again from scratch (see
     # Runner#confirm), as a confirmation, or sets it aside where it's too
-    # close to call, up to +checks+ times: every timing is still
+    # close to call, up to Runner::CONFIRM times: every timing is still
     # unsettled there (none slower, none the same or faster), and each
     # measure it regressed on so far is one of them. One that can't tell
     # neither confirms it nor clears it, so it's measured again instead.
     # Returns whether +again+ was set aside.
     # @api private
-    def confirm(again, checks)
+    def confirm(again)
       timed = again.timed
       close = timed.all? { |_, t| t.fetch("verdict") == "unsettled" } && regressed.all? { |metric| timed.key?(metric) } &&
-        @close_calls.size < checks
+        @close_calls.size < Runner::CONFIRM
       (close ? @close_calls : @confirmations) << again
       close
     end

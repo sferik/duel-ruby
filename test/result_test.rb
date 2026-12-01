@@ -97,21 +97,21 @@ class ResultTest < DuelTest
     r = result(timed: {"cpu" => "slower", "instructions" => "unsettled"})
     close = result(timed: {"cpu" => "unsettled", "instructions" => "unsettled"})
 
-    assert r.confirm(close, 3)
+    assert r.confirm(close)
     assert_equal [close], r.close_calls
     assert_empty r.confirmations
     %w[slower same faster].map { |verdict| result(timed: {"cpu" => "unsettled", "instructions" => verdict}) }
       .push(result(timed: {"instructions" => "unsettled"}), result).each do |again|
-      refute r.confirm(again, 3)
+      refute r.confirm(again)
       assert_same again, r.confirmations.pop
     end
-    2.times { r.confirm(close, 3) }
+    2.times { r.confirm(close) }
 
-    refute r.confirm(close, 3), "as many as it checks set aside, at most"
+    refute r.confirm(close), "as many as it checks set aside, at most"
     assert_equal 3, r.close_calls.size
     both = result(timed: {"cpu" => "slower"}, counted: {"allocations" => [5, 6]})
 
-    refute both.confirm(result(timed: {"cpu" => "unsettled"}), 3), "counts are exact"
+    refute both.confirm(result(timed: {"cpu" => "unsettled"})), "counts are exact"
   end
 
   def test_regressed_only_when_every_measurement_agrees
@@ -165,70 +165,39 @@ class ResultTest < DuelTest
     faster = {"cpu" => "faster", "instructions" => "faster"}
     r = result(timed: faster)
 
-    assert r.improving?(3)
-    assert_empty r.judge_improvement(3), "not measured again"
+    assert_predicate r, :improving?
+    assert_empty r.judge_improvement, "not measured again"
     r.rechecks << result(timed: faster) << result(timed: {"cpu" => "faster", "instructions" => "same"})
 
-    assert r.improving?(3)
-    assert_empty r.judge_improvement(3), "measured again too few times"
+    assert_predicate r, :improving?
+    assert_empty r.judge_improvement, "measured again too few times"
     r.rechecks << result(timed: faster)
 
-    refute r.improving?(3), "as many as it checks"
-    assert_equal %w[cpu], r.judge_improvement(3), "the instructions didn't hold up"
+    refute_predicate r, :improving?, "as many as it checks"
+    assert_equal %w[cpu], r.judge_improvement, "the instructions didn't hold up"
     r.rechecks[-1] = result(timed: {"cpu" => "same", "instructions" => "faster"})
 
-    assert_empty r.judge_improvement(3), "faster at one timing or another isn't faster"
+    assert_empty r.judge_improvement, "faster at one timing or another isn't faster"
     r.rechecks[-1] = result(timed: {"cpu" => "faster", "instructions" => "unsettled"})
 
-    assert_empty r.judge_improvement(3), "one not better"
+    assert_empty r.judge_improvement, "one not better"
     r.rechecks.pop
 
-    assert r.improving?(3)
+    assert_predicate r, :improving?
     r.rechecks[-1] = result(timed: {"cpu" => "faster", "instructions" => "unsettled"})
 
-    refute r.improving?(3), "one cleared it"
+    refute_predicate r, :improving?, "one cleared it"
     first = result(timed: {"cpu" => "same"})
-    Duel::CHECKS.times { first.rechecks << result(timed: faster) }
+    Duel::Runner::CONFIRM.times { first.rechecks << result(timed: faster) }
 
-    assert_empty first.judge_improvement(3), "not in the first measurement"
-    refute result(timed: {"cpu" => "same"}).improving?(3)
-  end
-
-  # As many measurements again as it checks (Settings#regression_checks
-  # and Settings#improvement_checks): none, or one, say.
-  def test_fewer_checks
-    faster = {"cpu" => "faster"}
-    r = result(timed: faster)
-
-    assert_empty r.improved, "until it's judged"
-    refute r.improving?(0)
-    assert_equal %w[cpu], r.judge_improvement(0), "on its first measurement"
-    assert_equal %w[cpu], r.improved
-    assert r.improving?(1)
-    r.rechecks << result(timed: faster)
-
-    refute r.improving?(1)
-    assert_equal %w[cpu], r.judge_improvement(1)
-    slower = result(timed: {"cpu" => "slower"})
-
-    refute slower.confirming?(0), "it fails on its first measurement"
-    assert_equal %w[cpu], slower.regressed
-    assert slower.confirming?(1)
-    close = result(timed: {"cpu" => "unsettled"})
-
-    assert slower.confirm(close, 1)
-    refute slower.confirm(close, 1), "as many set aside as it checks"
-    refute slower.confirming?(1)
-    mixed = result(timed: {"cpu" => "slower", "instructions" => "unsettled"})
-    mixed.confirmations << result(timed: {"cpu" => "unsettled", "instructions" => "slower"})
-
-    assert mixed.confirming?(1), "one more, where what's slower differs"
+    assert_empty first.judge_improvement, "not in the first measurement"
+    refute_predicate result(timed: {"cpu" => "same"}), :improving?
   end
 
   # A process benchmark's (see DSL#duel_process): CPU time its one
   # timing, and peak memory. Slower in CPU time in one measurement and
   # in memory in the next isn't slower by one timing or another, and
-  # one timing is never mixed, so it fails in as many measurements more as it checks.
+  # one timing is never mixed, so it fails in CONFIRM measurements more.
   def test_a_process_benchmarks_one_timing_and_its_memory
     process = lambda do |cpu, candidate|
       result(timed: {"cpu" => cpu}).tap { |r| r.memory = {"baseline" => 10 * MB, "candidate" => candidate * MB} }
@@ -237,16 +206,16 @@ class ResultTest < DuelTest
     r.confirmations << process.call("unsettled", 20)
 
     assert_empty r.regressed
-    refute r.confirming?(3)
+    refute_predicate r, :confirming?
     r.confirmations[-1] = process.call("slower", 20)
     r.confirmations << process.call("slower", 10)
 
     assert_equal %w[cpu], r.regressed
     refute_predicate r, :mixed?
-    assert r.confirming?(3)
+    assert_predicate r, :confirming?
     r.confirmations << process.call("slower", 10)
 
-    refute r.confirming?(3), "as many as it checks, not one more"
+    refute_predicate r, :confirming?, "as many as it checks, not one more"
   end
 
   def test_slower_on_one_metric_isnt_mixed
@@ -268,26 +237,26 @@ class ResultTest < DuelTest
   # Measured again until a measurement clears it, or as many as it
   # checks agree on a metric (one more, slower on one metric or another).
   def test_confirming
-    refute result(timed: {"cpu" => "same"}).confirming?(3)
+    refute_predicate result(timed: {"cpu" => "same"}), :confirming?
     r = result(timed: {"cpu" => "slower"})
     2.times do
-      assert r.confirming?(3)
+      assert_predicate r, :confirming?
       r.confirmations << result(timed: {"cpu" => "slower"})
     end
 
-    assert r.confirming?(3)
+    assert_predicate r, :confirming?
     r.confirmations << result(timed: {"cpu" => "slower", "instructions" => "unsettled"})
 
-    refute r.confirming?(3), "three agree"
+    refute_predicate r, :confirming?, "three agree"
     r.confirmations[-1] = result(timed: {"cpu" => "unsettled", "instructions" => "slower"})
 
-    assert r.confirming?(3), "one more, where they don't"
+    assert_predicate r, :confirming?, "one more, where they don't"
     r.confirmations << result(timed: {"instructions" => "slower"})
 
-    refute r.confirming?(3)
+    refute_predicate r, :confirming?
     r.confirmations[-1] = result(timed: {"cpu" => "same"})
 
-    refute r.confirming?(3), "cleared"
+    refute_predicate r, :confirming?, "cleared"
   end
 
   def test_a_new_result

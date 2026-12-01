@@ -244,12 +244,11 @@ class ConfigTest < DuelTest
   # or is out of range, fails.
   def test_run_settings
     config = Duel::Config.new
-    names = %i[limit confidence jobs processes timeout time_limit warm regression_checks improvement_checks max_regression_checks
-      max_improvement_checks]
+    names = %i[limit confidence jobs processes timeout time_limit warm]
 
     assert_equal names, Duel::Config::RUN_SETTINGS.keys
     assert_predicate Duel::Config::RUN_SETTINGS, :frozen?
-    assert_equal [nil] * 11 + [{}], [*names.map { |name| config.public_send(name) }, config.run_settings]
+    assert_equal [nil] * 7 + [{}], [*names.map { |name| config.public_send(name) }, config.run_settings]
     config.limit = 1
     config.confidence = 0.995
     config.jobs = 2
@@ -257,29 +256,17 @@ class ConfigTest < DuelTest
     config.timeout = 30
     config.time_limit = 0.5
     config.warm = 0
-    config.regression_checks = 5
-    config.improvement_checks = 0
-    config.max_regression_checks = 10
-    config.max_improvement_checks = 0
 
-    assert_equal({limit: 1.0, confidence: 0.995, jobs: 2, processes: 6, timeout: 30.0, time_limit: 0.5, warm: 0.0, regression_checks: 5,
-                  improvement_checks: 0, max_regression_checks: 10, max_improvement_checks: 0}, config.run_settings)
+    assert_equal({limit: 1.0, confidence: 0.995, jobs: 2, processes: 6, timeout: 30.0, time_limit: 0.5, warm: 0.0}, config.run_settings)
     assert_kind_of Float, config.timeout
     assert_kind_of Integer, config.processes
     assert_kind_of Integer, config.jobs
-    %i[regression_checks improvement_checks max_regression_checks max_improvement_checks].each do |name|
-      assert_kind_of Integer, config.public_send(name)
-      config.public_send(:"#{name}=", nil)
-    end
     config.warm = nil
 
     assert_equal({limit: 1.0, confidence: 0.995, jobs: 2, processes: 6, timeout: 30.0, time_limit: 0.5}, config.run_settings, "nil: Duel's own")
     {limit: [[0.99], "a ratio of 1 or more"], confidence: [[0, 1, 1.5], "a level above 0 and below 1"],
      jobs: [[0, 1.5], "a whole number, 1 or more"], processes: [[0, 2.5], "a whole number, 1 or more"], timeout: [[0], "seconds, more than 0"],
-     time_limit: [[-1], "seconds, more than 0"], warm: [[-0.5], "seconds, 0 or more"],
-     regression_checks: [[-1, 1.5], "a whole number, 0 or more"], improvement_checks: [[-1, 1.5], "a whole number, 0 or more"],
-     max_regression_checks: [[-1, 1.5], "a whole number, 0 or more"],
-     max_improvement_checks: [[-1, 1.5], "a whole number, 0 or more"]}.each do |name, (bads, what)|
+     time_limit: [[-1], "seconds, more than 0"], warm: [[-0.5], "seconds, 0 or more"]}.each do |name, (bads, what)|
       [*bads, "5"].each do |value|
         error = assert_raises(Duel::Error) { config.public_send(:"#{name}=", value) }
 

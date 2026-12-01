@@ -21,7 +21,7 @@ module Duel
       none = [] #: Array[value]
       nothing = {} #: report
       head(status, exit, nil, message, settings).merge("seconds" => nil, "baseline" => nil, "candidate" => nil, "plugins" => none,
-        "benchmarks" => none, "across" => nothing, "cut_short" => nil, "unchecked" => nil)
+        "benchmarks" => none, "across" => nothing, "cut_short" => nil)
     end
 
     # What every report starts with.
@@ -29,10 +29,7 @@ module Duel
       {"schema" => SCHEMA, "duel_version" => VERSION, "status" => status, "exit" => exit, "passed_anyway" => passed_anyway,
        "message" => message, "settings" => {"confidence" => settings.confidence, "limit" => settings.limit, "filter" => settings.filter.source,
                                             "jobs" => settings.jobs, "processes" => settings.processes, "timeout" => settings.timeout,
-                                            "time_limit" => settings.time_limit, "warm" => settings.warm, "force" => settings.force,
-                                            "regression_checks" => settings.regression_checks, "improvement_checks" => settings.improvement_checks,
-                                            "max_regression_checks" => settings.max_regression_checks,
-                                            "max_improvement_checks" => settings.max_improvement_checks}}
+                                            "time_limit" => settings.time_limit, "warm" => settings.warm, "force" => settings.force}}
     end
 
     # +runner+ ran, and made +results+, comparing +baseline+ with
@@ -60,8 +57,7 @@ module Duel
         "plugins" => @runner.plugins.map(&:to_s),
         "benchmarks" => @results.map { |result| benchmark(result) },
         "across" => across,
-        "cut_short" => @runner.cut_short,
-        "unchecked" => @runner.unchecked
+        "cut_short" => @runner.cut_short
       )
     end
 

@@ -224,7 +224,7 @@ each option that `.duel.rb` can set too (see
 | `DUEL_CANDIDATE` | `--candidate` |
 | `DUEL_FILTER` | `--filter` |
 | `DUEL_RUBY` | `--ruby` |
-| `DUEL_LIMIT`, `DUEL_CONFIDENCE`, `DUEL_JOBS`, `DUEL_PROCESSES`, `DUEL_TIMEOUT`, `DUEL_TIME_LIMIT`, `DUEL_WARM`, `DUEL_REGRESSION_CHECKS`, `DUEL_IMPROVEMENT_CHECKS`, `DUEL_MAX_REGRESSION_CHECKS`, `DUEL_MAX_IMPROVEMENT_CHECKS` | `--limit`, `--confidence`, `--jobs`, `--processes`, `--timeout`, `--time-limit`, `--warm`, `--regression-checks`, `--improvement-checks`, `--max-regression-checks`, `--max-improvement-checks` |
+| `DUEL_LIMIT`, `DUEL_CONFIDENCE`, `DUEL_JOBS`, `DUEL_PROCESSES`, `DUEL_TIMEOUT`, `DUEL_TIME_LIMIT`, `DUEL_WARM` | `--limit`, `--confidence`, `--jobs`, `--processes`, `--timeout`, `--time-limit`, `--warm` |
 | `DUEL_FORCE=1` (or `true`) | `--force` (`0` or `false` is off, and anything else fails) |
 
 An option on the command line takes precedence over its variable,

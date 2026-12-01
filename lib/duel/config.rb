@@ -173,13 +173,11 @@ module Duel
 
     # The settings of a run that .duel.rb can set too, as the options of
     # their names do (--limit, --confidence, --jobs, --processes,
-    # --timeout, --time-limit, --warm, --regression-checks,
-    # --improvement-checks, --max-regression-checks,
-    # --max-improvement-checks), and their variables (DUEL_LIMIT,
+    # --timeout, --time-limit, --warm), and their variables (DUEL_LIMIT,
     # say): for a run given neither, as in CI, where the workflow runs Duel
     # with none. Each is nil, by default, for Duel's own default. For
     # each, what it takes, and whether a value is that: a number, as a
-    # Float, but a number of jobs, processes or checks, a whole one.
+    # Float, but a number of jobs or processes, a whole one.
     # @api private
     RUN_SETTINGS = {
       limit: ["a ratio of 1 or more", ->(value) { value >= 1 }],
@@ -188,11 +186,7 @@ module Duel
       processes: ["a whole number, 1 or more", ->(value) { value.is_a?(Integer) && value.positive? }],
       timeout: ["seconds, more than 0", ->(value) { value.positive? }],
       time_limit: ["seconds, more than 0", ->(value) { value.positive? }],
-      warm: ["seconds, 0 or more", ->(value) { value >= 0 }],
-      regression_checks: ["a whole number, 0 or more", ->(value) { value.is_a?(Integer) && value >= 0 }],
-      improvement_checks: ["a whole number, 0 or more", ->(value) { value.is_a?(Integer) && value >= 0 }],
-      max_regression_checks: ["a whole number, 0 or more", ->(value) { value.is_a?(Integer) && value >= 0 }],
-      max_improvement_checks: ["a whole number, 0 or more", ->(value) { value.is_a?(Integer) && value >= 0 }]
+      warm: ["seconds, 0 or more", ->(value) { value >= 0 }]
     }.freeze #: Hash[Symbol, [String, ^(Numeric) -> bool]]
 
     # The ratio above which a timing is slower (--limit), for every
@@ -261,54 +255,6 @@ module Duel
       @time_limit = Config.setting(:time_limit, seconds)
     end
 
-    # The measurements again, from scratch, in fresh processes, of a
-    # benchmark that looked worse, before it fails (--regression-checks):
-    # 3 by default. Each that doesn't say it's worse clears it, so fewer
-    # fail code that isn't slower more often, and 0 fails it on its first
-    # measurement.
-    #
-    #   c.regression_checks = 5
-    attr_reader :regression_checks
-
-    def regression_checks=(count)
-      @regression_checks = Config.setting(:regression_checks, count)
-    end
-
-    # The measurements again, from scratch, in fresh processes, of a
-    # benchmark that looked faster, before the report says it improved
-    # (--improvement-checks): 3 by default, and 0 says so on its first
-    # measurement. An improvement never fails a run, nor passes one.
-    #
-    #   c.improvement_checks = 1
-    attr_reader :improvement_checks
-
-    def improvement_checks=(count)
-      @improvement_checks = Config.setting(:improvement_checks, count)
-    end
-
-    # The benchmarks that looked worse a run measures again, at most, the
-    # first it measured (--max-regression-checks): all of them by
-    # default (nil). The rest are judged on their first measurement, so
-    # they fail.
-    #
-    #   c.max_regression_checks = 10
-    attr_reader :max_regression_checks
-
-    def max_regression_checks=(count)
-      @max_regression_checks = Config.setting(:max_regression_checks, count)
-    end
-
-    # The benchmarks that looked faster a run measures again, at most, the
-    # first it measured (--max-improvement-checks): 3 by default, and 0
-    # measures none again. The rest didn't improve, as the report says.
-    #
-    #   c.max_improvement_checks = 0
-    attr_reader :max_improvement_checks
-
-    def max_improvement_checks=(count)
-      @max_improvement_checks = Config.setting(:max_improvement_checks, count)
-    end
-
     # The seconds each benchmark warms up for, before it's measured
     # (--warm), or nil (the default) for until it's steady, for up to a
     # minute on JRuby and TruffleRuby, ten seconds with YJIT or ZJIT on,
@@ -361,7 +307,7 @@ module Duel
 
     # The RUN_SETTINGS that are whole numbers: the rest are Floats.
     # @api private
-    WHOLE = %i[jobs processes regression_checks improvement_checks max_regression_checks max_improvement_checks].freeze
+    WHOLE = %i[jobs processes].freeze
 
     # What to give instead of +value+ for the RUN_SETTINGS +name+d, or
     # nil if it's one that takes.

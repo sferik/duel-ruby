@@ -16,6 +16,9 @@ module Duel
     # log has the rest.
     LIMIT = 60_000
 
+    # The most benchmarks that improved it shows in view (see #improvements).
+    IMPROVEMENTS = 20
+
     # The most lines of an error it shows.
     ERROR_LINES = 12
 
@@ -122,7 +125,7 @@ module Duel
 
     # The Markdown, with the first +explained+ regressions explained.
     def render(explained)
-      [heading, @note, compared, cut_short, unchecked, failures, across(confirmed: true), improvements, details(explained)].compact.join("\n\n") + "\n"
+      [heading, @note, compared, cut_short, failures, across(confirmed: true), improvements, details(explained)].compact.join("\n\n") + "\n"
     end
 
     # The verdict: what failed (benchmarks, or a metric across the board),
@@ -154,10 +157,6 @@ module Duel
     # What the run left undone at its time limit, if it reached it.
     def cut_short = @runner.cut_short_note&.then { |note| "Time limit: #{note}." }
 
-    # What the run didn't measure again for being past the most it
-    # measures again (see Runner#unchecked), or nil.
-    def unchecked = @runner.unchecked_note&.then { |note| "Check limit: #{note}." }
-
     # The benchmarks that failed: what got worse and by how much, or the
     # error, and where the most extra CPU went, if a profile says.
     def failures
@@ -166,15 +165,17 @@ module Duel
       grid(["Benchmark", "Failure", "Most extra CPU in"], @failed.map { |r| [Summary.code(cell(r.name)), failure(r), top(r)] })
     end
 
-    # The benchmarks that improved (no more than Runner measured again:
-    # see Settings#max_improvement_checks): what got faster, and by how
-    # much (in the first measurement).
+    # The benchmarks that improved, the first IMPROVEMENTS of them (the
+    # details have them all): what got faster, and by how much (in the
+    # first measurement).
     def improvements
       return if @improved.empty?
 
-      grid(["Benchmark", "Faster"], @improved.map do |r|
+      rows = @improved.first(IMPROVEMENTS).map do |r|
         [Summary.code(cell(r.name)), r.improved.map { |metric| format("%s %+.1f%%", metric, (r.timed.fetch(metric).fetch("median") - 1) * 100) }.join(", ")]
-      end)
+      end
+      more = @improved.size - IMPROVEMENTS
+      grid(["Benchmark", "Faster"], rows) + ("\n\nAnd #{more} more." if more.positive?).to_s
     end
 
     # What got worse, or the error's first line.

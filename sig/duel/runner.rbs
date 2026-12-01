@@ -28,14 +28,6 @@ module Duel
   # @api private
   TIME_LIMIT: Float
 
-  # The measurements again of what looked worse, or faster, by default.
-  # @api private
-  CHECKS: Integer
-
-  # The benchmarks that looked faster measured again, at most, by default.
-  # @api private
-  MAX_IMPROVEMENT_CHECKS: Integer
-
   # The seconds a worker may take to load, or to answer, by default.
   # @api private
   TIMEOUT: Float
@@ -84,31 +76,15 @@ module Duel
     # Of jobs and processes, those Duel may lower to fit the memory
     # available (see Runner#fit).
     attr_accessor fit: Array[:jobs | :processes]
-    # The measurements again of one that looked worse before it fails
-    # (--regression-checks).
-    attr_accessor regression_checks: Integer
-    # The measurements again of one that looked faster before it improved
-    # (--improvement-checks).
-    attr_accessor improvement_checks: Integer
-    # The benchmarks that looked worse measured again, at most, or nil for
-    # all (--max-regression-checks).
-    attr_accessor max_regression_checks: Integer?
-    # The benchmarks that looked faster measured again, at most
-    # (--max-improvement-checks).
-    attr_accessor max_improvement_checks: Integer
 
     def self.new: (?String? base, ?String? base_dir, ?String? candidate_dir, ?Regexp filter, ?Integer jobs,
                    ?Integer processes, ?Float limit, ?Float confidence, ?Float? warm, ?bool force, ?String? config_path,
                    ?Float timeout, ?Config::ruby ruby, ?String? pushed,
-                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit,
-                   ?Integer regression_checks, ?Integer improvement_checks, ?Integer? max_regression_checks,
-                   ?Integer max_improvement_checks) -> instance
+                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit) -> instance
                 | (?base: String?, ?base_dir: String?, ?candidate_dir: String?, ?filter: Regexp, ?jobs: Integer,
                    ?processes: Integer, ?limit: Float, ?confidence: Float, ?warm: Float?, ?force: bool,
                    ?config_path: String?, ?timeout: Float, ?ruby: Config::ruby, ?pushed: String?,
-                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes],
-                   ?regression_checks: Integer, ?improvement_checks: Integer, ?max_regression_checks: Integer?,
-                   ?max_improvement_checks: Integer) -> instance
+                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes]) -> instance
 
     def self.defaults: () -> Settings
   end
@@ -149,6 +125,8 @@ module Duel
     # The least count #number shows as a whole number.
     NUMBER: Float
 
+    CONFIRM: Integer
+
     # +number+ of +noun+, in its plural for any number but one.
     def self.count: (Integer number, String noun, ?String plural) -> String
 
@@ -171,8 +149,6 @@ module Duel
     @unconfirmed: Array[String]
     @across_cut: bool
     @unimproved: Array[String]
-    @unchecked_regressions: Array[String]
-    @unchecked_improvements: Array[String]
 
     # What a run cut short at its time limit left undone.
     type cut_short = Hash[String, Array[String] | bool]
@@ -189,10 +165,6 @@ module Duel
     # What the run left undone when it reached its time limit, or nil.
     def cut_short: () -> cut_short?
 
-    # What the run didn't measure again for being past the most it
-    # measures again, or nil.
-    def unchecked: () -> Hash[String, Array[String]]?
-
     def initialize: (Config config, Settings settings, String base_root, ?out: _Output) -> void
 
     # Returns the Results.
@@ -205,10 +177,6 @@ module Duel
 
     # What a run cut short at its time limit left undone, or nil.
     def cut_short_note: () -> String?
-
-    # What the run didn't measure again for being past the most it
-    # measures again, or nil.
-    def unchecked_note: () -> String?
 
     # Whether the run has measured for longer than its time limit.
     def out_of_time?: () -> bool
@@ -289,11 +257,11 @@ module Duel
     def confirm: (Array[Result] suspects) -> void
 
     # Measures each that looked better again, until one clears it or
-    # Settings#improvement_checks agree.
+    # CONFIRM agree.
     def improve: (Array[Result] candidates) -> void
 
-    # A measurement again, from scratch: an error where its workers won't
-    # start.
+    # A measurement again, from scratch: an error where it fails, or its
+    # workers won't start.
     def measure_again: (String name) -> Result
 
     def profile: (Array[Result] regressed) -> void

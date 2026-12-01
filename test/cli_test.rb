@@ -111,10 +111,6 @@ class CLITest < DuelTest
               --processes N                Worker processes per version (default: c.processes, or #{Duel::PROCESSES}, as many as fit in memory)
               --timeout SECONDS            Most a worker may take to load or answer (default: c.timeout, or #{Duel::TIMEOUT.round})
               --time-limit SECONDS         Most a run measures for, then fails what's unmeasured or looks worse (default: c.time_limit, or 7200)
-              --regression-checks N        Measurements again of what looks worse, before it fails (default: c.regression_checks, or #{Duel::CHECKS})
-              --improvement-checks N       Measurements again of what looks faster, before it's reported faster (default: c.improvement_checks, or #{Duel::CHECKS})
-              --max-regression-checks N    Most benchmarks that look worse measured again, the rest judged on one measurement (default: c.max_regression_checks, or all)
-              --max-improvement-checks N   Most benchmarks that look faster measured again (default: c.max_improvement_checks, or #{Duel::MAX_IMPROVEMENT_CHECKS})
               --limit RATIO                Ratio above which a timing is slower (default: c.limit, or 1.02)
               --confidence LEVEL           Confidence of every interval (default: c.confidence, or 0.99)
               --warm SECONDS               Warm-up per benchmark, in seconds (default: c.warm, or until steady, up to 60 on JRuby and TruffleRuby, 10 with YJIT or ZJIT on, else 0)
@@ -150,12 +146,11 @@ class CLITest < DuelTest
 
   def test_options
     s = cli("--base", "v1", "--candidate", "c", "--filter", "push", "--jobs", "3", "--limit", "1.05",
-      "--warm", "2", "--force", "--config", "x.rb", "--processes", "4", "--timeout", "9", "--time-limit", "600", "--confidence", "0.95",
-      "--regression-checks", "5", "--improvement-checks", "0", "--max-regression-checks", "10", "--max-improvement-checks", "1").parse
+      "--warm", "2", "--force", "--config", "x.rb", "--processes", "4", "--timeout", "9", "--time-limit", "600", "--confidence", "0.95").parse
 
-    assert_equal ["v1", nil, "c", /push/, 3, 1.05, 2.0, true, File.expand_path("x.rb"), 4, 9.0, 600.0, 0.95, [], 5, 0, 10, 1],
+    assert_equal ["v1", nil, "c", /push/, 3, 1.05, 2.0, true, File.expand_path("x.rb"), 4, 9.0, 600.0, 0.95, []],
       [s.base, s.base_dir, s.candidate_dir, s.filter, s.jobs, s.limit, s.warm, s.force, s.config_path, s.processes, s.timeout,
-        s.time_limit, s.confidence, s.fit, s.regression_checks, s.improvement_checks, s.max_regression_checks, s.max_improvement_checks]
+        s.time_limit, s.confidence, s.fit]
     assert_equal %i[jobs processes], cli.parse.fit, "as many as fit in memory, unless they're given"
   end
 
@@ -164,8 +159,7 @@ class CLITest < DuelTest
   def test_a_run_setting_out_of_range
     # (Each as it's parsed: a Float, or an Integer.)
     {%w[--confidence 1.5] => "1.5: give a level above 0 and below 1", %w[--limit 0.5] => "0.5: give a ratio of 1 or more",
-     %w[--processes 0] => "0: give a whole number, 1 or more", %w[--time-limit 0] => "0.0: give seconds, more than 0",
-     %w[--max-improvement-checks -1] => "-1: give a whole number, 0 or more"}.each do |argv, said|
+     %w[--processes 0] => "0: give a whole number, 1 or more", %w[--time-limit 0] => "0.0: give seconds, more than 0"}.each do |argv, said|
       assert_equal 2, cli(*argv).run
       assert_equal "duel: invalid argument: #{argv.first} #{said}\n", @err.string
     end
@@ -286,13 +280,11 @@ class CLITest < DuelTest
   def test_the_environment
     env = {"DUEL_BASE" => "v1", "DUEL_CANDIDATE" => "new", "DUEL_FILTER" => "run", "DUEL_FORCE" => "1", "DUEL_RUBY" => "version-file", "DUEL_LIMIT" => "1.05",
            "DUEL_CONFIDENCE" => "0.995", "DUEL_JOBS" => "3", "DUEL_PROCESSES" => "7", "DUEL_TIMEOUT" => "30", "DUEL_TIME_LIMIT" => "60",
-           "DUEL_WARM" => "2", "DUEL_REGRESSION_CHECKS" => "4", "DUEL_IMPROVEMENT_CHECKS" => "2", "DUEL_MAX_REGRESSION_CHECKS" => "6",
-           "DUEL_MAX_IMPROVEMENT_CHECKS" => "0"}
+           "DUEL_WARM" => "2"}
     s = cli(env: env).parse
 
-    assert_equal ["v1", "new", /run/, true, :version_file, 1.05, 0.995, 3, 7, 30.0, 60.0, 2.0, 4, 2, 6, 0],
-      [s.base, s.candidate_dir, s.filter, s.force, s.ruby, s.limit, s.confidence, s.jobs, s.processes, s.timeout, s.time_limit, s.warm,
-        s.regression_checks, s.improvement_checks, s.max_regression_checks, s.max_improvement_checks]
+    assert_equal ["v1", "new", /run/, true, :version_file, 1.05, 0.995, 3, 7, 30.0, 60.0, 2.0],
+      [s.base, s.candidate_dir, s.filter, s.force, s.ruby, s.limit, s.confidence, s.jobs, s.processes, s.timeout, s.time_limit, s.warm]
     assert_equal ["v2", 8], cli("--base", "v2", "--processes", "8", env: env).parse.then { |t| [t.base, t.processes] }, "options win"
     assert_nil cli(env: {"DUEL_BASE" => ""}).parse.base, "empty is unset"
   end
@@ -309,9 +301,8 @@ class CLITest < DuelTest
   def test_defaults
     s = Dir.chdir(tmpdir) { cli.parse }
 
-    assert_equal [nil, nil, nil, //, [Etc.nprocessors / Duel::CPUS_PER_LANE, 1].max, 1.02, 0.99, false, nil, Duel::TIMEOUT, 7200.0, 3, 3, nil, 3],
-      [s.base, s.base_dir, s.candidate_dir, s.filter, s.jobs, s.limit, s.confidence, s.force, s.config_path, s.timeout, s.time_limit,
-        s.regression_checks, s.improvement_checks, s.max_regression_checks, s.max_improvement_checks]
+    assert_equal [nil, nil, nil, //, [Etc.nprocessors / Duel::CPUS_PER_LANE, 1].max, 1.02, 0.99, false, nil, Duel::TIMEOUT, 7200.0],
+      [s.base, s.base_dir, s.candidate_dir, s.filter, s.jobs, s.limit, s.confidence, s.force, s.config_path, s.timeout, s.time_limit]
     assert_equal({"jruby" => 8, "truffleruby" => 8}.fetch(RUBY_ENGINE, 12), s.processes, "fewer of a JVM's")
     assert_equal({"jruby" => 300.0, "truffleruby" => 300.0}.fetch(RUBY_ENGINE, 60.0), s.timeout, "longer for a JVM to start")
   end

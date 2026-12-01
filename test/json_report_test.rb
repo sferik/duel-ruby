@@ -13,8 +13,7 @@ class JSONReportTest < DuelTest
 
   # A runner that ran (with these verdicts across the board, Rubies,
   # seconds and plugins), for results made by hand.
-  def runner(across: {}, rubies: {"baseline" => "ruby 3.4", "candidate" => "ruby 4.0"}, seconds: 1.5, plugins: [], cut_short: nil,
-    unchecked: {})
+  def runner(across: {}, rubies: {"baseline" => "ruby 3.4", "candidate" => "ruby 4.0"}, seconds: 1.5, plugins: [], cut_short: nil)
     config = Duel::Config.new(candidate)
     config.define_singleton_method(:plugins) { plugins }
     Duel::Runner.new(config, settings, File.join(tmpdir, "base"), out: StringIO.new).tap do |r|
@@ -22,7 +21,6 @@ class JSONReportTest < DuelTest
       r.instance_variable_set(:@rubies, rubies)
       r.instance_variable_set(:@seconds, seconds)
       cut_short&.each { |what, value| r.instance_variable_set({"across" => :@across_cut}.fetch(what, :"@#{what}"), value) }
-      unchecked.each { |what, names| r.instance_variable_set(:"@unchecked_#{what}", names) }
     end
   end
 
@@ -53,8 +51,7 @@ class JSONReportTest < DuelTest
   end
 
   def settings_json = {"confidence" => 0.99, "limit" => 1.02, "filter" => "", "jobs" => 1, "processes" => 3, "timeout" => Duel::TIMEOUT,
-                       "time_limit" => 1800.0, "warm" => 0.0, "force" => false, "regression_checks" => 3, "improvement_checks" => 3,
-                       "max_regression_checks" => nil, "max_improvement_checks" => 3}
+                       "time_limit" => 1800.0, "warm" => 0.0, "force" => false}
 
   # A run that passed, with every key, and a benchmark's every key.
   def test_a_run_that_passed
@@ -72,7 +69,7 @@ class JSONReportTest < DuelTest
          "counted" => {"queries" => {"baseline" => 1.5, "candidate" => 1.0, "unit" => "query", "plural" => "queries", "verdict" => "fewer"}},
          "peak_memory" => nil, "details" => {}, "explanation" => [], "error" => nil, "skipped" => nil}
       ],
-      "across" => {}, "cut_short" => nil, "unchecked" => nil
+      "across" => {}, "cut_short" => nil
     }
 
     assert_equal expected, report([result("a", counted: {"queries" => [3, 2]})])
@@ -165,21 +162,13 @@ class JSONReportTest < DuelTest
       report([result("a")], runner: runner(cut_short: {"unimproved" => %w[c]})).fetch("cut_short"), "only what looked faster")
   end
 
-  # What it didn't measure again, past the most it measures again.
-  def test_unchecked
-    assert_equal({"regressions" => %w[a], "improvements" => []}, report([], runner: runner(unchecked: {regressions: %w[a]})).fetch("unchecked"))
-    assert_equal({"regressions" => [], "improvements" => %w[b]}, report([], runner: runner(unchecked: {improvements: %w[b]})).fetch("unchecked"))
-  end
-
   # The settings it ran with, and the plugins it used, by name.
   def test_settings_and_plugins
     report = report([], runner: runner(plugins: %i[rails activerecord]), limit: 1.05, confidence: 0.95, filter: /^parse:/,
-      jobs: 4, processes: 2, timeout: 9.5, time_limit: 600.0, warm: nil, force: true, regression_checks: 5, improvement_checks: 1,
-      max_regression_checks: 10, max_improvement_checks: 0)
+      jobs: 4, processes: 2, timeout: 9.5, time_limit: 600.0, warm: nil, force: true)
 
     assert_equal({"confidence" => 0.95, "limit" => 1.05, "filter" => "^parse:", "jobs" => 4, "processes" => 2, "timeout" => 9.5,
-                  "time_limit" => 600.0, "warm" => nil, "force" => true, "regression_checks" => 5, "improvement_checks" => 1,
-                  "max_regression_checks" => 10, "max_improvement_checks" => 0}, report.fetch("settings"))
+                  "time_limit" => 600.0, "warm" => nil, "force" => true}, report.fetch("settings"))
     assert_equal %w[rails activerecord], report.fetch("plugins")
   end
 
@@ -187,8 +176,7 @@ class JSONReportTest < DuelTest
   def test_note
     assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
                   "message" => "duel: no", "settings" => settings_json, "seconds" => nil, "baseline" => nil, "candidate" => nil,
-                  "plugins" => [], "benchmarks" => [], "across" => {}, "cut_short" => nil,
-                  "unchecked" => nil},
+                  "plugins" => [], "benchmarks" => [], "across" => {}, "cut_short" => nil},
       Duel::JSONReport.note("error", 2, "duel: no", settings))
     assert_equal report([]).keys, Duel::JSONReport.note("error", 2, "duel: no", settings).keys, "in the same order"
   end

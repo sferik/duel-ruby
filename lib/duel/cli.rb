@@ -610,16 +610,6 @@ module Duel
         o.on("--time-limit SECONDS", Float, "Most a run measures for, then fails what's unmeasured or looks worse (default: c.time_limit, or 7200)") do |v|
           given(settings, :time_limit, v)
         end
-        o.on("--regression-checks N", Integer, "Measurements again of what looks worse, before it fails (default: c.regression_checks, or #{CHECKS})") do |v|
-          given(settings, :regression_checks, v)
-        end
-        o.on("--improvement-checks N", Integer, "Measurements again of what looks faster, before it's reported faster (default: c.improvement_checks, or #{CHECKS})") do |v|
-          given(settings, :improvement_checks, v)
-        end
-        o.on("--max-regression-checks N", Integer, "Most benchmarks that look worse measured again, the rest judged on one measurement " \
-          "(default: c.max_regression_checks, or all)") { |v| given(settings, :max_regression_checks, v) }
-        o.on("--max-improvement-checks N", Integer, "Most benchmarks that look faster measured again (default: c.max_improvement_checks, or " \
-          "#{MAX_IMPROVEMENT_CHECKS})") { |v| given(settings, :max_improvement_checks, v) }
         o.on("--limit RATIO", Float, "Ratio above which a timing is slower (default: c.limit, or 1.02)") { |v| given(settings, :limit, v) }
         o.on("--confidence LEVEL", Float, "Confidence of every interval (default: c.confidence, or 0.99)") { |v| given(settings, :confidence, v) }
         o.on("--warm SECONDS", Float, "Warm-up per benchmark, in seconds (default: c.warm, or until steady, up to 60 on JRuby and TruffleRuby, 10 with YJIT or ZJIT on, else 0)") do |v|

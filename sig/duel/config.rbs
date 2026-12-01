@@ -43,10 +43,6 @@ module Duel
     @timeout: Float?
     @time_limit: Float?
     @warm: Float?
-    @regression_checks: Integer?
-    @improvement_checks: Integer?
-    @max_regression_checks: Integer?
-    @max_improvement_checks: Integer?
     @metrics: Array[singleton(Metric)]
     @in_workers: Array[^(Stops stops) -> void]
     @hooks: Hash[Symbol, Array[hook]]
@@ -148,26 +144,6 @@ module Duel
     # The most seconds a run measures for (--time-limit), or nil.
     attr_reader time_limit: Float?
     def time_limit=: (Numeric? seconds) -> void
-
-    # The measurements again of what looked worse (--regression-checks),
-    # or nil.
-    attr_reader regression_checks: Integer?
-    def regression_checks=: (Integer? count) -> void
-
-    # The measurements again of what looked faster (--improvement-checks),
-    # or nil.
-    attr_reader improvement_checks: Integer?
-    def improvement_checks=: (Integer? count) -> void
-
-    # The benchmarks that looked worse measured again, at most
-    # (--max-regression-checks), or nil.
-    attr_reader max_regression_checks: Integer?
-    def max_regression_checks=: (Integer? count) -> void
-
-    # The benchmarks that looked faster measured again, at most
-    # (--max-improvement-checks), or nil.
-    attr_reader max_improvement_checks: Integer?
-    def max_improvement_checks=: (Integer? count) -> void
 
     # The seconds each benchmark warms up for (--warm), or nil.
     attr_reader warm: Float?

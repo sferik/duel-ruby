@@ -197,10 +197,6 @@ Duel.configure do |c|
   c.timeout = 120        # --timeout: seconds a worker may take to load or answer (default: 60, 300 on JRuby)
   c.time_limit = 3600    # --time-limit: seconds a run measures for (default: 7200)
   c.warm = 10            # --warm: seconds of warm-up for each benchmark (default: until steady)
-  c.regression_checks = 3       # --regression-checks: measurements again of what looks worse, before it fails (default: 3)
-  c.improvement_checks = 3      # --improvement-checks: measurements again of what looks faster, before it's reported faster (default: 3)
-  c.max_regression_checks = 20  # --max-regression-checks: most benchmarks that look worse measured again (default: all)
-  c.max_improvement_checks = 5  # --max-improvement-checks: most benchmarks that look faster measured again (default: 3)
 end
 ```
 
@@ -208,21 +204,6 @@ Each is `nil` by default, for Duel's own default, and one that isn't a
 number in its range fails the run, as its option does. A measure's own
 limit (`c.measure("cpu", limit: 1.1)`: see [Metric settings](#metric-settings))
 is that measure's, whatever `c.limit` says.
-
-Each check is a measurement from scratch, in fresh processes, as long
-as the first, so checks are what a run that finds something spends
-most of its time on. `c.regression_checks` is how many measurements
-again of a benchmark that looks worse must agree before it fails: 0
-fails it on its first measurement. Fewer than 3 bring back false
-alarms, since identical code looks slower in one measurement now and
-then. Past `c.max_regression_checks` benchmarks that look worse, in the
-order they ran, the rest are judged on their first measurement, so
-they fail. `c.improvement_checks` is how many measurements again of a
-benchmark that looks faster must agree before the report says it's
-faster (`💚`), and past `c.max_improvement_checks` of them, the rest
-stay the same: 0 measures nothing again and reports nothing faster. A
-run that skips checks this way says so, after `CHECK LIMIT:` in the
-terminal and "Check limit:" in the Markdown report.
 
 A higher `c.confidence` fails less code that isn't slower, but takes
 more samples to fail code that is, and more workers to judge each

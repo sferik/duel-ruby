@@ -147,12 +147,12 @@ module Duel
 
     # Whether it's to be measured again, to tell whether it improved.
     # @api private
-    def improving?: (Integer checks) -> bool
+    def improving?: () -> bool
 
     # Sets #improved: the timed metrics it was faster on in the first
-    # measurement and in each of +checks+ measurements again.
+    # measurement and in each of Runner::CONFIRM measurements again.
     # @api private
-    def judge_improvement: (Integer checks) -> Array[String]
+    def judge_improvement: () -> Array[String]
 
     # Whether its timings say slower: one is, and none says it isn't.
     # @api private
@@ -160,12 +160,12 @@ module Duel
 
     # Whether it's to be measured again.
     # @api private
-    def confirming?: (Integer checks) -> bool
+    def confirming?: () -> bool
 
     # Keeps a measurement again as a confirmation, or sets it aside
     # where it's too close to call. Whether it was set aside.
     # @api private
-    def confirm: (Result again, Integer checks) -> bool
+    def confirm: (Result again) -> bool
 
     # Whether its peak memory grew by too much.
     # @api private

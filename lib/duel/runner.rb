@@ -68,32 +68,16 @@ module Duel
   # @api private
   TIME_LIMIT = 7200.0
 
-  # The measurements again, from scratch, of a benchmark that looked
-  # worse before it fails, and of one that looked faster before it
-  # improved, by default (Settings#regression_checks and
-  # Settings#improvement_checks).
-  # @api private
-  CHECKS = 3
-
-  # The benchmarks that looked faster measured again, at most, by
-  # default (Settings#max_improvement_checks): what was faster is
-  # reported, so it needn't cost a green run much. (Every one that looked
-  # worse is, by default: it would fail.)
-  # @api private
-  MAX_IMPROVEMENT_CHECKS = 3
-
   # How a run is set up (see Duel::CLI for where each comes from).
   # @api private
   # Of +jobs+ and +processes+, +fit+ names those Duel may lower to fit
   # the memory available (see Runner#fit): the defaults, but not what
   # an option set.
   Settings = Struct.new(:base, :base_dir, :candidate_dir, :filter, :jobs, :processes, :limit, :confidence, :warm, :force,
-    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit, :regression_checks,
-    :improvement_checks, :max_regression_checks, :max_improvement_checks) do
+    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit) do
     # @type self: singleton(Settings)
     def self.defaults = new(filter: //, jobs: 1, processes: PROCESSES, limit: 1.02, confidence: 0.99, warm: nil, force: false,
-      timeout: TIMEOUT, time_limit: TIME_LIMIT, fit: [], regression_checks: CHECKS, improvement_checks: CHECKS,
-      max_improvement_checks: MAX_IMPROVEMENT_CHECKS)
+      timeout: TIMEOUT, time_limit: TIME_LIMIT, fit: [])
   end
 
   # One version as a run has it (see Runner#prepare), +name+d "baseline"
@@ -129,6 +113,11 @@ module Duel
   # Measures every benchmark, confirms what looks worse, and reports.
   # @api private
   class Runner
+    # Measurements again, from scratch, of each benchmark that looked
+    # worse, before it fails, and of each that looked faster, before it
+    # improved.
+    CONFIRM = 3
+
     # +number+ of +noun+, in its plural for any number but one ("1
     # benchmark", "2 benchmarks").
     def self.count(number, noun, plural = "#{noun}s") = "#{number} #{(number == 1) ? noun : plural}"
@@ -166,18 +155,6 @@ module Duel
       {"unmeasured" => @unmeasured, "unconfirmed" => @unconfirmed, "across" => @across_cut, "unimproved" => @unimproved}
     end
 
-    # The benchmarks a run didn't measure again for being past the most it
-    # measures again (Settings#max_regression_checks and
-    # Settings#max_improvement_checks): {"regressions" => those that
-    # looked worse, judged on their first measurement, "improvements" =>
-    # those that looked faster, not said to improve}, or nil where there
-    # were none. Set by #run.
-    def unchecked
-      return if @unchecked_regressions.empty? && @unchecked_improvements.empty?
-
-      {"regressions" => @unchecked_regressions, "improvements" => @unchecked_improvements}
-    end
-
     def initialize(config, settings, base_root, out: $stdout)
       @config = config
       @settings = settings
@@ -190,8 +167,6 @@ module Duel
       @unconfirmed = [] #: Array[String]
       @across_cut = false
       @unimproved = [] #: Array[String]
-      @unchecked_regressions = [] #: Array[String]
-      @unchecked_improvements = [] #: Array[String]
     end
 
     # Returns the Results.
@@ -225,16 +200,6 @@ module Duel
         ("#{Runner.count(@unimproved.size, "benchmark")} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
       "the run measured for longer than #{limit_text}: #{undone.join(", ")}. Raise --time-limit, or make the slowest " \
         "benchmarks quicker to settle"
-    end
-
-    # What the run didn't measure again for being past the most it
-    # measures again (see #unchecked), or nil where there was nothing.
-    def unchecked_note
-      return unless unchecked
-
-      {"looked worse judged on one measurement, past --max-regression-checks #{@settings.max_regression_checks}" => @unchecked_regressions,
-       "looked faster not measured again, past --max-improvement-checks #{@settings.max_improvement_checks}" => @unchecked_improvements}
-        .reject { |_, names| names.empty? }.map { |what, names| "#{Runner.count(names.size, "benchmark")} that #{what}" }.join(", ")
     end
 
     # Whether the run has measured for longer than its time limit
@@ -276,7 +241,9 @@ module Duel
       confirm(results.select { |r| r.worse.any? })
       @across = judge_across(results, names)
       profile(results.select { |r| (r.regressed & r.timed.keys).any? && !@benchmarks.fetch(r.name).fetch("process") })
-      improve(results.select(&:better?))
+      # (Last, and only for a run that passes: what failed is reported
+      # without waiting for what got faster.)
+      improve(results.select(&:better?)) if passed?(results)
       report(results, @seconds = monotonic - @started)
       results
     end
@@ -483,56 +450,49 @@ module Duel
     def limit_text = "#{@settings.time_limit.round}s, --time-limit"
 
     # Measures each suspect again, from scratch, in fresh processes, until
-    # one measurement clears it or Settings#regression_checks agree (and
-    # once more for each too close to call, up to that many more: see
-    # Result#confirm), the first Settings#max_regression_checks of them
-    # (all, where that's nil): the rest are judged on their first
-    # measurement (see #unchecked).
+    # one measurement clears it or CONFIRM agree (and once more for each
+    # too close to call, up to CONFIRM more: see Result#confirm). One that
+    # can't be measured again is an error: that neither confirms that it's
+    # worse nor clears it, so the run fails, and says why.
     def confirm(suspects)
-      checks = @settings.regression_checks
-      most = @settings.max_regression_checks || suspects.size
-      @unchecked_regressions = suspects.drop(most).map(&:name)
-      suspects = suspects.first(most).select { |r| r.confirming?(checks) }
       return if suspects.empty?
 
       @out.puts "\nMeasuring #{Runner.count(suspects.size, "benchmark")} that looked worse again, in fresh processes, up to " \
-        "#{checks} times each (#{checks + 1} if what's slower differs, and once more for each too close to call):"
+        "#{CONFIRM} times each (#{CONFIRM + 1} if what's slower differs, and once more for each too close to call):"
       suspects.each do |result|
-        while result.confirming?(checks)
+        while result.confirming?
           if out_of_time?
             @unconfirmed << result.name
             @out.puts format("  %-48s judged on %s: the run reached its time limit (%s)", result.name,
               Runner.count(result.confirmations.size + 1, "measurement"), limit_text)
             break
           end
-          again = Lane.open(@config, @settings, @sides) { |lane| attempt(lane, result.name) }
-          @out.puts line(again) + (result.confirm(again, checks) ? "  (too close to call: once more)" : "")
+          again = measure_again(result.name)
+          if again.error
+            result.error = "looked worse (#{result.regressed.join(", ")}), and couldn't be measured again: #{again.error}"
+            @out.puts line(again)
+          else
+            @out.puts line(again) + (result.confirm(again) ? "  (too close to call: once more)" : "")
+          end
         end
       end
     end
 
     # Measures each that looked better again, from scratch, in fresh
-    # processes, until one measurement clears it or
-    # Settings#improvement_checks agree, so the report says it improved
-    # only as surely as it says one regressed (see
-    # Result#judge_improvement), the first Settings#max_improvement_checks
-    # of them: the rest didn't improve (see #unchecked). It's last, after
-    # all that can fail the run, and it measures nothing more once the
-    # run reaches its time limit (see #cut_short): what it didn't measure
-    # again that often didn't improve. One whose workers won't start
-    # again didn't either: it never fails the run.
+    # processes, until one measurement clears it or CONFIRM agree, so the
+    # report says it improved only as surely as it says one regressed (see
+    # Result#judge_improvement). It's last, and only where nothing failed
+    # (see #compare_all), and it measures nothing more once the run
+    # reaches its time limit (see #cut_short): what it didn't measure
+    # again that often didn't improve. One that can't be measured again
+    # didn't either: it never fails the run.
     def improve(candidates)
-      checks = @settings.improvement_checks
-      most = @settings.max_improvement_checks
-      @unchecked_improvements = candidates.drop(most).map(&:name)
-      candidates = candidates.first(most)
-      measuring = candidates.select { |r| r.improving?(checks) }
-      unless measuring.empty? || out_of_time?
-        @out.puts "\nMeasuring #{Runner.count(measuring.size, "benchmark")} that looked faster again, in fresh processes, up to " \
-          "#{checks} times each:"
+      unless candidates.empty? || out_of_time?
+        @out.puts "\nMeasuring #{Runner.count(candidates.size, "benchmark")} that looked faster again, in fresh processes, up to " \
+          "#{CONFIRM} times each:"
       end
       candidates.each do |result|
-        while result.improving?(checks)
+        while result.improving?
           if out_of_time?
             @unimproved << result.name
             break
@@ -541,15 +501,17 @@ module Duel
           @out.puts line(again)
           result.rechecks << again
         end
-        result.judge_improvement(checks)
+        result.judge_improvement
       end
     end
 
     # A measurement of the benchmark +name+d again, from scratch, in fresh
-    # processes: an error where its workers won't start.
+    # processes: an error where it fails, or its workers won't start,
+    # whatever raised (the blocks that prepare a worker may raise
+    # anything).
     def measure_again(name)
       Lane.open(@config, @settings, @sides) { |lane| attempt(lane, name) }
-    rescue Failed, SystemCallError, IOError => e
+    rescue => e
       errored(name, e)
     end
 
@@ -581,7 +543,6 @@ module Duel
       regressed_across.each { |metric| @out.puts "REGRESSION across the board: #{metric} #{both}" }
       errors.each { |r| @out.puts "ERROR #{r.name}: #{r.error}" }
       cut_short_note&.then { |note| @out.puts "TIME LIMIT: #{note}" }
-      unchecked_note&.then { |note| @out.puts "CHECK LIMIT: #{note}" }
       regressed.each do |r|
         @out.puts "REGRESSION #{r.name}: " +
           (r.mixed? ? "slower in every measurement, by one of #{r.regressed.join(", ")}" : "worse #{r.regressed.join(", ")} in every measurement")

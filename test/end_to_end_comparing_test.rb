@@ -87,7 +87,7 @@ class EndToEndComparingTest < DuelTest
 
     refute_predicate result, :passed?
     assert_equal worse, result.regressed, "and instructions, where they're counted"
-    assert_equal Duel::CHECKS, result.confirmations.size
+    assert_equal Duel::Runner::CONFIRM, result.confirmations.size
     assert_includes out, "REGRESSION work: worse #{worse.join(", ")} in every measurement"
     if stackprof?
       assert_includes out, "where the extra CPU went"

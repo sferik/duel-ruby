@@ -8,6 +8,9 @@ module Duel
     # The most lines of an error it shows.
     ERROR_LINES: Integer
 
+    # The most benchmarks that improved it shows in view.
+    IMPROVEMENTS: Integer
+
     # A benchmark's verdict, and where it goes in the table.
     VERDICTS: Array[String]
 
@@ -78,10 +81,6 @@ module Duel
     # The benchmarks that failed.
     # What the run left undone at its time limit, if it reached it.
     def cut_short: () -> String?
-
-    # What the run didn't measure again for being past the most it
-    # measures again, or nil.
-    def unchecked: () -> String?
 
     def failures: () -> String?
 
