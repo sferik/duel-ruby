@@ -1131,6 +1131,11 @@ class UnavailableTest < DuelTest
     runner_with_lane(failing) { |runner| elsewhere { runner.send(:profile, [result]) } }
 
     assert_equal({"unavailable" => "Duel::Failed: worker exited"}, result.profile)
+    # Its workers wouldn't start, whatever raised (a prepare block, say).
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    stub(Duel::Lane, :open, ->(*, **) { raise "refused" }) { elsewhere { runner.send(:profile, [result]) } }
+
+    assert_equal({"unavailable" => "RuntimeError: refused"}, result.profile)
   end
 
   def test_profile_lines

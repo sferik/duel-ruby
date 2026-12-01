@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A worker that won't start when a benchmark that looked slower is
   measured again no longer ends the run without a report: the benchmark
   is an error, as above.
+- A worker that won't start when a regression is profiled no longer ends
+  the run without a report, whatever a `c.prepare(:worker)` block raised:
+  the report says why there's no profile.
 - On GitHub, `duel mark-passed` no longer fails with "Resource not
   accessible by integration (HTTP 403)" after a push that changes a
   workflow file, such as Dependabot's bump of an action. It moved the

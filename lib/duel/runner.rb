@@ -523,7 +523,7 @@ module Duel
         n = result.n #: Integer
         profiles = Lane.open(@config, @settings, @sides, processes: 1) { |lane| lane.profile(result.name, n) }
         result.profile = profiles ? Profile.new(profiles).to_h : {"unavailable" => Profile::UNAVAILABLE}
-      rescue Failed, SystemCallError, IOError => e
+      rescue => e # (whatever a prepare block raises: see #measure_again)
         result.profile = {"unavailable" => "#{e.class}: #{e}"}
       end
     end
