@@ -11,11 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `duel_rank` and `duel rank`, to check an order that your code claims,
   fastest first, such as a list of backends it prefers: `duel rank`
-  measures each entry against the next, in one tree, and fails if a
-  later one is faster than the one before it, by more than the limit
-  (the run's, or the rank's own `limit:`), as surely as `duel` fails a
+  measures each entry against every later one, in one tree, and fails
+  if a later one is faster than an earlier one, by more than the limit
+  (CPU time's, or the rank's own `limit:`), as surely as `duel` fails a
   regression, confirmed from scratch in fresh processes. A pair is
-  judged on its CPU time alone. `order:` is evaluated in each worker,
+  judged on its CPU time alone, the benchmark thread's, or with
+  `cpu: :process` the whole process's. `order:` is evaluated in each worker,
   so it can differ from one Ruby to another. `duel` skips a rank's
   pairs. `duel rank` writes its report with `--markdown` and `--json`
   (with `"kind": "rank"`), and to the job's summary on GitHub Actions.

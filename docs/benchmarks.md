@@ -338,17 +338,23 @@ duel_rank "parse: backends", order: MyLib::BACKENDS.select { |backend| MyLib.ava
 end
 ```
 
-Run it with `duel rank`. It measures each entry against the next, as a
-pair (here, `parse: backends: ox before libxml`, and so on), and fails
-if a later entry is faster than the one before it, as surely as `duel`
-fails a regression: the earlier entry's CPU time over the later's must
-be above the limit with 99% confidence, in its first measurement and
-in three more, from scratch, in fresh processes. Order is transitive,
-so pairs of neighbors are enough.
+Run it with `duel rank`. It measures each entry against every one
+after it, as a pair (here, `parse: backends: ox before libxml`, and so
+on), and fails if a later entry is faster than an earlier one, as
+surely as `duel` fails a regression: the earlier entry's CPU time over
+the later's must be above the limit with 99% confidence, in its first
+measurement and in three more, from scratch, in fresh processes.
 
 A pair within the limit is in order, whichever entry is faster, so the
-limit is how close two entries may be and sit in either order. It's
-the run's (`--limit`, 1.02 by default) unless the rank gives its own:
+limit is how close two entries may be and sit in either order. Being
+within the limit isn't transitive, which is why every pair is measured
+and not only neighbors: with the limit at 1.02, three entries each
+nearly 2% faster than the one before would pass both checks of
+neighbors, though the last is nearly 4% faster than the first. So a rank of n entries measures n(n-1)/2 pairs: 3 for
+three entries, 6 for four, 10 for five.
+
+The limit is CPU time's (`c.measure("cpu", limit: ...)`, or else the
+run's `--limit`, 1.02 by default) unless the rank gives its own:
 
 ```ruby
 duel_rank "parse: backends", order: MyLib::BACKENDS, limit: 1.10 do |backend|
@@ -364,9 +370,26 @@ named by its `to_s`, and no two names may be the same.
 `duel rank` measures one tree, yours (or `--candidate`'s), with no
 baseline: it runs each pair's later entry where `duel` runs the
 baseline, and its earlier entry where it runs the candidate, each in
-workers of its own. It judges a pair on its CPU time alone, the
-benchmark thread's, since two entries' instructions and allocations
-are theirs to differ in. It takes `duel`'s options, but `--base` and
+workers of its own. It judges a pair on its CPU time alone, since two
+entries' instructions and allocations are theirs to differ in.
+
+By default that's the benchmark thread's CPU time, so a JIT still
+compiling an entry measured before, in the same worker, doesn't count
+against the next. But it leaves out whatever an entry does on other
+threads: a thread pool's work, and on JRuby and TruffleRuby, garbage
+collection, so an entry that allocates more looks cheaper there than
+it is. Where that matters, judge the rank on the whole process's CPU
+time instead:
+
+```ruby
+duel_rank "parse: backends", order: MyLib::BACKENDS, cpu: :process do |backend|
+  # ...
+end
+```
+
+Neither counts time an entry spends waiting (on I/O, a lock, or a
+sleep), so a rank of entries that mostly wait ranks what they compute,
+not how long they take. It takes `duel`'s options, but `--base` and
 `--force`, and writes its report with `--markdown` and `--json` (see
 [A rank's report](json.md#a-ranks-report)), and on GitHub Actions, to
 the job's summary. `duel` skips a rank's pairs, and `duel rank` runs

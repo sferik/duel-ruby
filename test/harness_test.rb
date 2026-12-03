@@ -42,7 +42,7 @@ class HarnessTest < DuelTest
   # A rank's pair in /duel/x_duel.rb (see DSL#duel_rank), with its own
   # +hooks+, whose side runs +entry+.
   def ranked(entry, **hooks, &body)
-    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil}
+    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread"}
     Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_duel.rb", body, hooks, nil, rank, entry)
   end
 

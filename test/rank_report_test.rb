@@ -11,11 +11,12 @@ class RankReportTest < DuelTest
   def root = File.join(tmpdir, "tree")
 
   # A ranking that ran (on +ruby+, for +seconds+), of the pairs +ranks+
-  # names ({pair => [rank, earlier, later]}).
+  # names ({pair => [rank, earlier, later, clock]}, the thread's CPU time
+  # where it names no clock).
   def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [])
     Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
-      benchmarks = ranks.to_h do |pair, (rank, earlier, later)|
-        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil}}]
+      benchmarks = ranks.to_h do |pair, (rank, earlier, later, clock)|
+        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread"}}]
       end
       r.instance_variable_set(:@benchmarks, benchmarks.merge("plain" => {"rank" => nil}))
       r.instance_variable_set(:@rubies, {"baseline" => ruby, "candidate" => ruby})
@@ -40,7 +41,7 @@ class RankReportTest < DuelTest
     end
   end
 
-  RANKS = {"r: a before b" => ["r", "a", "b"], "r: b before c" => ["r", "b", "c"], "s: `x` before y" => ["s", "`x`", "y"]}.freeze
+  RANKS = {"r: a before b" => ["r", "a", "b"], "r: b before c" => ["r", "b", "c"], "s: `x` before y" => ["s", "`x`", "y", "process"]}.freeze
 
   def test_a_ranking_that_passed
     results = [result("r: a before b", "same"), result("r: b before c", "unsettled"), result("s: `x` before y", "faster")]
@@ -48,7 +49,7 @@ class RankReportTest < DuelTest
 
     assert_predicate report, :passed?
     assert_equal <<~MARKDOWN, report.markdown
-      ### 🟢 Duel: every pair in order
+      ### 🟢 Duel: no pair out of order
 
       Ranked `#{root}` on `ruby 4.0`.
 
@@ -67,11 +68,11 @@ class RankReportTest < DuelTest
                      "time_limit" => 1800.0, "warm" => 0.0, "force" => false},
       "kind" => "rank", "seconds" => 1.5, "root" => root, "ruby" => "ruby 4.0",
       "pairs" => [
-        {"name" => "r: a before b", "rank" => "r", "earlier" => "a", "later" => "b", "verdict" => "in_order", "passed" => true,
+        {"name" => "r: a before b", "rank" => "r", "earlier" => "a", "later" => "b", "clock" => "thread", "verdict" => "in_order", "passed" => true,
          "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu, "error" => nil},
-        {"name" => "r: b before c", "rank" => "r", "earlier" => "b", "later" => "c", "verdict" => "unsettled", "passed" => true,
+        {"name" => "r: b before c", "rank" => "r", "earlier" => "b", "later" => "c", "clock" => "thread", "verdict" => "unsettled", "passed" => true,
          "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu.merge("verdict" => "unsettled"), "error" => nil},
-        {"name" => "s: `x` before y", "rank" => "s", "earlier" => "`x`", "later" => "y", "verdict" => "in_order", "passed" => true,
+        {"name" => "s: `x` before y", "rank" => "s", "earlier" => "`x`", "later" => "y", "clock" => "process", "verdict" => "in_order", "passed" => true,
          "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu.merge("verdict" => "faster"), "error" => nil}
       ],
       "cut_short" => nil

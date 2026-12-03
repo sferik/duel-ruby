@@ -101,6 +101,9 @@ module Duel
     # The settings of `duel rank`: no baseline, nor --force.
     def ranked: (Settings settings) -> Settings
 
+    # Where a setting came from: its option, or its variable.
+    def source: (untyped by_option, String option, String variable) -> String
+
     # The settings, with the config file's path.
     def configured: (Settings settings) -> Settings
 

@@ -188,8 +188,8 @@ such as your app's boot. For more information, see
 
 Where your code picks one of several ways to do the same work, fastest
 first, such as a list of backends, `duel_rank` and `duel rank` check
-that order in one tree, and fail when a later entry is faster than the
-one before it. See
+that order in one tree, and fail when a later entry is faster than an
+earlier one. See
 [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
 
 ## Run Duel

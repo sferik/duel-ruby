@@ -277,7 +277,7 @@ class LaneTest < DuelTest
   # broken, as one whose earlier entry can't: it fails, torn down.
   def test_a_ranks_pair_the_baseline_cant_set_up_fails
     with_fake_workers do |workers|
-      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil})
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"})
       workers.fail("base-1", "setup", "b", error: Duel::Failed.new("base-1: LoadError: cannot load such file -- y"))
       error = assert_raises(Duel::Failed) { compare(workers) }
 
@@ -294,7 +294,7 @@ class LaneTest < DuelTest
     with_fake_workers do |workers|
       workers.metrics = [FakeWorkers::CPU, FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)]
       {nil => [1.02, "slower"], 1.2 => [1.2, "same"]}.each do |limit, (judged, verdict)|
-        workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => limit}) do |side, n, _|
+        workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => limit, "cpu" => "thread"}) do |side, n, _|
           {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000), "instructions" => n * 100_000}, "counted" => {}, "heap" => 0}
         end
         timed = compare(workers).first.timed
@@ -306,7 +306,7 @@ class LaneTest < DuelTest
 
       assert_equal %w[cpu instructions], compare(workers, "plain").first.timed.keys.sort
       workers.metrics = [FakeWorkers::CPU.merge("limit" => 1.15)]
-      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil}) do |side, n, _|
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}) do |side, n, _|
         {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
       end
 

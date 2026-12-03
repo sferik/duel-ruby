@@ -63,7 +63,7 @@ class RunnerTest < DuelTest
   def test_skips_a_ranks_pairs
     with_fake_workers do |workers|
       workers.benchmark("plain")
-      workers.benchmark("r: x before y", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil})
+      workers.benchmark("r: x before y", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"})
       results, = run_duel(workers)
 
       assert_equal ["plain"], results.map(&:name)

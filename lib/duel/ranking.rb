@@ -62,7 +62,7 @@ module Duel
         names = benchmarks.select { |_, benchmark| benchmark.fetch("rank") }.keys.grep(@settings.filter)
         @out.puts "Ranking #{Runner.count(names.size, "pair")}, #{@settings.jobs} at a time, in #{root} (out of order: a " \
           "#{(@settings.confidence * 100).round(1)}% interval for the earlier entry's CPU time over the later's above " \
-          "#{@settings.limit}, or its rank's limit, #{interval_over})"
+          "#{cpu_limit}, or its rank's limit, #{interval_over})"
         @rubies = lanes.first.rubies
         measure_all(lanes, names)
       end
@@ -70,6 +70,10 @@ module Duel
       report(results, @seconds = monotonic - @started)
       results
     end
+
+    # The limit of a pair whose rank gives none: CPU time's (see
+    # Config#measure), or the run's (--limit), as Lane judges it.
+    def cpu_limit = @config.measures.fetch("cpu", nil)&.fetch(:limit, nil) || @settings.limit
 
     def suspected(count) = "#{Runner.count(count, "pair")} that looked out of order"
 

@@ -20,6 +20,9 @@ module Duel
 
     private
 
+    # The limit of a pair whose rank gives none: CPU time's, or the run's.
+    def cpu_limit: () -> (Float | Integer)
+
     def prepare: () -> Hash[String, Side]
 
     def compare_all: () -> Array[Result]

@@ -102,7 +102,7 @@ class CLITest < DuelTest
              duel badge BRANCH [options]
 
       Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank
-      (duel_rank) is faster than the one before it, in this tree. `duel base` prints the commit `duel` would compare
+      (duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare
       with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,
       and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.
 
@@ -568,7 +568,7 @@ class CLITest < DuelTest
   end
 
   def rank_pair(workers, name = "r: x before y")
-    rank = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil}
+    rank = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}
     workers.benchmark(name, rank:) { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
   end
 
@@ -587,7 +587,7 @@ class CLITest < DuelTest
       assert_equal File.realpath(File.join(tmpdir, "ranked", ".duel.rb")), File.realpath(settings.config_path), "the project's"
       assert_match(/\ARanking 1 pair, 1 at a time, in /, @out.string)
       assert_equal ["rank", "passed", 0], JSON.parse(File.read(json)).values_at("kind", "status", "exit")
-      assert_equal "### 🟢 Duel: every pair in order\n", File.read(markdown).lines.first
+      assert_equal "### 🟢 Duel: no pair out of order\n", File.read(markdown).lines.first
       assert_includes File.read(outputs), "status=passed\n"
       workers.fail("head-1", "setup", "r: x before y")
       status, = rank_with(workers, "--json", json, env: {"GITHUB_OUTPUT" => outputs})
@@ -618,13 +618,19 @@ class CLITest < DuelTest
   end
 
   # A baseline, or --force, is duel's, not duel rank's, which ranks one
-  # tree.
+  # tree: one given says where, the option, or the variable where only
+  # the environment gives it.
   def test_rank_takes_no_baseline
     [%w[--base main], %W[--base #{tmpdir}], %w[--force], %w[--base main --force]].each do |argv|
       assert_equal 2, cli("rank", *argv).run
       assert_equal "duel: invalid option: #{argv.grep(/\A--/).join(", ")} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string
     end
-    assert_equal 2, cli("rank", env: {"DUEL_BASE" => "main"}).run
+    {"DUEL_BASE" => [{"DUEL_BASE" => "main"}], "DUEL_FORCE" => [{"DUEL_FORCE" => "1"}], "--base" => [{"DUEL_BASE" => tmpdir}, "--base", "v1"],
+     "--base, DUEL_FORCE" => [{"DUEL_FORCE" => "true"}, "--base", "v1"], "DUEL_BASE, --force" => [{"DUEL_BASE" => "v1"}, "--force"]}
+      .each do |said, (env, *argv)|
+        assert_equal 2, cli("rank", *argv, env:).run
+        assert_equal "duel: invalid option: #{said} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string, said
+      end
     assert_equal 0, cli("rank", "--version").run
     assert_equal "duel #{Duel::VERSION}\n", @out.string
   end

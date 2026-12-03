@@ -322,6 +322,7 @@ Each pair in `pairs`:
 |---|---|
 | `name` | The pair's name, such as `"parse: backends: ox before libxml"`. |
 | `rank`, `earlier`, `later` | The rank's name, and the names of its two entries, in the order the rank claims. |
+| `clock` | Whose CPU time it was judged on: `"thread"` (the benchmark thread's) or `"process"`. |
 | `verdict` | `"out_of_order"` (the later entry was faster, in every measurement), `"error"`, `"unsettled"` (too close to its limit to settle, which passes), `"in_order"`, or `"not_timed"` (too little CPU time to judge). |
 | `passed` | Whether it wasn't out of order, and didn't fail. |
 | `iterations`, `seconds`, `confirmations`, `error` | As a benchmark's. |

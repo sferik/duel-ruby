@@ -38,10 +38,11 @@ module Duel
     # @api private
     type process = { "command" => Array[String]?, "code" => String?, "runs" => Integer? }
 
-    # The rank a pair is of: its name, its two entries' names, and its
-    # limit, if it gives one.
+    # The rank a pair is of: its name, its two entries' names, its limit,
+    # if it gives one, and whose CPU time it's judged on ("thread" or
+    # "process").
     # @api private
-    type rank = { "name" => String, "earlier" => String, "later" => String, "limit" => Float? }
+    type rank = { "name" => String, "earlier" => String, "later" => String, "limit" => Float?, "cpu" => String }
 
     # What the runner learns of it (see #to_h).
     # @api private
@@ -311,13 +312,15 @@ module Duel
 
     # Defines a rank: its entries, fastest first, each run by the block,
     # given it (and, with a second parameter, how many iterations to do).
-    # `duel rank` fails if a later entry is faster than the one before it,
-    # by more than +limit+ (the run's, by default). `duel` skips it.
-    def duel_rank: (String name, order: Array[untyped], ?limit: Float | Integer | nil, **hook hooks) { (untyped entry, ?Integer n) [self: Context] -> void } -> void
+    # `duel rank` fails if a later entry is faster than an earlier one, by
+    # more than +limit+ (CPU time's, by default), on +cpu+'s CPU time (the
+    # benchmark thread's, or the process's). `duel` skips it.
+    def duel_rank: (String name, order: Array[untyped], ?limit: Float | Integer | nil, ?cpu: :thread | :process, **hook hooks) { (untyped entry, ?Integer n) [self: Context] -> void } -> void
 
-    # Fails unless a rank's order, limit and block are ones it takes.
+    # Fails unless a rank's order, limit, CPU time and block are ones it
+    # takes.
     # @api private
-    def self.check_rank: (String name, untyped order, untyped limit, ^(?) [self: Context] -> untyped body) -> void
+    def self.check_rank: (String name, untyped order, untyped limit, untyped cpu, ^(?) [self: Context] -> untyped body) -> void
 
     # En garde.
     # @api private

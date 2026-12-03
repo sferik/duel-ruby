@@ -11,7 +11,7 @@ class RankingTest < DuelTest
 
   def root = File.join(tmpdir, "tree")
 
-  def rank(**rank) = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil}.merge(rank.transform_keys(&:to_s))
+  def rank(**rank) = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}.merge(rank.transform_keys(&:to_s))
 
   # A pair of +rank+, whose earlier entry takes +earlier+ ns an
   # iteration, and its later 100 µs.
@@ -21,8 +21,8 @@ class RankingTest < DuelTest
     end
   end
 
-  def ranked(**overrides)
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings(**overrides), out: (out = StringIO.new))
+  def ranked(config: Duel::Config.new(root), **overrides)
+    ranking = Duel::Ranking.new(config, settings(**overrides), out: (out = StringIO.new))
     results = elsewhere { ranking.run }
     out = out.string.gsub(/ +\d+\.\ds n=/) { |time| "#{" " * (time.size - 7)}0.0s n=" }
     [results, out.gsub(/^(\d+ pairs? in )\d+s: /) { "#{Regexp.last_match(1)}0s: " }, ranking]
@@ -63,6 +63,29 @@ class RankingTest < DuelTest
       assert_equal %w[in\ order too\ close\ to\ call], results.map { |r| Duel::Ranking.verdict(r) }
       refute_empty workers.requests("sample")
       assert_empty workers.requests("profile")
+    end
+  end
+
+  # A pair whose rank gives no limit has CPU time's (c.measure), where
+  # .duel.rb sets one, not the run's, and the run says so.
+  def test_cpu_times_limit
+    config = Duel::Config.new(root)
+    config.measure("cpu", floor: 1)
+    with_fake_workers do |workers|
+      pair(workers, "r: x before y", 90_000)
+
+      assert_includes ranked(config:)[1].lines.first, "above 1.02, or its rank's limit, ", "the run's, where it changes CPU time but its limit"
+    end
+    config.measure("cpu", limit: 1.07)
+    with_fake_workers do |workers|
+      # (As a worker's spec has it, from .duel.rb: see Worker.made.)
+      workers.metrics = [FakeWorkers::CPU.merge("limit" => 1.07)]
+      pair(workers, "r: x before y", 105_000)
+      results, out, ranking = ranked(config:)
+
+      assert_includes out.lines.first, "CPU time over the later's above 1.07, or its rank's limit, "
+      assert_equal [["in order", 1.07]], results.map { |r| [Duel::Ranking.verdict(r), r.timed.fetch("cpu").fetch("limit")] }
+      assert ranking.passed?(results)
     end
   end
 

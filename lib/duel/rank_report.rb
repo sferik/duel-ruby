@@ -36,8 +36,8 @@ module Duel
       @verdicts = results.to_h { |result| [result, Ranking.verdict(result)] }
     end
 
-    # Whether every pair is in order (or too close to call), and none
-    # failed.
+    # Whether no pair is out of order (each is in order, too close to
+    # call, or too quick to time), and none failed.
     def passed? = @results.all?(&:passed?)
 
     def markdown
@@ -45,7 +45,7 @@ module Duel
       errors = @verdicts.values.count("error")
       failed = [("#{Runner.count(out_of_order, "pair")} out of order" if out_of_order.positive?),
         (Runner.count(errors, "error") if errors.positive?)].compact
-      heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: every pair in order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
+      heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: no pair out of order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
       cut_short = @ranking.cut_short_note&.then { |note| "\n\n**Time limit:** #{note}" }
       rows = @results.map { |result| row(result) }
       "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}\n\n" \
@@ -88,8 +88,8 @@ module Duel
     def pair(result)
       rank = @ranks.fetch(result.name)
       {"name" => result.name, "rank" => rank.fetch("name"), "earlier" => rank.fetch("earlier"), "later" => rank.fetch("later"),
-       "verdict" => VERDICTS.fetch(@verdicts.fetch(result)), "passed" => result.passed?, "iterations" => result.n,
-       "seconds" => result.seconds, "confirmations" => result.confirmations.size, "cpu" => cpu(result), "error" => result.error}
+       "clock" => rank.fetch("cpu"), "verdict" => VERDICTS.fetch(@verdicts.fetch(result)), "passed" => result.passed?,
+       "iterations" => result.n, "seconds" => result.seconds, "confirmations" => result.confirmations.size, "cpu" => cpu(result), "error" => result.error}
     end
 
     # Its CPU time: the earlier entry's over the later's (the ratio's

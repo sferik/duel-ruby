@@ -38,7 +38,7 @@ module Duel
       "       duel clean [--config PATH]\n       duel comment [options]\n       duel mark-passed BRANCH\n" \
       "       duel badge BRANCH [options]\n\n" \
       "Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank\n" \
-      "(duel_rank) is faster than the one before it, in this tree. `duel base` prints the commit `duel` would compare\n" \
+      "(duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare\n" \
       "with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,\n" \
       "and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n\n"
 
@@ -169,13 +169,20 @@ module Duel
 
     # The settings of `duel rank` (see #parse), which ranks one tree,
     # whatever the run's event: no baseline, nor --force, which are
-    # `duel`'s.
+    # `duel`'s. One that's set says where: the option, or (where only the
+    # environment sets it) its variable.
     def ranked(settings)
-      given = [("--base" if settings.base || settings.base_dir), ("--force" if settings.force)].compact
+      options = Settings.defaults.tap { |argv| parser(argv).parse(@argv) }
+      given = [(source(options.base || options.base_dir, "--base", "DUEL_BASE") if settings.base || settings.base_dir),
+        (source(options.force, "--force", "DUEL_FORCE") if settings.force)].compact
       raise OptionParser::InvalidOption, "#{given.join(", ")} (duel rank ranks one tree: --candidate's, or this one)" unless given.empty?
 
       configured(settings)
     end
+
+    # Where a setting came from: its +option+, where the options set it
+    # (+by_option+), or else its +variable+.
+    def source(by_option, option, variable) = by_option ? option : variable
 
     # +settings+, with the config file's path: --config's, or the
     # project's (ConfigFile.find), expanded.
