@@ -389,7 +389,9 @@ end
 
 Neither counts time an entry spends waiting (on I/O, a lock, or a
 sleep), so a rank of entries that mostly wait ranks what they compute,
-not how long they take. It takes `duel`'s options, but `--base` and
+not how long they take.
+
+`duel rank` takes `duel`'s options, but `--base` and
 `--force`, and writes its report with `--markdown` and `--json` (see
 [A rank's report](json.md#a-ranks-report)), and on GitHub Actions, to
 the job's summary. `duel` skips a rank's pairs, and `duel rank` runs
@@ -425,3 +427,28 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec duel rank
+```
+
+It runs on any event, a push's or a pull request's too, but it costs
+more there than `duel` does: it has no baseline, so it never skips a run
+where nothing changed, and it measures every pair each time. Where a
+change of your own can reorder the entries (one edits the order, or a
+backend that your gem ships itself), run it on the pull requests that
+change those files as well, with a paths filter. The schedule still
+catches a new Ruby, or a new release of an entry:
+
+```yaml
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - lib/my_lib/backends.rb # the order
+      - lib/my_lib/backends/** # the backends the gem ships
+      - duel/backends_duel.rb  # the rank
+      - Gemfile.lock           # the backends' releases
+```
+
+A pull request's ranking fails its check whatever `c.fail_on` says, and
+comments on nothing: the report is in the job's summary.
