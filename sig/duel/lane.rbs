@@ -83,6 +83,13 @@ module Duel
     # How a benchmark runs as a process of its own, or nil.
     def process_of: (String name) -> Definition::process?
 
+    # The rank a benchmark is a pair of, or nil.
+    def rank_of: (String name) -> Definition::rank?
+
+    # The timed metrics a benchmark is judged on, of those given: a rank's
+    # pair's CPU time alone, against the rank's limit, where it gives one.
+    def ranked: (String name, Array[Metric::spec] judged) -> Array[Metric::spec]
+
     # Each version's first worker, by version.
     def firsts: () -> Hash[String, WorkerProcess]
 

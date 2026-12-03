@@ -273,6 +273,47 @@ class LaneTest < DuelTest
     end
   end
 
+  # A rank's pair whose later entry (the baseline's) can't be set up is
+  # broken, as one whose earlier entry can't: it fails, torn down.
+  def test_a_ranks_pair_the_baseline_cant_set_up_fails
+    with_fake_workers do |workers|
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil})
+      workers.fail("base-1", "setup", "b", error: Duel::Failed.new("base-1: LoadError: cannot load such file -- y"))
+      error = assert_raises(Duel::Failed) { compare(workers) }
+
+      assert_equal "base-1: LoadError: cannot load such file -- y", error.message
+      assert_equal [%w[head-1 setup], %w[base-1 setup], %w[head-1 teardown]],
+        workers.log.map { |l, op| [l, op] }.reject { |_, op| op == "stop" }
+    end
+  end
+
+  # A rank's pair is judged on its CPU time alone (an entry's other
+  # timings are no measure of the other's), against its rank's limit, or
+  # else the run's.
+  def test_a_ranks_pair_is_judged_on_its_cpu_time
+    with_fake_workers do |workers|
+      workers.metrics = [FakeWorkers::CPU, FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)]
+      {nil => [1.02, "slower"], 1.2 => [1.2, "same"]}.each do |limit, (judged, verdict)|
+        workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => limit}) do |side, n, _|
+          {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000), "instructions" => n * 100_000}, "counted" => {}, "heap" => 0}
+        end
+        timed = compare(workers).first.timed
+
+        assert_equal %w[cpu], timed.keys, limit.inspect
+        assert_equal [1.1, judged, verdict], timed.fetch("cpu").values_at("median", "limit", "verdict"), limit.inspect
+      end
+      workers.benchmark("plain") { |_, n, _| {"timed" => {"cpu" => n * 100_000, "instructions" => n * 100_000}, "counted" => {}, "heap" => 0} }
+
+      assert_equal %w[cpu instructions], compare(workers, "plain").first.timed.keys.sort
+      workers.metrics = [FakeWorkers::CPU.merge("limit" => 1.15)]
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil}) do |side, n, _|
+        {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
+      end
+
+      assert_equal [1.15, "same"], compare(workers).first.timed.fetch("cpu").values_at("limit", "verdict"), "CPU time's own, where the rank gives none"
+    end
+  end
+
   def test_compare_tears_down_however_measuring_ends
     with_fake_workers do |workers|
       workers.benchmark("b")

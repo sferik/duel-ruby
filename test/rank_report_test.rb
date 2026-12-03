@@ -1,0 +1,122 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "duel/rank_report"
+
+# A `duel rank` run's report (see Duel::RankReport), in Markdown and as
+# JSON, from results made by hand.
+class RankReportTest < DuelTest
+  cover "Duel::RankReport*"
+
+  def root = File.join(tmpdir, "tree")
+
+  # A ranking that ran (on +ruby+, for +seconds+), of the pairs +ranks+
+  # names ({pair => [rank, earlier, later]}).
+  def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [])
+    Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
+      benchmarks = ranks.to_h do |pair, (rank, earlier, later)|
+        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil}}]
+      end
+      r.instance_variable_set(:@benchmarks, benchmarks.merge("plain" => {"rank" => nil}))
+      r.instance_variable_set(:@rubies, {"baseline" => ruby, "candidate" => ruby})
+      r.instance_variable_set(:@seconds, seconds)
+      r.instance_variable_set(:@unmeasured, unmeasured)
+    end
+  end
+
+  # A pair's result made by hand, of 4 iterations a sample: its CPU
+  # time's +verdict+ (and a ratio of 1.1, its earlier entry's 1100 ns
+  # over its later's 1000), confirmed +confirmations+ times, or +error+.
+  def result(name, verdict = "same", confirmations: 0, error: nil, processes: 3)
+    Duel::Result.new(name).tap do |r|
+      r.n = 4
+      r.seconds = 0.5
+      r.error = error
+      next if error
+
+      r.timed["cpu"] = {"median" => 1.1, "interval" => [1.05, 1.15], "verdict" => verdict, "baseline" => 4000, "candidate" => 4400,
+                        "unit" => "ns", "plural" => "ns", "limit" => 1.02, "pairs" => 20, "processes" => processes}.compact
+      confirmations.times { r.confirm(result(name, verdict)) }
+    end
+  end
+
+  RANKS = {"r: a before b" => ["r", "a", "b"], "r: b before c" => ["r", "b", "c"], "s: `x` before y" => ["s", "`x`", "y"]}.freeze
+
+  def test_a_ranking_that_passed
+    results = [result("r: a before b", "same"), result("r: b before c", "unsettled"), result("s: `x` before y", "faster")]
+    report = Duel::RankReport.new(ranking(RANKS), results, settings: settings, exit: 0)
+
+    assert_predicate report, :passed?
+    assert_equal <<~MARKDOWN, report.markdown
+      ### 🟢 Duel: every pair in order
+
+      Ranked `#{root}` on `ruby 4.0`.
+
+      | Pair | Verdict | CPU time, earlier over later |
+      |---|---|---|
+      | `r`: `a` before `b` | in order | 1.100 [1.050, 1.150], limit 1.02 |
+      | `r`: `b` before `c` | too close to call | 1.100 [1.050, 1.150], limit 1.02 |
+      | `s`: `` `x` `` before `y` | in order | 1.100 [1.050, 1.150], limit 1.02 |
+    MARKDOWN
+    cpu = {"ratio" => 1.1, "interval" => [1.05, 1.15], "limit" => 1.02, "pairs" => 20, "processes" => 3, "verdict" => "same",
+           "earlier" => 1100.0, "later" => 1000.0, "unit" => "ns"}
+
+    assert_equal({
+      "schema" => 2, "duel_version" => Duel::VERSION, "status" => "passed", "exit" => 0, "passed_anyway" => nil, "message" => nil,
+      "settings" => {"confidence" => 0.99, "limit" => 1.02, "filter" => "", "jobs" => 1, "processes" => 3, "timeout" => Duel::TIMEOUT,
+                     "time_limit" => 1800.0, "warm" => 0.0, "force" => false},
+      "kind" => "rank", "seconds" => 1.5, "root" => root, "ruby" => "ruby 4.0",
+      "pairs" => [
+        {"name" => "r: a before b", "rank" => "r", "earlier" => "a", "later" => "b", "verdict" => "in_order", "passed" => true,
+         "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu, "error" => nil},
+        {"name" => "r: b before c", "rank" => "r", "earlier" => "b", "later" => "c", "verdict" => "unsettled", "passed" => true,
+         "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu.merge("verdict" => "unsettled"), "error" => nil},
+        {"name" => "s: `x` before y", "rank" => "s", "earlier" => "`x`", "later" => "y", "verdict" => "in_order", "passed" => true,
+         "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu.merge("verdict" => "faster"), "error" => nil}
+      ],
+      "cut_short" => nil
+    }, report.to_h)
+  end
+
+  # What fails stands out: a pair out of order, or an error (its first
+  # line), and a pair not timed has no CPU time.
+  def test_a_ranking_that_failed
+    results = [result("r: a before b", "slower", confirmations: 3, processes: nil), result("r: b before c", error: "Duel::Failed: <oops>\n  more"),
+      result("s: `x` before y").tap { |r| r.timed.clear }]
+    report = Duel::RankReport.new(ranking(RANKS, unmeasured: ["t: p before q"]), results, settings: settings, exit: 1)
+
+    refute_predicate report, :passed?
+    assert_equal <<~MARKDOWN, report.markdown
+      ### 🔻 Duel: 1 pair out of order, 1 error
+
+      Ranked `#{root}` on `ruby 4.0`.
+
+      **Time limit:** the run measured for longer than 1800s, --time-limit: 1 benchmark not measured. Raise --time-limit, or make the slowest benchmarks quicker to settle
+
+      | Pair | Verdict | CPU time, earlier over later |
+      |---|---|---|
+      | `r`: `a` before `b` | **out of order** | 1.100 [1.050, 1.150], limit 1.02 |
+      | `r`: `b` before `c` | **error** | Duel::Failed: \\<oops\\> |
+      | `s`: `` `x` `` before `y` | not timed |  |
+    MARKDOWN
+    json = report.to_h
+
+    assert_equal ["failed", 1], json.values_at("status", "exit")
+    assert_equal [%w[out_of_order false 3], ["error", "false", "0"], %w[not_timed true 0]],
+      json.fetch("pairs").map { |pair| pair.values_at("verdict", "passed", "confirmations").map(&:to_s) }
+    assert_equal [[nil, "Duel::Failed: <oops>\n  more"], [nil, nil]], json.fetch("pairs").drop(1).map { |pair| pair.values_at("cpu", "error") }
+    assert_nil json.fetch("pairs").first.fetch("cpu").fetch("processes"), "over pairs"
+    assert_equal({"unmeasured" => ["t: p before q"], "unconfirmed" => [], "across" => false, "unimproved" => []}, json.fetch("cut_short"))
+    assert_equal "### 🔻 Duel: 2 pairs out of order\n",
+      Duel::RankReport.new(ranking(RANKS), Array.new(2) { result("r: a before b", "slower") }, settings: settings, exit: 1).markdown.lines.first
+    assert_equal "### 🔻 Duel: 1 error\n", Duel::RankReport.new(ranking(RANKS), results[1, 1], settings: settings, exit: 1).markdown.lines.first
+  end
+
+  # A run that didn't rank.
+  def test_note
+    assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
+                  "message" => "duel: oops", "settings" => Duel::JSONReport.head("x", 0, nil, nil, settings).fetch("settings"), "kind" => "rank",
+                  "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "cut_short" => nil},
+      Duel::RankReport.note("error", 2, "duel: oops", settings))
+  end
+end

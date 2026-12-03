@@ -321,3 +321,84 @@ applies to it: hooks, from `.duel.rb` or its file, and the metrics that
 plugins add. `duel_process` doesn't take the options of `duel`
 (`judge:`, and the hooks, such as `around_iteration:`),
 and raises an `ArgumentError` if it's given one.
+
+## Rank alternatives in one version
+
+Where your code picks one of several ways to do the same work, fastest
+first (a parser backend, an adapter, an algorithm), `duel_rank` checks
+that the order you claim is still the order they measure in. Give it
+the entries in your order, fastest first, and a block that runs one
+entry, given it:
+
+```ruby
+# duel/backends_duel.rb
+duel_rank "parse: backends", order: MyLib::BACKENDS.select { |backend| MyLib.available?(backend) } do |backend|
+  once { @input = File.read("test/fixtures/large.xml") } # not timed
+  MyLib.parse(@input, backend: backend)                  # timed
+end
+```
+
+Run it with `duel rank`. It measures each entry against the next, as a
+pair (here, `parse: backends: ox before libxml`, and so on), and fails
+if a later entry is faster than the one before it, as surely as `duel`
+fails a regression: the earlier entry's CPU time over the later's must
+be above the limit with 99% confidence, in its first measurement and
+in three more, from scratch, in fresh processes. Order is transitive,
+so pairs of neighbors are enough.
+
+A pair within the limit is in order, whichever entry is faster, so the
+limit is how close two entries may be and sit in either order. It's
+the run's (`--limit`, 1.02 by default) unless the rank gives its own:
+
+```ruby
+duel_rank "parse: backends", order: MyLib::BACKENDS, limit: 1.10 do |backend|
+  # ...
+end
+```
+
+Duel loads your benchmark files in each worker, on its Ruby, so
+`order:` can leave out what that Ruby doesn't have, or differ from one
+Ruby to another, as a list kept for each engine does. Each entry is
+named by its `to_s`, and no two names may be the same.
+
+`duel rank` measures one tree, yours (or `--candidate`'s), with no
+baseline: it runs each pair's later entry where `duel` runs the
+baseline, and its earlier entry where it runs the candidate, each in
+workers of its own. It judges a pair on its CPU time alone, the
+benchmark thread's, since two entries' instructions and allocations
+are theirs to differ in. It takes `duel`'s options, but `--base` and
+`--force`, and writes its report with `--markdown` and `--json` (see
+[A rank's report](json.md#a-ranks-report)), and on GitHub Actions, to
+the job's summary. `duel` skips a rank's pairs, and `duel rank` runs
+nothing else.
+
+With a second parameter, the block runs once a sample, given the entry
+and how many iterations to do, as a `duel` block with a parameter is.
+The hooks are `duel`'s, and run for every entry. A rank's pairs are
+benchmarks, so `--filter` picks them by name.
+
+A ranking changes when a Ruby, or a release of one of the entries, does
+more often than when your code does, so a good time to run it is on a
+schedule, on each Ruby that you support:
+
+```yaml
+# .github/workflows/rank.yml
+name: Rank
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+jobs:
+  rank:
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["4.0", "jruby-10.1", "truffleruby"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: bundle exec duel rank

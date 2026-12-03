@@ -9,6 +9,8 @@ require_relative "baseline"
 require_relative "lock"
 require_relative "summary"
 require_relative "json_report"
+require_relative "ranking"
+require_relative "rank_report"
 require_relative "init"
 require_relative "comment"
 require_relative "mark_passed"
@@ -16,9 +18,9 @@ require_relative "badge"
 require_relative "spawn"
 
 module Duel
-  # The `duel` command (and `duel init`, `duel comment`,
-  # `duel mark-passed` and `duel badge`: see Init, Comment, MarkPassed
-  # and Badge). What a run behind a rake task or a CI expression can't pass
+  # The `duel` command (and `duel rank`, see Ranking, and `duel init`,
+  # `duel comment`, `duel mark-passed` and `duel badge`: see Init,
+  # Comment, MarkPassed and Badge). What a run behind a rake task or a CI expression can't pass
   # as an option can be set in the environment (DUEL_BASE, DUEL_FILTER,
   # DUEL_FORCE...: see ENV_OPTIONS), and options win. On CI, the baseline
   # is what the run's event says (see #event_base), unless one of them
@@ -32,9 +34,11 @@ module Duel
   # outcome, but not for a command line that isn't valid.
   # @api private
   class CLI
-    USAGE = "Usage: duel [options]\n       duel base [options]\n       duel init [options]\n       duel clean [--config PATH]\n" \
-      "       duel comment [options]\n       duel mark-passed BRANCH\n       duel badge BRANCH [options]\n\n" \
-      "Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit it would compare\n" \
+    USAGE = "Usage: duel [options]\n       duel rank [options]\n       duel base [options]\n       duel init [options]\n" \
+      "       duel clean [--config PATH]\n       duel comment [options]\n       duel mark-passed BRANCH\n" \
+      "       duel badge BRANCH [options]\n\n" \
+      "Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank\n" \
+      "(duel_rank) is faster than the one before it, in this tree. `duel base` prints the commit `duel` would compare\n" \
       "with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,\n" \
       "and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n\n"
 
@@ -103,14 +107,16 @@ module Duel
       return clean(@argv.drop(1)) if @argv.first == "clean"
       return show_base(@argv.drop(1)) if @argv.first == "base"
 
+      @rank = @argv.first == "rank"
+      @argv = @argv.drop(1) if @rank
       settings = @settings = catch(:version) { parse } or return 0
       config = @config = settings.config_path ? Duel.load_config(settings.config_path) : Config.new
       # (.duel.rb's, but where an option says: c.limit, unless --limit.)
       config.run_settings.each { |name, value| set(settings, name, value) unless @given.include?(name) }
-      Lock.hold(config.state) { compare(config, settings) }
+      Lock.hold(config.state) { @rank ? rank(config, settings) : compare(config, settings) }
     rescue Error => e
       @err.puts "duel: #{e}"
-      unfinished(Summary::FAILED_MARK, "couldn't compare", "error", e.to_s, 2)
+      unfinished(Summary::FAILED_MARK, @rank ? "couldn't rank" : "couldn't compare", "error", e.to_s, 2)
     rescue OptionParser::ParseError => e
       @err.puts "duel: #{e}"
       2
@@ -144,6 +150,7 @@ module Duel
       settings.fit = %i[jobs processes]
       rest = parser(settings).parse(env_options + @argv)
       raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
+      return ranked(settings) if @rank
 
       # (A base given that's the event's is the event's too: the workflows
       # duel init wrote before give DUEL_BASE as the event says.)
@@ -155,12 +162,42 @@ module Duel
       # (Where Duel finds what a label accepted since the last release, on
       # a schedule: see Baseline#merged_accepted.)
       settings.repository = variable("GITHUB_REPOSITORY") if event == "schedule" && !gitlab?
+      configured(settings)
+    end
+
+    private
+
+    # The settings of `duel rank` (see #parse), which ranks one tree,
+    # whatever the run's event: no baseline, nor --force, which are
+    # `duel`'s.
+    def ranked(settings)
+      given = [("--base" if settings.base || settings.base_dir), ("--force" if settings.force)].compact
+      raise OptionParser::InvalidOption, "#{given.join(", ")} (duel rank ranks one tree: --candidate's, or this one)" unless given.empty?
+
+      configured(settings)
+    end
+
+    # +settings+, with the config file's path: --config's, or the
+    # project's (ConfigFile.find), expanded.
+    def configured(settings)
       settings.config_path ||= ConfigFile.find&.path
       settings.config_path &&= File.expand_path(settings.config_path)
       settings
     end
 
-    private
+    # What #run does for `duel rank`, holding the project's lock (see
+    # Lock): ranks the tree (see Ranking), and passes where every pair is
+    # in order, or there's none to rank.
+    def rank(config, settings)
+      ranking = Ranking.new(config, settings, out: @out)
+      results = ranking.run
+      return nothing("nothing to rank", "no rank (duel_rank) has a pair to rank#{" that matches --filter" unless settings.filter.source.empty?}") if results.empty?
+
+      status = ranking.passed?(results) ? 0 : 1
+      report = RankReport.new(ranking, results, settings: settings, exit: status)
+      publish(report.passed? ? "passed" : "failed", -> { report.markdown }, -> { report.to_h })
+      status
+    end
 
     # `duel base`: prints the commit a run given +argv+ (a run's options:
     # --base, say) compares with, or nothing, where it has none (no release
@@ -372,7 +409,8 @@ module Duel
     def unfinished(mark, title, status, why, exit)
       # (Parsed, so set: see #run.)
       settings = @settings #: Settings
-      publish(status, -> { Summary.note(mark, title, why) }, -> { JSONReport.note(status, exit, "duel: #{why}", settings) })
+      report = @rank ? RankReport : JSONReport
+      publish(status, -> { Summary.note(mark, title, why) }, -> { report.note(status, exit, "duel: #{why}", settings) })
       exit
     end
 

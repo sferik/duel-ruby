@@ -67,7 +67,10 @@ module Duel
       @context = Context.new(self)
       body = definition.body
       @body = bound(body)
-      @given_n = body.arity == 1
+      # (A rank's pair gives its body the entry first: see DSL#duel_rank.)
+      @ranked = !definition.rank.nil?
+      @entry = definition.entry
+      @given_n = body.arity == (@ranked ? 2 : 1)
       @setup = plain_hooks(:setup, hooks)
       @teardown = plain_hooks(:teardown, hooks).reverse
       @before_sample = plain_hooks(:before_sample, hooks)
@@ -172,7 +175,7 @@ module Duel
       Duel.measured(!@trial) do
         sample = @sample #: _Sample
         sample.unpause do
-          done = @body.call
+          done = @ranked ? @body.call(@entry) : @body.call
           @after.each(&:call)
           done
         end
@@ -255,7 +258,14 @@ module Duel
       end
 
       if @given_n
-        @body.call(n)
+        @ranked ? @body.call(@entry, n) : @body.call(n)
+      elsif @ranked
+        entry = @entry
+        i = 0
+        while i < n
+          @body.call(entry)
+          i += 1
+        end
       else
         i = 0
         while i < n

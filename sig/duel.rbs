@@ -30,16 +30,22 @@ module Duel
 
   # A benchmark (see DSL#duel), defined in +file+, judged on what +judge+
   # says, whose hooks (its file's, and its own) it gets. Or one of a
-  # whole process (see DSL#duel_process). What a metric sees of it
-  # (Sample#benchmark): its name and what it's judged on.
-  class Definition < Struct[String | Array[judged] | body | hooks | Definition::process | nil]
+  # whole process (see DSL#duel_process), or a pair of a rank's (see
+  # DSL#duel_rank), whose body is given its entry. What a metric sees of
+  # it (Sample#benchmark): its name and what it's judged on.
+  class Definition < Struct[untyped]
     # A process benchmark's process: its command, or Ruby code.
     # @api private
     type process = { "command" => Array[String]?, "code" => String?, "runs" => Integer? }
 
+    # The rank a pair is of: its name, its two entries' names, and its
+    # limit, if it gives one.
+    # @api private
+    type rank = { "name" => String, "earlier" => String, "later" => String, "limit" => Float? }
+
     # What the runner learns of it (see #to_h).
     # @api private
-    type summary = { "name" => String, "judge" => Array[String], "process" => process? }
+    type summary = { "name" => String, "judge" => Array[String], "process" => process?, "rank" => rank? }
 
     # Its name, as DSL#duel was given it.
     attr_reader name: String
@@ -77,8 +83,17 @@ module Duel
     # @api private
     attr_accessor process: process?
 
+    # The rank it's a pair of, for a rank's pair.
     # @api private
-    def self.new: (String name, Array[judged] judge, String file, body? body, ?hooks? hooks, ?process? process) -> instance
+    attr_accessor rank: rank?
+
+    # The entry its body is given, for a rank's pair: this worker's side's.
+    # @api private
+    attr_accessor entry: untyped
+
+    # @api private
+    def self.new: (String name, Array[judged] judge, String file, body? body, ?hooks? hooks, ?process? process, ?rank? rank,
+                   ?untyped entry) -> instance
 
     # Whose CPU time it takes: the benchmark thread's, or the process's.
     # @api private
@@ -102,6 +117,15 @@ module Duel
   # What a process benchmark is judged on.
   # @api private
   PROCESS_JUDGE: Array[judged]
+
+  # What a rank's pairs are judged on: their timings alone.
+  # @api private
+  RANK_JUDGE: Array[judged]
+
+  # The variable that tells a worker of `duel rank` its side: "head" runs
+  # each pair's earlier entry, and "base" its later.
+  # @api private
+  RANK_SIDE: String
 
   # The hooks, by name, in the order a benchmark's life runs them.
   HOOKS: Array[Symbol]
@@ -277,12 +301,23 @@ module Duel
 
     # A benchmark's own hooks, checked.
     # @api private
-    def self.hooks: (String name, Hash[Symbol, untyped] hooks, ^(?) [self: Context] -> untyped body) -> hooks
+    def self.hooks: (String name, Hash[Symbol, untyped] hooks, ^(?) [self: Context] -> untyped body, ?batch: Integer, ?method: String,
+                     ?options: String) -> hooks
 
     # Defines a benchmark of a whole process: a command (as Process.spawn
     # takes it), or Ruby code, run fresh for each version in every sample
     # (the fastest of +runs+).
     def duel_process: (String name, *String command, ?code: String?, ?runs: Integer?, **untyped options) -> void
+
+    # Defines a rank: its entries, fastest first, each run by the block,
+    # given it (and, with a second parameter, how many iterations to do).
+    # `duel rank` fails if a later entry is faster than the one before it,
+    # by more than +limit+ (the run's, by default). `duel` skips it.
+    def duel_rank: (String name, order: Array[untyped], ?limit: Float | Integer | nil, **hook hooks) { (untyped entry, ?Integer n) [self: Context] -> void } -> void
+
+    # Fails unless a rank's order, limit and block are ones it takes.
+    # @api private
+    def self.check_rank: (String name, untyped order, untyped limit, ^(?) [self: Context] -> untyped body) -> void
 
     # En garde.
     # @api private

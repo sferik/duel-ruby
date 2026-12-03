@@ -243,7 +243,8 @@ module Duel
       @sides = prepare
       fit
       names, results = with_lanes do |lanes|
-        found = lanes.first.benchmarks.keys.grep(@settings.filter)
+        # (A rank's pairs are `duel rank`'s: see Ranking.)
+        found = lanes.first.benchmarks.reject { |_, benchmark| benchmark.fetch("rank") }.keys.grep(@settings.filter)
         @benchmarks = lanes.first.benchmarks
         @out.puts "Comparing #{Runner.count(found.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
           "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
@@ -486,12 +487,15 @@ module Duel
     def confirm(suspects)
       return if suspects.empty?
 
-      @out.puts "\nMeasuring #{Runner.count(suspects.size, "benchmark")} that looked worse again, in fresh processes, " \
+      @out.puts "\nMeasuring #{suspected(suspects.size)} again, in fresh processes, " \
         "each #{@settings.confirm_gap.round}s or more after the last, up to #{CONFIRM} times each " \
         "(#{CONFIRM + 1} if what's slower differs, and once more for each too close to call):"
       pending = suspects.select(&:confirming?)
       pending = pending.select { |result| confirm_once(result) } until pending.empty?
     end
+
+    # +count+ suspects (see #confirm), as its report says them.
+    def suspected(count) = "#{Runner.count(count, "benchmark")} that looked worse"
 
     # Measures +result+ again, once its last measurement is
     # Settings#confirm_gap (CONFIRM_GAP) seconds behind (see #confirm), or

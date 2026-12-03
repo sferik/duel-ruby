@@ -59,6 +59,17 @@ class RunnerTest < DuelTest
     end
   end
 
+  # `duel` leaves a rank's pairs to `duel rank` (see Ranking).
+  def test_skips_a_ranks_pairs
+    with_fake_workers do |workers|
+      workers.benchmark("plain")
+      workers.benchmark("r: x before y", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil})
+      results, = run_duel(workers)
+
+      assert_equal ["plain"], results.map(&:name)
+    end
+  end
+
   # Windows's rate of CPU cycles is measured (see CycleClock.prepare)
   # before any worker starts, to be theirs.
   def test_the_cycle_rate_first

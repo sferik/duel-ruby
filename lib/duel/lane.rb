@@ -197,6 +197,22 @@ module Duel
     # process benchmark.
     def process_of(name) = benchmarks.fetch(name).fetch("process")
 
+    # The rank a benchmark is a pair of (see DSL#duel_rank), or nil.
+    def rank_of(name) = benchmarks.fetch(name).fetch("rank")
+
+    # The timed metrics a benchmark is judged on, of +judged+: all of them,
+    # but a rank's pair's CPU time alone (an entry's instructions, say,
+    # are no timing of the other's), with the rank's limit where it gives
+    # one.
+    def ranked(name, judged)
+      rank = rank_of(name) or return judged
+
+      cpu = judged.select { |spec| spec.fetch("name") == "cpu" }
+      limit = rank.fetch("limit") or return cpu
+
+      cpu.map { |spec| spec.dup.tap { |limited| limited["limit"] = limit } }
+    end
+
     # Each version's first worker, by version.
     def firsts = {"baseline" => @bases.first, "candidate" => @candidates.first}
 
@@ -284,13 +300,17 @@ module Duel
 
     # Sets the benchmark up in every worker, the first candidate first (a
     # benchmark that fails there is broken) and the first baseline next
-    # (one that fails there is new: skipped), then the rest at once.
+    # (one that fails there is new: skipped, but for a rank's pair, whose
+    # baseline runs its later entry, which is as broken), then the rest
+    # at once.
     def set_up(name, result)
       @candidates.first.request("setup", name)
       begin
         @bases.first.request("setup", name)
       rescue Failed => e
         @candidates.first.request("teardown", name)
+        raise if rank_of(name)
+
         result.skipped = "not on the baseline (#{e.message.lines.first.chomp})"
         return
       end
@@ -463,10 +483,11 @@ module Duel
     # make it slower: it's found slower only at the end of a round, as any
     # benchmark is.
     def judge(name, n, floors, result)
-      judged = metrics.select do |spec|
+      measured = metrics.select do |spec|
         floors.flatten.all? { |sample| sample.fetch("timed").key?(spec.fetch("name")) } &&
           above_floors?(floors, spec)
       end
+      judged = ranked(name, measured)
       return judge_processes(name, n, judged, result) if by_process?(name)
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]

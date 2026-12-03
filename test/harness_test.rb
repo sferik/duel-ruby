@@ -39,6 +39,13 @@ class HarnessTest < DuelTest
   # A benchmark in /duel/x_duel.rb, with its own +hooks+.
   def definition(name = "x", **hooks, &body) = Duel::Definition.new(name, Duel::JUDGE, "/duel/x_duel.rb", body, hooks)
 
+  # A rank's pair in /duel/x_duel.rb (see DSL#duel_rank), with its own
+  # +hooks+, whose side runs +entry+.
+  def ranked(entry, **hooks, &body)
+    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil}
+    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_duel.rb", body, hooks, nil, rank, entry)
+  end
+
   # The configuration's hooks: +hooks+, by name, and none of the rest.
   def config_hooks(**hooks) = Duel::NO_HOOKS.merge(hooks)
 
@@ -130,7 +137,7 @@ class HarnessTest < DuelTest
   def test_iterations_allocate_nothing
     skip "CRuby's allocations" unless RUBY_ENGINE == "ruby"
 
-    [definition { nil }, definition(around_iteration: ->(iteration) { iteration.call }) { nil }].each do |benchmark|
+    [definition { nil }, definition(around_iteration: ->(iteration) { iteration.call }) { nil }, ranked(:a) { |_entry| nil }].each do |benchmark|
       harness = Duel::Harness.new(benchmark)
       counted = [1, 1, 1000].map do |n|
         sample = Duel::Sample.new(benchmark, [Duel::Metrics::Allocations.new, Duel::Metrics::CPU.new], n: n, counting: true)
@@ -138,7 +145,12 @@ class HarnessTest < DuelTest
         sample.counted.fetch("allocations")
       end
 
-      assert_equal [0, 0], counted.drop(1), benchmark.hooks.empty? ? "plain" : "around"
+      kind = if benchmark.rank then "ranked"
+      elsif benchmark.hooks.empty? then "plain"
+      else "around"
+      end
+
+      assert_equal [0, 0], counted.drop(1), kind
     end
   end
 
@@ -246,6 +258,28 @@ class HarnessTest < DuelTest
     Duel.file_hooks["/duel/x_duel.rb"][:setup] << proc { |benchmark| benchmark }
 
     assert_raises(Duel::Error, "a file's") { Duel::Harness.new(definition { nil }, config_hooks) }
+  end
+
+  # A rank's pair gives its block the entry its side runs: each iteration, inside around_iteration hooks too, or
+  # with the iterations, once a sample, and in its trial.
+  def test_a_ranks_pair_is_given_its_entry
+    seen = []
+    each = Duel::Harness.new(ranked(:b) { |entry| (Ticks.now += 1) && (seen << entry) })
+
+    assert_equal 3, ticks(each, 3)
+    assert_equal %i[b b b], seen
+    seen.clear
+    around = Duel::Harness.new(ranked(:c, around_iteration: ->(iteration) { (seen << :around) && iteration.call }) { |entry| seen << entry })
+    around.run(2, Duel::Trial.new)
+
+    assert_equal %i[around c around c], seen
+    seen.clear
+    once = Duel::Harness.new(ranked(:a) { |entry, n| (Ticks.now += n) && (seen << [entry, n]) })
+
+    assert_equal 4, ticks(once, 4)
+    once.trial
+
+    assert_equal [[:a, 4], [:a, 1]], seen
   end
 
   # Inside nested around_iteration hooks, each one's iteration.call

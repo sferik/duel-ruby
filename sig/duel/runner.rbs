@@ -271,6 +271,9 @@ module Duel
 
     def confirm: (Array[Result] suspects) -> void
 
+    # A number of suspects, as its report says them.
+    def suspected: (Integer count) -> String
+
     # Measures each that looked better again, until one clears it or
     # CONFIRM agree.
     def improve: (Array[Result] candidates) -> void

@@ -50,9 +50,10 @@ class FakeWorkers
   # or by default CPU time per_iteration, two allocations and 1 KB per
   # iteration. A +process+ benchmark's runs (see Worker#run) are the
   # block's too (of one iteration), with a "peak" of their own (by
-  # default, 1 MB).
-  def benchmark(name, judge: %w[timed counted], process: nil, &measures)
-    @benchmarks[name] = {"name" => name, "judge" => judge, "process" => process}
+  # default, 1 MB). A +rank+'s pair (see DSL#duel_rank) is judged on its
+  # timings alone.
+  def benchmark(name, judge: %w[timed counted], process: nil, rank: nil, &measures)
+    @benchmarks[name] = {"name" => name, "judge" => rank ? %w[timed] : judge, "process" => process, "rank" => rank}
     @measures[name] = measures || lambda do |side, iterations, _label|
       {"timed" => {"cpu" => iterations * per_iteration.fetch(side)}, "counted" => {"allocations" => iterations * 2},
        "heap" => iterations * 1024}

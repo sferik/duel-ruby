@@ -72,6 +72,9 @@ module Duel
     @body: _Bound
     # Whether its block takes the number of iterations.
     @given_n: bool
+    # Whether it's a rank's pair, whose block is given its entry first.
+    @ranked: bool
+    @entry: untyped
     @iteration: Iteration?
     @trial: bool
     @sample: _Sample?

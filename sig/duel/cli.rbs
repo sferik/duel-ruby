@@ -67,6 +67,8 @@ module Duel
     @accepted: bool?
     # Why a run that failed passed anyway, for the JSON report.
     @passed_anyway: String?
+    # Whether it's `duel rank`.
+    @rank: bool
 
     def initialize: (Array[String] argv, ?env: _Env, ?out: _Output, ?err: _Output) -> void
 
@@ -95,6 +97,15 @@ module Duel
 
     # What #run does, holding the project's lock.
     def compare: (Config config, Settings settings) -> Integer
+
+    # The settings of `duel rank`: no baseline, nor --force.
+    def ranked: (Settings settings) -> Settings
+
+    # The settings, with the config file's path.
+    def configured: (Settings settings) -> Settings
+
+    # What #run does for `duel rank`.
+    def rank: (Config config, Settings settings) -> Integer
 
     # The exit status of a run that was slower: 1, or 0 where only a pull
     # request fails, outside one.

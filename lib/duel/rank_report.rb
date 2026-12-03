@@ -1,0 +1,108 @@
+# frozen_string_literal: true
+
+require "json"
+require_relative "ranking"
+require_relative "summary"
+require_relative "json_report"
+
+module Duel
+  # A `duel rank` run's report (see Ranking): in Markdown (GitHub
+  # Actions' job summary, or --markdown), the verdict and a table of every
+  # pair, and as JSON (--json), the same, for a program to read. Its JSON
+  # starts as JSONReport's does, with "kind": "rank", and is documented in
+  # docs/json.md.
+  # @api private
+  class RankReport
+    # What the JSON says of a pair's verdict (see Ranking.verdict).
+    VERDICTS = {"error" => "error", "out of order" => "out_of_order", "too close to call" => "unsettled", "in order" => "in_order",
+                "not timed" => "not_timed"}.freeze
+
+    # A run that didn't rank: +status+ ("nothing_to_compare", or
+    # "error"), its +exit+ status, and +message+, what it said.
+    def self.note(status, exit, message, settings)
+      none = [] #: Array[JSONReport::value]
+      JSONReport.head(status, exit, nil, message, settings).merge("kind" => "rank", "seconds" => nil, "root" => nil, "ruby" => nil,
+        "pairs" => none, "cut_short" => nil)
+    end
+
+    # +ranking+ ran, and made +results+, as +settings+ say, and exits with
+    # +exit+.
+    def initialize(ranking, results, settings:, exit:)
+      @ranking = ranking
+      @results = results
+      @settings = settings
+      @exit = exit
+      @ranks = ranking.ranks
+      @verdicts = results.to_h { |result| [result, Ranking.verdict(result)] }
+    end
+
+    # Whether every pair is in order (or too close to call), and none
+    # failed.
+    def passed? = @results.all?(&:passed?)
+
+    def markdown
+      out_of_order = @verdicts.values.count("out of order")
+      errors = @verdicts.values.count("error")
+      failed = [("#{Runner.count(out_of_order, "pair")} out of order" if out_of_order.positive?),
+        (Runner.count(errors, "error") if errors.positive?)].compact
+      heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: every pair in order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
+      cut_short = @ranking.cut_short_note&.then { |note| "\n\n**Time limit:** #{note}" }
+      rows = @results.map { |result| row(result) }
+      "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}\n\n" \
+        "| Pair | Verdict | CPU time, earlier over later |\n|---|---|---|\n#{rows.join("\n")}\n"
+    end
+
+    def to_h
+      JSONReport.head(passed? ? "passed" : "failed", @exit, nil, nil, @settings).merge(
+        "kind" => "rank",
+        "seconds" => @ranking.seconds,
+        "root" => @ranking.root,
+        "ruby" => ruby,
+        "pairs" => @results.map { |result| pair(result) },
+        "cut_short" => @ranking.cut_short
+      )
+    end
+
+    private
+
+    # The Ruby it ranked on (both sides run the same).
+    def ruby = @ranking.rubies.fetch("candidate")
+
+    # A pair's row: its rank's name and its entries, its verdict (one that
+    # fails, in bold), and its CPU time's ratio, interval and limit, or its
+    # error's first line.
+    def row(result)
+      rank = @ranks.fetch(result.name)
+      verdict = @verdicts.fetch(result)
+      shown = %w[error out\ of\ order].include?(verdict) ? "**#{verdict}**" : verdict
+      timed = result.timed["cpu"]
+      measured = if result.error then Summary.escape(result.error.lines.first.chomp)
+      elsif timed
+        low, high = timed.fetch("interval")
+        format("%.3f [%.3f, %.3f], limit %s", timed.fetch("median"), low, high, timed.fetch("limit"))
+      end
+      "| #{Summary.code(rank.fetch("name"))}: #{Summary.code(rank.fetch("earlier"))} before #{Summary.code(rank.fetch("later"))} | " \
+        "#{shown} | #{measured} |"
+    end
+
+    def pair(result)
+      rank = @ranks.fetch(result.name)
+      {"name" => result.name, "rank" => rank.fetch("name"), "earlier" => rank.fetch("earlier"), "later" => rank.fetch("later"),
+       "verdict" => VERDICTS.fetch(@verdicts.fetch(result)), "passed" => result.passed?, "iterations" => result.n,
+       "seconds" => result.seconds, "confirmations" => result.confirmations.size, "cpu" => cpu(result), "error" => result.error}
+    end
+
+    # Its CPU time: the earlier entry's over the later's (the ratio's
+    # median, interval and limit), and each one's an iteration, or nil
+    # where it wasn't judged on it.
+    def cpu(result)
+      timed = result.timed["cpu"] or return
+
+      # (Timed, so measured, with an n.)
+      n = result.n #: Integer
+      {"ratio" => timed.fetch("median"), "interval" => timed.fetch("interval"), "limit" => timed.fetch("limit"), "pairs" => timed.fetch("pairs"),
+       "processes" => timed["processes"], "verdict" => timed.fetch("verdict"), "earlier" => timed.fetch("candidate").fdiv(n),
+       "later" => timed.fetch("baseline").fdiv(n), "unit" => timed.fetch("unit")}
+    end
+  end
+end
