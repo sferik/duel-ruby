@@ -440,11 +440,13 @@ entries' instructions and allocations are theirs to differ in.
 
 By default that's the benchmark thread's CPU time, so a JIT still
 compiling an entry measured before, in the same worker, doesn't count
-against the next. On CRuby that leaves out little: its garbage
-collector runs on the thread that allocates. On JRuby and TruffleRuby,
-the garbage collector runs on threads of its own, so an entry that
-allocates more looks cheaper there than it is, and so does one that
-hands its work to a thread pool. For a rank of entries whose
+against the next. On CRuby, Duel holds the garbage collector off during
+each sample, as it does for `duel`, and collects between samples, so
+neither clock counts collection there: an entry that allocates more
+pays for allocating, not for collecting. On JRuby and TruffleRuby the
+collector can't be held off, and it runs on threads of its own, so with
+the thread's clock an entry that allocates more looks cheaper there
+than it is, and so does one that hands its work to a thread pool. For a rank of entries whose
 allocations differ (parsers, serializers), judge the whole process's CPU
 time on those Rubies instead:
 
@@ -455,9 +457,7 @@ end
 ```
 
 Duel warms each pair up until it's steady before it measures, so by
-then a JIT is mostly done with what came before. Duel never turns the
-garbage collector off: what an entry costs to collect is part of what
-it costs. Neither clock counts time an entry spends waiting (on I/O, a
+then a JIT is mostly done with what came before. Neither clock counts time an entry spends waiting (on I/O, a
 lock, or a sleep), so a rank of entries that mostly wait ranks what
 they compute, not how long they take.
 

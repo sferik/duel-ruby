@@ -43,7 +43,13 @@ module Duel
 
     # Each pair's rank ({"name", "earlier", "later", "limit", "cpu",
     # "cases"}: see DSL#duel_rank), by the pair's name. Set by #run.
-    def ranks = @benchmarks.filter_map { |name, benchmark| benchmark.fetch("rank")&.then { |rank| [name, rank] } }.to_h
+    # (Every benchmark it loads is a rank's pair: `duel rank` loads only
+    # the ranks' files, where `duel` raises.)
+    def ranks
+      @benchmarks.transform_values do |benchmark|
+        benchmark.fetch("rank") #: Definition::rank
+      end
+    end
 
     # The entries the ranks it ranked left out (their skip: said why: see
     # DSL#duel_rank), each {"rank", "entry", "reason"}: of every rank with
