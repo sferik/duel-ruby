@@ -61,16 +61,24 @@ module Duel
 
     attr_reader :definition, :context
 
+    # The input of the case its samples run, for a rank's pair with cases
+    # (see DSL#duel_rank): the first, until it's told another.
+    attr_accessor :input
+
     # +hooks+: the configuration's (Config#hooks), by name.
     def initialize(definition, hooks = NO_HOOKS)
       @definition = definition
       @context = Context.new(self)
       body = definition.body
       @body = bound(body)
-      # (A rank's pair gives its body the entry first: see DSL#duel_rank.)
+      # (A rank's pair gives its body the entry first, and then its case's
+      # input, where it has cases: see DSL#duel_rank.)
       @ranked = !definition.rank.nil?
       @entry = definition.entry
-      @given_n = body.arity == (@ranked ? 2 : 1)
+      @cases = definition.cases
+      @input = @cases&.first
+      # (Its parameters but n: the entry, and the case's input, if any.)
+      @given_n = body.arity == [@ranked, @cases].count(&:itself) + 1
       @setup = plain_hooks(:setup, hooks)
       @teardown = plain_hooks(:teardown, hooks).reverse
       @before_sample = plain_hooks(:before_sample, hooks)
@@ -105,11 +113,15 @@ module Duel
     # first).
     def finish = @teardown.each(&:call)
 
-    # Runs the benchmark once, measuring nothing, with its once blocks:
-    # one that this version can't run (it uses something new) fails here.
+    # Runs the benchmark once (each case, for a rank's pair with cases),
+    # measuring nothing, with its once blocks: one that this version (or
+    # this entry) can't run fails here.
     def trial
       @trial = true
-      run(1, Trial.new)
+      (@cases || [nil]).each do |input|
+        @input = input
+        run(1, Trial.new)
+      end
     ensure
       @trial = false
       @once_done = true
@@ -175,7 +187,10 @@ module Duel
       Duel.measured(!@trial) do
         sample = @sample #: _Sample
         sample.unpause do
-          done = @ranked ? @body.call(@entry) : @body.call
+          done = if @cases then @body.call(@entry, @input)
+          elsif @ranked then @body.call(@entry)
+          else @body.call
+          end
           @after.each(&:call)
           done
         end
@@ -258,7 +273,18 @@ module Duel
       end
 
       if @given_n
-        @ranked ? @body.call(@entry, n) : @body.call(n)
+        if @cases then @body.call(@entry, @input, n)
+        elsif @ranked then @body.call(@entry, n)
+        else @body.call(n)
+        end
+      elsif @cases
+        entry = @entry
+        input = @input
+        i = 0
+        while i < n
+          @body.call(entry, input)
+          i += 1
+        end
       elsif @ranked
         entry = @entry
         i = 0

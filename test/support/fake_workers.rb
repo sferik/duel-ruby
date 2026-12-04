@@ -17,6 +17,9 @@ class FakeWorkers
   # What every worker says it has.
   attr_accessor :metrics, :memory, :profiler, :jit
 
+  # The ranks (as a worker's hello has them: see Duel.ranks), by name.
+  attr_accessor :ranks
+
   # Each version's Ruby (RUBY_DESCRIPTION), native extensions
   # ({feature => path}), those loaded twice ({feature => paths}) and
   # directories gems are installed in, by version.
@@ -34,6 +37,7 @@ class FakeWorkers
     @profiler = true
     @jit = nil
     @benchmarks = {}
+    @ranks = {}
     @measures = {}
     @failures = {}
     @per_iteration = {"baseline" => 100_000, "candidate" => 100_000}
@@ -114,6 +118,8 @@ class FakeWorkers
     def side = Duel::Side::LABELS.key(label.split("-").first)
 
     def benchmarks = @workers.benchmarks
+
+    def ranks = @workers.ranks
 
     def metrics = @workers.metrics
 

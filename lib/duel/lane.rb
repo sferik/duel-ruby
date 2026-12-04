@@ -62,9 +62,14 @@ module Duel
 
     # Its workers start at once, each with its resources (a database
     # server takes seconds), and stop at once. +sides+ are the versions as
-    # the run prepared them (Runner#prepare), by name.
-    def initialize(config, settings, sides, processes: settings.processes)
+    # the run prepared them (Runner#prepare), by name. Past +deadline+ (a
+    # monotonic clock's time: the run's time limit), it takes no sample:
+    # a measurement still going then stops, with TimeUp, so a pair that
+    # takes hours (an iteration of seconds, on a busy runner) can't keep
+    # the run going hours past its limit.
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
       @id = Lane.next_id
+      @deadline = deadline
       @dir = Lane.tmpdir
       @resources = []
       @workers = []
@@ -135,15 +140,18 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
       # @type var lane: Lane
-      lane = new(config, settings, sides, processes:)
+      lane = new(config, settings, sides, processes:, deadline:)
       yield lane
     ensure
       lane&.stop
     end
 
     def benchmarks = @candidates.first.benchmarks
+
+    # The ranks, by name, with what each left out (see Duel.ranks).
+    def ranks = @candidates.first.ranks
 
     # The Ruby each version runs on (RUBY_DESCRIPTION), by version.
     def rubies = firsts.transform_values(&:description)
@@ -180,8 +188,10 @@ module Duel
 
     # Profiles of the benchmark on each version (+n+ iterations a
     # sample): {"baseline" =>, "candidate" =>}, or nil without StackProf.
+    # None past the deadline (see #initialize): TimeUp.
     def profile(name, n)
       return unless @profiler
+      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
 
       # @type var sides: Hash[String, WorkerProcess]?
       sides = firsts
@@ -693,8 +703,10 @@ module Duel
 
     # A sample (of +n+ iterations) from +base+, a baseline worker, and
     # from +candidate+, a candidate worker, the baseline's first if
-    # +base_first+ (see #pair).
+    # +base_first+ (see #pair). None past the deadline (see #initialize).
     def sampled(name, n, base, candidate, base_first:, runs:, count:)
+      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
+
       order = base_first ? [base, candidate] : [candidate, base]
       process = process_of(name)
       replies = if process

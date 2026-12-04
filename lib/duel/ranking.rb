@@ -41,9 +41,20 @@ module Duel
     # The tree it ranks.
     def root = File.expand_path(@base_root)
 
-    # Each pair's rank ({"name", "earlier", "later", "limit"}: see
-    # DSL#duel_rank), by the pair's name. Set by #run.
+    # Each pair's rank ({"name", "earlier", "later", "limit", "cpu",
+    # "cases"}: see DSL#duel_rank), by the pair's name. Set by #run.
     def ranks = @benchmarks.filter_map { |name, benchmark| benchmark.fetch("rank")&.then { |rank| [name, rank] } }.to_h
+
+    # The entries the ranks it ranked left out (their skip: said why: see
+    # DSL#duel_rank), each {"rank", "entry", "reason"}: of every rank with
+    # a pair it ranked, or whose name --filter matches. Set by #run.
+    attr_reader :left_out
+
+    # An iteration whose CPU time (the slower entry's) is more than this
+    # many nanoseconds is long: a sample of one takes that long, where
+    # one of 10 ms would do as well (see Lane::TARGET_NS), so the pair
+    # takes much longer than it must.
+    LONG_ITERATION_NS = Lane::TARGET_NS * 100
 
     private
 
@@ -58,12 +69,16 @@ module Duel
       fit
       @across = {}
       results = with_lanes do |lanes|
-        benchmarks = @benchmarks = lanes.first.benchmarks
-        names = benchmarks.select { |_, benchmark| benchmark.fetch("rank") }.keys.grep(@settings.filter)
+        first = lanes.first #: Lane
+        benchmarks = @benchmarks = first.benchmarks
+        # (A worker of `duel rank` loads ranks alone: see Config#ranks.)
+        names = fit_names(benchmarks.keys.grep(@settings.filter))
+        @left_out = left_out_of(first.ranks, names)
         @out.puts "Ranking #{Runner.count(names.size, "pair")}, #{@settings.jobs} at a time, in #{root} (out of order: a " \
           "#{(@settings.confidence * 100).round(1)}% interval for the earlier entry's CPU time over the later's above " \
-          "#{cpu_limit}, or its rank's limit, #{interval_over})"
-        @rubies = lanes.first.rubies
+          "#{limits(names)}, #{interval_over})"
+        @left_out.each { |left| @out.puts "  #{left.fetch("rank")} leaves #{left.fetch("entry")} out: #{left.fetch("reason")}" }
+        @rubies = first.rubies
         measure_all(lanes, names)
       end
       confirm(results.select { |r| r.worse.any? })
@@ -75,7 +90,42 @@ module Duel
     # Config#measure), or the run's (--limit), as Lane judges it.
     def cpu_limit = @config.measures.fetch("cpu", nil)&.fetch(:limit, nil) || @settings.limit
 
+    # The limits the pairs +name+d are judged against, as the run says
+    # them: the one, where they share it, or each rank's.
+    def limits(names)
+      each = names.to_h do |name|
+        rank = ranks.fetch(name)
+        [rank.fetch("name"), rank.fetch("limit") || cpu_limit]
+      end
+      return format("%g", each.values.first || cpu_limit) if each.values.uniq.size <= 1
+
+      "its rank's limit (#{each.map { |rank, limit| format("%s: %g", rank, limit) }.join(", ")})"
+    end
+
+    # What the ranks (+ranks+, by name: see Duel.ranks) left out, of those
+    # with a pair +name+d, or whose own name --filter matches (with none
+    # left, they have none: see #left_out).
+    def left_out_of(ranks, names)
+      ranks.flat_map do |rank, ranked|
+        shown = "#{rank}: ".match?(@settings.filter) || names.any? { |name| name.start_with?("#{rank}: ") }
+        shown ? ranked.fetch("left_out").map { |entry, reason| {"rank" => rank, "entry" => entry, "reason" => reason} } : []
+      end
+    end
+
     def suspected(count) = "#{Runner.count(count, "pair")} that looked out of order"
+
+    # The pairs of +results+ whose iterations are long (see
+    # LONG_ITERATION_NS), each with its slower entry's CPU time an
+    # iteration, in nanoseconds.
+    def long(results)
+      results.filter_map do |result|
+        timed = result.timed["cpu"] or next
+        # (Timed, so measured, with an n.)
+        n = result.n #: Integer
+        ns = [timed.fetch("baseline"), timed.fetch("candidate")].max.fdiv(n)
+        [result, ns] if ns > LONG_ITERATION_NS
+      end
+    end
 
     def report(results, seconds)
       out_of_order = results.reject { |r| r.regressed.empty? }
@@ -87,6 +137,10 @@ module Duel
         rank = ranks.fetch(r.name)
         @out.puts "OUT OF ORDER #{r.name}: #{rank.fetch("later")} is faster than #{rank.fetch("earlier")}, in every measurement"
         explanation(r).each { |line| @out.puts "  #{line}" }
+      end
+      long(results).each do |r, ns|
+        @out.puts format("LONG %s: an iteration takes %.2fs of CPU time, so a sample (of one) does too, where %g ms would do: make an " \
+          "iteration smaller (fewer inputs, or smaller ones), and the pair settles as surely, sooner", r.name, ns / 1e9, Lane::TARGET_NS * 10 / 1e6)
       end
       # (Out of order, it was slower: settled.)
       unsettled = results.count(&:unsettled?)
@@ -101,7 +155,7 @@ module Duel
       timed = result.timed["cpu"] or return super
 
       low, high = timed.fetch("interval")
-      format("%s %-48s %5.1fs n=%-6d cpu %.3f [%.3f, %.3f] %s", result.worse.empty? ? " " : "!", result.name, result.seconds, result.n,
+      format("%s %-*s %5.1fs n=%-6d cpu %.3f [%.3f, %.3f] %s", result.worse.empty? ? " " : "!", width, result.name, result.seconds, result.n,
         timed.fetch("median"), low, high, VERDICTS.fetch(timed.fetch("verdict"), "in order"))
     end
 

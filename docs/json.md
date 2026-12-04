@@ -314,6 +314,7 @@ It starts with the same keys as a comparison's, from `schema` to
 | `root` | The tree that was ranked, as an absolute path. `null` without a ranking. |
 | `ruby` | The Ruby it was ranked on, as its `RUBY_DESCRIPTION`. `null` without a ranking. |
 | `pairs` | Every pair ranked, in the order Duel found them (see below). |
+| `left_out` | Each entry that a rank's `skip:` left out: `rank`, the rank's name, `entry`, the entry's, and `reason`, what `skip:` said. Empty where none was. |
 | `cut_short` | As a comparison's. |
 
 Each pair in `pairs`:

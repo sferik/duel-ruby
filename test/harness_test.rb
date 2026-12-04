@@ -41,9 +41,9 @@ class HarnessTest < DuelTest
 
   # A rank's pair in /duel/x_duel.rb (see DSL#duel_rank), with its own
   # +hooks+, whose side runs +entry+.
-  def ranked(entry, **hooks, &body)
-    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread"}
-    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_duel.rb", body, hooks, nil, rank, entry)
+  def ranked(entry, cases: nil, **hooks, &body)
+    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => nil}
+    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_rank.rb", body, hooks, nil, rank, entry, cases)
   end
 
   # The configuration's hooks: +hooks+, by name, and none of the rest.
@@ -280,6 +280,36 @@ class HarnessTest < DuelTest
     once.trial
 
     assert_equal [[:a, 4], [:a, 1]], seen
+  end
+
+  # A rank's pair with cases gives its block the entry and its case's
+  # input (the first, until it's told another): each iteration, inside
+  # around_iteration hooks too, or with the iterations, once a sample,
+  # and each case in its trial.
+  def test_a_ranks_pair_with_cases
+    seen = []
+    each = Duel::Harness.new(ranked(:b, cases: %w[x y]) { |entry, input| (Ticks.now += 1) && (seen << [entry, input]) })
+
+    assert_equal "x", each.input
+    assert_equal 2, ticks(each, 2)
+    each.input = "y"
+
+    assert_equal 1, ticks(each, 1)
+    assert_equal [%w[b x], %w[b x], %w[b y]].map { |entry, input| [entry.to_sym, input] }, seen
+    seen.clear
+    around = Duel::Harness.new(ranked(:c, cases: [1], around_iteration: ->(iteration) { (seen << :around) && iteration.call }) do |entry, input|
+      seen << [entry, input]
+    end)
+    around.run(2, Duel::Trial.new)
+
+    assert_equal [:around, [:c, 1], :around, [:c, 1]], seen
+    seen.clear
+    once = Duel::Harness.new(ranked(:a, cases: %w[x y]) { |entry, input, n| (Ticks.now += n) && (seen << [entry, input, n]) })
+
+    assert_equal 3, ticks(once, 3)
+    once.trial
+
+    assert_equal [[:a, "x", 3], [:a, "x", 1], [:a, "y", 1]], seen
   end
 
   # Inside nested around_iteration hooks, each one's iteration.call

@@ -3,7 +3,7 @@ module Duel
   # benchmarks, and answers the runner's requests (see Message).
   # @api private
   class Worker
-    type hello = { "benchmarks" => Array[Definition::summary], "metrics" => Array[Metric::spec], "ruby" => String,
+    type hello = { "benchmarks" => Array[Definition::summary], "ranks" => Hash[String, Duel::ranked], "metrics" => Array[Metric::spec], "ruby" => String,
                    "memory" => bool, "profiler" => bool, "jit" => String?, "extensions" => Hash[String, String],
                    "twice" => Hash[String, Array[String]], "gem_dirs" => Array[String] }
 
@@ -83,6 +83,14 @@ module Duel
     def setup: (String name, bool trial) -> ok
 
     def sample: (String name, Integer n, bool count, Integer runs) -> sampled
+
+    # One sample of a rank's pair with cases, of each case's: each timed
+    # metric's geometric mean, and the counts and heap of them all.
+    def self.mean_of: (Array[sampled] each) -> sampled
+
+    # A sample of +harness+'s benchmark, of its case's, for a rank's pair
+    # with cases.
+    def sampled: (Harness harness, Integer n, bool count, Integer runs) -> sampled
 
     def memory: (String name, Integer n) -> memory
 

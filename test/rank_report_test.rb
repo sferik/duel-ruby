@@ -13,7 +13,7 @@ class RankReportTest < DuelTest
   # A ranking that ran (on +ruby+, for +seconds+), of the pairs +ranks+
   # names ({pair => [rank, earlier, later, clock]}, the thread's CPU time
   # where it names no clock).
-  def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [])
+  def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [], left_out: [])
     Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
       benchmarks = ranks.to_h do |pair, (rank, earlier, later, clock)|
         [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread"}}]
@@ -22,6 +22,7 @@ class RankReportTest < DuelTest
       r.instance_variable_set(:@rubies, {"baseline" => ruby, "candidate" => ruby})
       r.instance_variable_set(:@seconds, seconds)
       r.instance_variable_set(:@unmeasured, unmeasured)
+      r.instance_variable_set(:@left_out, left_out)
     end
   end
 
@@ -75,6 +76,7 @@ class RankReportTest < DuelTest
         {"name" => "s: `x` before y", "rank" => "s", "earlier" => "`x`", "later" => "y", "clock" => "process", "verdict" => "in_order", "passed" => true,
          "iterations" => 4, "seconds" => 0.5, "confirmations" => 0, "cpu" => cpu.merge("verdict" => "faster"), "error" => nil}
       ],
+      "left_out" => [],
       "cut_short" => nil
     }, report.to_h)
   end
@@ -84,7 +86,8 @@ class RankReportTest < DuelTest
   def test_a_ranking_that_failed
     results = [result("r: a before b", "slower", confirmations: 3, processes: nil), result("r: b before c", error: "Duel::Failed: <oops>\n  more"),
       result("s: `x` before y").tap { |r| r.timed.clear }]
-    report = Duel::RankReport.new(ranking(RANKS, unmeasured: ["t: p before q"]), results, settings: settings, exit: 1)
+    left_out = [{"rank" => "r", "entry" => "d", "reason" => "LoadError: <no d>"}, {"rank" => "s", "entry" => "z", "reason" => "no"}]
+    report = Duel::RankReport.new(ranking(RANKS, unmeasured: ["t: p before q"], left_out:), results, settings: settings, exit: 1)
 
     refute_predicate report, :passed?
     assert_equal <<~MARKDOWN, report.markdown
@@ -93,6 +96,9 @@ class RankReportTest < DuelTest
       Ranked `#{root}` on `ruby 4.0`.
 
       **Time limit:** the run measured for longer than 1800s, --time-limit: 1 benchmark not measured. Raise --time-limit, or make the slowest benchmarks quicker to settle
+
+      - `r` leaves `d` out: LoadError: \\<no d\\>
+      - `s` leaves `z` out: no
 
       | Pair | Verdict | CPU time, earlier over later |
       |---|---|---|
@@ -108,6 +114,7 @@ class RankReportTest < DuelTest
     assert_equal [[nil, "Duel::Failed: <oops>\n  more"], [nil, nil]], json.fetch("pairs").drop(1).map { |pair| pair.values_at("cpu", "error") }
     assert_nil json.fetch("pairs").first.fetch("cpu").fetch("processes"), "over pairs"
     assert_equal({"unmeasured" => ["t: p before q"], "unconfirmed" => [], "across" => false, "unimproved" => []}, json.fetch("cut_short"))
+    assert_equal left_out, json.fetch("left_out")
     assert_equal "### 🔻 Duel: 2 pairs out of order\n",
       Duel::RankReport.new(ranking(RANKS), Array.new(2) { result("r: a before b", "slower") }, settings: settings, exit: 1).markdown.lines.first
     assert_equal "### 🔻 Duel: 1 error\n", Duel::RankReport.new(ranking(RANKS), results[1, 1], settings: settings, exit: 1).markdown.lines.first
@@ -117,7 +124,7 @@ class RankReportTest < DuelTest
   def test_note
     assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
                   "message" => "duel: oops", "settings" => Duel::JSONReport.head("x", 0, nil, nil, settings).fetch("settings"), "kind" => "rank",
-                  "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "cut_short" => nil},
+                  "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "left_out" => [], "cut_short" => nil},
       Duel::RankReport.note("error", 2, "duel: oops", settings))
   end
 end

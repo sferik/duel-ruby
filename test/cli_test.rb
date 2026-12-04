@@ -576,7 +576,6 @@ class CLITest < DuelTest
     json = File.join(tmpdir, "reports", "rank.json")
     markdown = File.join(tmpdir, "reports", "rank.md")
     with_fake_workers do |workers|
-      workers.benchmark("plain")
       rank_pair(workers)
       outputs = File.join(tmpdir, "outputs")
       status, ranking = rank_with(workers, "--json", json, "--markdown", markdown, env: {"GITHUB_OUTPUT" => outputs})
@@ -602,8 +601,6 @@ class CLITest < DuelTest
   def test_nothing_to_rank
     json = File.join(tmpdir, "rank.json")
     with_fake_workers do |workers|
-      workers.benchmark("plain")
-
       markdown = File.join(tmpdir, "rank.md")
 
       assert_equal 0, rank_with(workers, "--json", json, "--markdown", markdown).first

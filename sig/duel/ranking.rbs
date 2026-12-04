@@ -18,16 +18,38 @@ module Duel
     # Each pair's rank, by the pair's name.
     def ranks: () -> Hash[String, Definition::rank]
 
+    # An entry a rank left out, and why.
+    type left = { "rank" => String, "entry" => String, "reason" => String }
+
+    # The entries the ranks it ranked left out. Set by #run.
+    attr_reader left_out: Array[left]
+
+    @left_out: Array[left]
+
+    LONG_ITERATION_NS: Integer
+
     private
 
     # The limit of a pair whose rank gives none: CPU time's, or the run's.
     def cpu_limit: () -> (Float | Integer)
+
+    # The limits the pairs +name+d are judged against, as the run says
+    # them.
+    def limits: (Array[String] names) -> String
+
+    # What the ranks left out, of those with a pair +name+d, or whose own
+    # name --filter matches.
+    def left_out_of: (Hash[String, Duel::ranked] ranks, Array[String] names) -> Array[left]
 
     def prepare: () -> Hash[String, Side]
 
     def compare_all: () -> Array[Result]
 
     def suspected: (Integer count) -> String
+
+    # The pairs whose iterations are long, each with its slower entry's
+    # CPU time an iteration, in nanoseconds.
+    def long: (Array[Result] results) -> Array[[Result, Float]]
 
     def report: (Array[Result] results, Float seconds) -> void
 

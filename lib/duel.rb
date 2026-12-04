@@ -21,6 +21,12 @@ module Duel
   # a worker that died or hung.
   class Failed < Error; end
 
+  # What a lane raises as it's about to take a sample past the run's
+  # time limit (see Lane#initialize's +deadline+): the measurement it was
+  # taking stops there, unfinished.
+  # @api private
+  class TimeUp < Error; end
+
   # The hooks, which run code around a benchmark's samples: in .duel.rb
   # (Config#setup, say), at the top of a file of benchmarks (DSL#setup),
   # or as an option of one benchmark (DSL#duel's setup:). Where several
@@ -47,11 +53,12 @@ module Duel
   # own, +hooks+, by name) it gets. Or a benchmark of a whole +process+
   # (see DSL#duel_process), with no +body+. Or one pair of a rank (see
   # DSL#duel_rank): +rank+ says which, and +entry+ is the entry this
-  # worker's side runs, which its +body+ is given. What a metric sees of
-  # it (Sample#benchmark) is its +name+ and +judge+, and #timed?,
-  # #counted? and #peak_memory?. Its +file+, +body+, +hooks+, +process+,
-  # +rank+ and +entry+, and its writers, are @api private.
-  Definition = Struct.new(:name, :judge, :file, :body, :hooks, :process, :rank, :entry)
+  # worker's side runs, which its +body+ is given (with each of its
+  # rank's +cases+, where it has them). What a metric sees of it
+  # (Sample#benchmark) is its +name+ and +judge+, and #timed?, #counted?
+  # and #peak_memory?. Its +file+, +body+, +hooks+, +process+, +rank+,
+  # +entry+ and +cases+, and its writers, are @api private.
+  Definition = Struct.new(:name, :judge, :file, :body, :hooks, :process, :rank, :entry, :cases)
 
   class Definition
     # Whether it's judged on its timings.
@@ -197,6 +204,17 @@ module Duel
     # Every benchmark defined, by name.
     # @api private
     def benchmarks = @benchmarks ||= {}
+
+    # Every rank defined (see DSL#duel_rank), by name: {"order" => its
+    # entries' names, "left_out" => {an entry's name => why its skip:
+    # left it out}}.
+    # @api private
+    def ranks = @ranks ||= {}
+
+    # Whether this is a worker of `duel rank` (see RANK_SIDE), which loads
+    # the files of ranks (Config#ranks), and no others.
+    # @api private
+    def ranking? = ENV.key?(RANK_SIDE)
 
     # Each file's hooks (see DSL#setup, say), by its path, then by name.
     # @api private
@@ -411,6 +429,7 @@ module Duel
     #   duel "redis: PING", judge: :counted do ... end
     #   duel "server: 10 workers", judge: %i[timed peak_memory] do ... end
     def duel(name, judge: JUDGE, **hooks, &body)
+      DSL.benchmark_file("duel", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
 
       Duel.benchmarks[name] = Definition.new(name, DSL.judged(name, judge), Duel.defining_file || body.source_location.first, body,
@@ -444,7 +463,7 @@ module Duel
       hooks.each { |hook, block| Duel.hook(hook, block) }
       if hooks.key?(:around_iteration) && body.arity == batch
         raise ArgumentError, "#{method} #{name.inspect}: around_iteration runs around each iteration: give the benchmark's block " \
-          "#{(batch == 1) ? "no parameter" : "the entry alone"}"
+          "#{{1 => "no parameter", 2 => "the entry alone", 3 => "the entry and the case's input alone"}.fetch(batch)}"
       end
 
       hooks
@@ -472,6 +491,7 @@ module Duel
     # Nor do #duel's options: given one (around_iteration:, say), it
     # fails.
     def duel_process(name, *command, code: nil, runs: nil, **options)
+      DSL.benchmark_file("duel_process", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
       if options.key?(:ruby)
         raise ArgumentError, "duel_process #{name.inspect}: give the code to run as code:, not ruby: (the Ruby it runs on is c.ruby's)"
@@ -498,56 +518,113 @@ module Duel
     # in order, whichever is faster: so +limit+ is how close two entries
     # may be and sit in either order. (Being within it isn't transitive,
     # so neighbors alone wouldn't do: each within it of the next, the
-    # last could be faster than the first by much more.) `duel` skips
-    # them.
+    # last could be faster than the first by much more.)
     #
-    #   duel_rank "parse: backends", order: MyLib::BACKENDS.select { |b| MyLib.available?(b) } do |backend|
+    #   duel_rank "parse: backends", order: MyLib::BACKENDS, skip: ->(backend) { MyLib.missing(backend) } do |backend|
     #     once { @input = File.read("doc.json") } # not timed
     #     MyLib.parse(@input, backend: backend)   # timed
     #   end
     #
-    # The file is loaded in each worker, on its Ruby, so +order+ can
-    # leave out what that Ruby doesn't have, or change with it. Each
-    # entry is named by its #to_s, and each name must be its own. Pairs
-    # are judged on their timings alone (CPU time), never their counts:
-    # +cpu+ says whose, the benchmark thread's (:thread, the default) or
-    # the whole process's (:process). The thread's leaves out what an
-    # entry does on other threads, a JVM's garbage collection among it,
-    # and neither counts time it spends waiting. With a second parameter, the block is run once a sample, given the
-    # entry and how many iterations to do (see #duel). The hooks are
-    # #duel's, and run for each entry.
-    def duel_rank(name, order:, limit: nil, cpu: :thread, **hooks, &body)
-      DSL.check_rank(name, order, limit, cpu, body)
-      DSL.hooks(name, hooks, body, batch: 2, method: "duel_rank", options: "order, limit, cpu")
+    # Ranks go in files of their own (Config#ranks: duel/**/*_rank.rb, by
+    # default), which `duel rank` loads, in each of its workers, and
+    # nothing else: `duel` never does, so neither a rank's cost to load nor
+    # a benchmark's that this Ruby can't load gets in the other's way. A
+    # rank anywhere else fails, as a benchmark in a rank's file does.
+    #
+    # +skip+, a lambda (or anything that responds to #call), leaves out
+    # what this Ruby can't run: given each entry, it returns why it can't
+    # (a String), or nil. `duel rank` says what was left out, and why,
+    # once, and so does its report. Each entry is named by its #to_s, and
+    # each name must be its own.
+    #
+    # Pairs are judged on their timings alone (CPU time), never their
+    # counts: +cpu+ says whose, the benchmark thread's (:thread, the
+    # default) or the whole process's (:process). The thread's leaves out
+    # what an entry does on other threads, a JVM's garbage collection
+    # among it, and neither counts time it spends waiting. With a second
+    # parameter, the block is run once a sample, given the entry and how
+    # many iterations to do (see #duel).
+    #
+    # +cases+, a Hash of inputs by name (or a list of them), makes each
+    # sample run every case, the block given the entry and the case's
+    # input (and then the iterations, with a third parameter), and judges
+    # an entry by the geometric mean of its cases' CPU times: each case
+    # counts as much as another, however long it takes, as a benchmark
+    # script's mean over its inputs does. The hooks are #duel's, and run
+    # for each entry.
+    def duel_rank(name, order:, skip: nil, cases: nil, limit: nil, cpu: :thread, **hooks, &body)
+      DSL.check_rank(name, order, skip, cases, limit, cpu, body)
+      DSL.hooks(name, hooks, body, batch: cases ? 3 : 2, method: "duel_rank", options: "order, skip, cases, limit, cpu")
+      unless Duel.ranking?
+        raise ArgumentError, "duel_rank #{name.inspect}: ranks go in files of their own (c.ranks: duel/**/*_rank.rb, by default), " \
+          "which `duel rank` loads, and `duel` doesn't"
+      end
+      raise ArgumentError, "duplicate rank #{name.inspect}" if Duel.ranks.key?(name)
+
       file = Duel.defining_file || body.source_location.first
+      left_out = {} #: Hash[String, String]
+      kept = order.reject do |entry|
+        why = skip&.call(entry)
+        left_out[entry.to_s] = why.to_s if why
+      end
+      inputs = cases.is_a?(Hash) ? cases.values : cases
       # (A worker of `duel rank` runs the earlier entry on the head's side,
       # the later on the base's: see RANK_SIDE.)
-      head = ENV[RANK_SIDE] == "head"
-      order.combination(2) do |earlier, after|
+      head = ENV.fetch(RANK_SIDE) == "head"
+      kept.combination(2) do |earlier, after|
         pair = "#{name}: #{earlier} before #{after}"
         raise ArgumentError, "duplicate benchmark #{pair.inspect}" if Duel.benchmarks.key?(pair)
 
-        rank = {"name" => name, "earlier" => earlier.to_s, "later" => after.to_s, "limit" => limit&.to_f, "cpu" => cpu.to_s} #: Definition::rank
-        Duel.benchmarks[pair] = Definition.new(pair, RANK_JUDGE, file, body, hooks, nil, rank, head ? earlier : after)
+        rank = {"name" => name, "earlier" => earlier.to_s, "later" => after.to_s, "limit" => limit&.to_f, "cpu" => cpu.to_s,
+                "cases" => cases && DSL.case_names(cases)} #: Definition::rank
+        Duel.benchmarks[pair] = Definition.new(pair, RANK_JUDGE, file, body, hooks, nil, rank, head ? earlier : after, inputs)
       end
+      Duel.ranks[name] = {"order" => order.map(&:to_s), "left_out" => left_out}
+    end
+
+    # The names of a rank's +cases+ (see #duel_rank): a Hash's keys, or a
+    # list's places, from 1.
+    # @api private
+    def self.case_names(cases) = cases.is_a?(Hash) ? cases.keys.map(&:to_s) : (1..cases.size).map(&:to_s)
+
+    # Fails in a worker of `duel rank` (see Duel.ranking?): a benchmark
+    # (+method+, +name+d) goes in a file of benchmarks, not ranks.
+    # @api private
+    def self.benchmark_file(method, name)
+      return unless Duel.ranking?
+
+      raise ArgumentError, "#{method} #{name.inspect}: benchmarks go in files of their own (c.benchmarks: duel/**/*_duel.rb, " \
+        "by default), which `duel` loads, and `duel rank` doesn't"
     end
 
     # Fails unless a rank +name+d has an +order+ (an Array, of entries
-    # whose names differ), a +limit+ (nil, or a ratio above 1), a +cpu+
-    # (:thread or :process) and a +body+ that takes the entry (and the
+    # whose names differ), a +skip+ (nil, or what responds to #call),
+    # +cases+ (nil, or a Hash or an Array, of one case or more), a +limit+
+    # (nil, or a ratio above 1), a +cpu+ (:thread or :process) and a
+    # +body+ that takes the entry (and the case, with cases, and the
     # iterations, at most).
     # @api private
-    def self.check_rank(name, order, limit, cpu, body)
+    def self.check_rank(name, order, skip, cases, limit, cpu, body)
       raise ArgumentError, "duel_rank #{name.inspect}: order: is an Array of the entries, fastest first, not #{order.inspect}" unless order.is_a?(Array)
 
       twice = order.map(&:to_s).tally.select { |_, count| count > 1 }.keys
       raise ArgumentError, "duel_rank #{name.inspect}: order: names #{twice.join(", ")} more than once" unless twice.empty?
+      unless skip.nil? || skip.respond_to?(:call)
+        raise ArgumentError, "duel_rank #{name.inspect}: skip: is a lambda, given an entry, that says why it's left out, or nil, " \
+          "not #{skip.inspect}"
+      end
+      given = (cases.is_a?(Hash) || cases.is_a?(Array)) && !cases.empty?
+      unless cases.nil? || given
+        raise ArgumentError, "duel_rank #{name.inspect}: cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}"
+      end
       ratio = limit.nil? || (limit.is_a?(Numeric) && limit > 1)
       raise ArgumentError, "duel_rank #{name.inspect}: limit: is a ratio above 1 (1.05, say), not #{limit.inspect}" unless ratio
       raise ArgumentError, "duel_rank #{name.inspect}: cpu: is :thread or :process, not #{cpu.inspect}" unless %i[thread process].include?(cpu)
-      return if [1, 2].include?(body.arity)
+      return if (cases ? [2, 3] : [1, 2]).include?(body.arity)
 
-      raise ArgumentError, "duel_rank #{name.inspect}: give the block the entry to run: { |entry| ... }, or { |entry, n| ... }"
+      given = cases ? "the entry and the case's input to run: { |entry, input| ... }, or { |entry, input, n| ... }" :
+        "the entry to run: { |entry| ... }, or { |entry, n| ... }"
+      raise ArgumentError, "duel_rank #{name.inspect}: give the block #{given}"
     end
 
     # En garde.

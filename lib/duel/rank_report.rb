@@ -22,7 +22,7 @@ module Duel
     def self.note(status, exit, message, settings)
       none = [] #: Array[JSONReport::value]
       JSONReport.head(status, exit, nil, message, settings).merge("kind" => "rank", "seconds" => nil, "root" => nil, "ruby" => nil,
-        "pairs" => none, "cut_short" => nil)
+        "pairs" => none, "left_out" => none, "cut_short" => nil)
     end
 
     # +ranking+ ran, and made +results+, as +settings+ say, and exits with
@@ -47,8 +47,12 @@ module Duel
         (Runner.count(errors, "error") if errors.positive?)].compact
       heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: no pair out of order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
       cut_short = @ranking.cut_short_note&.then { |note| "\n\n**Time limit:** #{note}" }
+      left_out = @ranking.left_out.map do |left|
+        "\n- #{Summary.code(left.fetch("rank"))} leaves #{Summary.code(left.fetch("entry"))} out: #{Summary.escape(left.fetch("reason"))}"
+      end
       rows = @results.map { |result| row(result) }
-      "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}\n\n" \
+      "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}#{"\n" unless left_out.empty?}" \
+        "#{left_out.join}\n\n" \
         "| Pair | Verdict | CPU time, earlier over later |\n|---|---|---|\n#{rows.join("\n")}\n"
     end
 
@@ -59,6 +63,7 @@ module Duel
         "root" => @ranking.root,
         "ruby" => ruby,
         "pairs" => @results.map { |result| pair(result) },
+        "left_out" => @ranking.left_out,
         "cut_short" => @ranking.cut_short
       )
     end

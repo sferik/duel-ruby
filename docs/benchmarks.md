@@ -328,11 +328,11 @@ Where your code picks one of several ways to do the same work, fastest
 first (a parser backend, an adapter, an algorithm), `duel_rank` checks
 that the order you claim is still the order they measure in. Give it
 the entries in your order, fastest first, and a block that runs one
-entry, given it:
+entry, given it, in a file of ranks (`duel/**/*_rank.rb`):
 
 ```ruby
-# duel/backends_duel.rb
-duel_rank "parse: backends", order: MyLib::BACKENDS.select { |backend| MyLib.available?(backend) } do |backend|
+# duel/backends_rank.rb
+duel_rank "parse: backends", order: MyLib::BACKENDS do |backend|
   once { @input = File.read("test/fixtures/large.xml") } # not timed
   MyLib.parse(@input, backend: backend)                  # timed
 end
@@ -354,7 +354,8 @@ neighbors, though the last is nearly 4% faster than the first. So a rank of n en
 three entries, 6 for four, 10 for five.
 
 The limit is CPU time's (`c.measure("cpu", limit: ...)`, or else the
-run's `--limit`, 1.02 by default) unless the rank gives its own:
+run's `--limit`, 1.02 by default) unless the rank gives its own, and
+`duel rank` says which it judges by:
 
 ```ruby
 duel_rank "parse: backends", order: MyLib::BACKENDS, limit: 1.10 do |backend|
@@ -362,10 +363,74 @@ duel_rank "parse: backends", order: MyLib::BACKENDS, limit: 1.10 do |backend|
 end
 ```
 
-Duel loads your benchmark files in each worker, on its Ruby, so
-`order:` can leave out what that Ruby doesn't have, or differ from one
-Ruby to another, as a list kept for each engine does. Each entry is
-named by its `to_s`, and no two names may be the same.
+### Keep ranks in files of their own
+
+`duel rank` loads the files that `c.ranks` matches
+(`duel/**/*_rank.rb` by default), and no others, and `duel` never loads
+them. So a rank's file can set up what only a rank needs without slowing
+down the workers of `duel`, and a benchmark's file that one of the Rubies
+in your rank's matrix can't load (one that sets up a backend that's
+CRuby's alone, say) doesn't stop the rank. A rank in a file of
+benchmarks fails, saying so, and so does a benchmark in a file of ranks.
+A helper that both kinds of file require is loaded by both.
+
+Every worker of `duel rank` loads the rank's file, and must within
+`--timeout`, on a runner as busy as the rank makes it, so keep what it
+does as it loads cheap: a `skip:` that checks an entry loads and runs,
+not that it gives the right answer on every input (that's your tests'
+to say).
+
+### Leave out what this Ruby can't run
+
+Each worker loads your ranks on its Ruby, so a rank can leave out an
+entry that Ruby doesn't have. Give `skip:` a lambda that's given each
+entry and returns why it can't run (a String), or nil where it can:
+
+```ruby
+duel_rank "parse: backends", order: MyLib::BACKENDS, skip: ->(backend) { MyLib.missing(backend) } do |backend|
+  # ...
+end
+```
+
+`duel rank` says what each rank left out, and why, once, before it
+measures (`parse: backends leaves ox out: it's CRuby's`), and so do its
+Markdown and JSON reports. Each entry is named by its `to_s`, and no two
+names may be the same.
+
+### Weigh inputs alike
+
+A rank that measures one input ranks the entries on that input. To rank
+them on several (small documents and large ones, flat and deeply
+nested), give the rank `cases:`, a Hash of inputs by name (or a list of
+them). Each sample runs every case, and the block is given the entry
+and the case's input:
+
+```ruby
+CASES = {small: File.read("test/fixtures/small.xml"), large: File.read("test/fixtures/large.xml")}.freeze
+
+duel_rank "parse: backends", order: MyLib::BACKENDS, cases: CASES do |backend, xml|
+  MyLib.parse(xml, backend: backend)
+end
+```
+
+An entry is judged by the geometric mean of its cases' CPU times, so
+each case counts as much as any other, however long it takes, and the
+ratio of two entries' means is the geometric mean of their ratios on
+each case: the mean a benchmark script that ranks over several inputs
+usually takes. In one block, a large input would outweigh a small one by
+as many times as it's larger.
+
+### Keep an iteration short
+
+Duel sizes a sample to take about 10 ms of CPU time, and an iteration
+can't be split: one that takes a second makes every sample take a
+second, and a pair takes a hundred times longer than it needs to, to
+settle no more surely. `duel rank` says which pairs have an iteration
+over 0.1 s (`LONG parse: backends: ox before rexml: an iteration takes
+0.52s ...`). Give such a rank smaller inputs, or fewer of them: a case
+of each shape, not every size of each.
+
+### Choose a clock
 
 `duel rank` measures one tree, yours (or `--candidate`'s), with no
 baseline: it runs each pair's later entry where `duel` runs the
@@ -375,32 +440,39 @@ entries' instructions and allocations are theirs to differ in.
 
 By default that's the benchmark thread's CPU time, so a JIT still
 compiling an entry measured before, in the same worker, doesn't count
-against the next. But it leaves out whatever an entry does on other
-threads: a thread pool's work, and on JRuby and TruffleRuby, garbage
-collection, so an entry that allocates more looks cheaper there than
-it is. Where that matters, judge the rank on the whole process's CPU
-time instead:
+against the next. On CRuby that leaves out little: its garbage
+collector runs on the thread that allocates. On JRuby and TruffleRuby,
+the garbage collector runs on threads of its own, so an entry that
+allocates more looks cheaper there than it is, and so does one that
+hands its work to a thread pool. For a rank of entries whose
+allocations differ (parsers, serializers), judge the whole process's CPU
+time on those Rubies instead:
 
 ```ruby
-duel_rank "parse: backends", order: MyLib::BACKENDS, cpu: :process do |backend|
+duel_rank "parse: backends", order: MyLib::BACKENDS, cpu: (RUBY_ENGINE == "ruby") ? :thread : :process do |backend|
   # ...
 end
 ```
 
-Neither counts time an entry spends waiting (on I/O, a lock, or a
-sleep), so a rank of entries that mostly wait ranks what they compute,
-not how long they take.
+Duel warms each pair up until it's steady before it measures, so by
+then a JIT is mostly done with what came before. Duel never turns the
+garbage collector off: what an entry costs to collect is part of what
+it costs. Neither clock counts time an entry spends waiting (on I/O, a
+lock, or a sleep), so a rank of entries that mostly wait ranks what
+they compute, not how long they take.
+
+### Run it
 
 `duel rank` takes `duel`'s options, but `--base` and
 `--force`, and writes its report with `--markdown` and `--json` (see
 [A rank's report](json.md#a-ranks-report)), and on GitHub Actions, to
-the job's summary. `duel` skips a rank's pairs, and `duel rank` runs
-nothing else.
+the job's summary.
 
-With a second parameter, the block runs once a sample, given the entry
-and how many iterations to do, as a `duel` block with a parameter is.
-The hooks are `duel`'s, and run for every entry. A rank's pairs are
-benchmarks, so `--filter` picks them by name.
+With a second parameter (a third, with `cases:`), the block runs once a
+sample, given the entry (and the case's input) and how many iterations
+to do, as a `duel` block with a parameter is. The hooks are `duel`'s,
+and run for every entry. A rank's pairs are benchmarks, so `--filter`
+picks them by name.
 
 A ranking changes when a Ruby, or a release of one of the entries, does
 more often than when your code does, so a good time to run it is on a
@@ -446,7 +518,7 @@ on:
     paths:
       - lib/my_lib/backends.rb # the order
       - lib/my_lib/backends/** # the backends the gem ships
-      - duel/backends_duel.rb  # the rank
+      - duel/backends_rank.rb  # the rank
       - Gemfile.lock           # the backends' releases
 ```
 

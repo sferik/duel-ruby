@@ -30,21 +30,23 @@ class RankingTest < DuelTest
 
   def line(name, n, measures, mark: " ") = format("%s %-48s %5.1fs n=%-6d %s", mark, name, 0.0, n, measures)
 
-  # Only the ranks' pairs, of one tree, each worker told its side; each
-  # in order, or too close to call, passes.
+  # The pairs of one tree (those --filter matches), each worker told its
+  # side, and what each rank left out, once; each pair in order, or too
+  # close to call, passes.
   def test_a_ranking
     with_fake_workers do |workers|
-      workers.benchmark("plain")
       pair(workers, "r: x before y", 90_000)
       pair(workers, "r: y before z", 102_000, earlier: "y", later: "z")
       pair(workers, "s: a before b", 100_000, name: "s", earlier: "a", later: "b")
-      results, out, ranking = ranked(filter: /\A(r:|plain)/)
+      workers.ranks = {"r" => {"order" => %w[x w y z], "left_out" => {"w" => "it doesn't load here"}},
+                       "s" => {"order" => %w[a b c], "left_out" => {"c" => "no"}}, "t" => {"order" => %w[d e], "left_out" => {"e" => "no"}}}
+      results, out, ranking = ranked(filter: /\Ar:/)
 
       assert_equal ["r: x before y", "r: y before z"], results.map(&:name)
       assert_equal [
         "Ranking 2 pairs, 1 at a time, in #{root} (out of order: a 99.0% interval for the earlier entry's CPU time over the later's " \
-        "above 1.02, or its rank's limit, over pairs: 3 worker processes of each version are too few for an interval over them, " \
-        "which takes 5)",
+        "above 1.02, over pairs: 3 worker processes of each version are too few for an interval over them, which takes 5)",
+        "  r leaves w out: it doesn't load here",
         line("r: x before y", 200, "cpu 0.900 [0.900, 0.900] in order"),
         line("r: y before z", 100, "cpu 1.020 [1.020, 1.020] too close to call"),
         "",
@@ -74,7 +76,7 @@ class RankingTest < DuelTest
     with_fake_workers do |workers|
       pair(workers, "r: x before y", 90_000)
 
-      assert_includes ranked(config:)[1].lines.first, "above 1.02, or its rank's limit, ", "the run's, where it changes CPU time but its limit"
+      assert_includes ranked(config:)[1].lines.first, "above 1.02, ", "the run's, where it changes CPU time but its limit"
     end
     config.measure("cpu", limit: 1.07)
     with_fake_workers do |workers|
@@ -83,7 +85,7 @@ class RankingTest < DuelTest
       pair(workers, "r: x before y", 105_000)
       results, out, ranking = ranked(config:)
 
-      assert_includes out.lines.first, "CPU time over the later's above 1.07, or its rank's limit, "
+      assert_includes out.lines.first, "CPU time over the later's above 1.07, "
       assert_equal [["in order", 1.07]], results.map { |r| [Duel::Ranking.verdict(r), r.timed.fetch("cpu").fetch("limit")] }
       assert ranking.passed?(results)
     end
@@ -115,14 +117,98 @@ class RankingTest < DuelTest
     end
   end
 
-  # A rank's own limit is the one its pairs are judged against.
+  # A rank's own limit is the one its pairs are judged against, and the
+  # run says it: the one they share, or each rank's.
   def test_a_ranks_limit
     with_fake_workers do |workers|
       pair(workers, "r: x before y", 110_000, limit: 1.2)
       results, out, = ranked
 
       assert_includes out, line("r: x before y", 100, "cpu 1.100 [1.100, 1.100] in order")
+      assert_includes out.lines.first, "over the later's above 1.2, "
       assert_equal [1.2, "same"], results.first.timed.fetch("cpu").values_at("limit", "verdict")
+      pair(workers, "s: a before b", 100_000, name: "s", earlier: "a", later: "b")
+      pair(workers, "t: a before b", 100_000, name: "t", earlier: "a", later: "b", limit: 1.2)
+
+      assert_includes ranked[1].lines.first, "over the later's above its rank's limit (r: 1.2, s: 1.02, t: 1.2), "
+      pair(workers, "r: x before y", 110_000)
+      pair(workers, "t: a before b", 100_000, name: "t", earlier: "a", later: "b")
+
+      assert_includes ranked[1].lines.first, "over the later's above 1.02, ", "each rank's, but the same"
+    end
+  end
+
+  # What a rank left out is said where a pair of it is ranked, though
+  # --filter doesn't match its name; and a long pair's name widens the
+  # column.
+  def test_left_out_where_a_pair_is_ranked
+    with_fake_workers do |workers|
+      long = "a rank with a long name: an entry before another one"
+      pair(workers, long, 90_000, name: "a rank with a long name", earlier: "an entry", later: "another one")
+      workers.ranks = {"a rank with a long name" => {"order" => %w[x y], "left_out" => {"z" => "no"}}}
+      _, out, = ranked(filter: /an entry before/)
+
+      assert_equal "  a rank with a long name leaves z out: no", out.lines[1].chomp
+      assert_operator long.size, :>, 48
+      assert_equal "  #{long}   0.0s n=", out.lines[2][0, long.size + 12]
+      pair(workers, "a rank with a long name: an entry before z", 90_000, name: "a rank with a long name", earlier: "an entry", later: "z")
+      pair(workers, "s: p before q", 90_000, name: "s", earlier: "p", later: "q")
+      out = ranked(filter: /an entry before|p before/)[1]
+
+      assert_equal "  a rank with a long name leaves z out: no", out.lines[1].chomp, "with a pair of another rank's"
+      assert_equal "  #{"a rank with a long name: an entry before z".ljust(long.size)}   0.0s n=", out.lines[3][0, long.size + 12],
+        "padded as wide"
+    end
+  end
+
+  # A pair's iteration, from a sample of more than one, is long by its
+  # share.
+  def test_long_by_the_iteration
+    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    result = Duel::Result.new("r").tap do |r|
+      r.n = 2
+      r.timed["cpu"] = {"baseline" => 250_000_000, "candidate" => 150_000_000}
+    end
+
+    assert_equal [[result, 125_000_000.0]], ranking.send(:long, [result]), "the slower entry's"
+    result.timed["cpu"] = {"baseline" => 150_000_000, "candidate" => 250_000_000}
+
+    assert_equal [[result, 125_000_000.0]], ranking.send(:long, [result])
+    result.timed["cpu"] = {"baseline" => 150_000_000, "candidate" => 200_000_000}
+
+    assert_empty ranking.send(:long, [result]), "0.1s an iteration"
+    assert_empty ranking.send(:long, [Duel::Result.new("s")]), "not timed"
+  end
+
+  # With no pair, the run's limit.
+  def test_no_pair
+    with_fake_workers do |workers|
+      workers.ranks = {"r" => {"order" => %w[x y], "left_out" => {"y" => "no"}}}
+      results, out, ranking = ranked(filter: /\Ar/)
+
+      assert_empty results
+      assert_includes out.lines.first, "Ranking 0 pairs, 1 at a time, in #{root} (out of order: a 99.0% interval for the earlier entry's " \
+        "CPU time over the later's above 1.02, "
+      assert_equal "  r leaves y out: no", out.lines[1].chomp, "its name matched"
+      assert_equal [{"rank" => "r", "entry" => "y", "reason" => "no"}], ranking.left_out
+    end
+  end
+
+  # A pair whose iteration is long (each sample of one takes that long)
+  # is said to be, as what to make shorter.
+  def test_a_long_iteration
+    with_fake_workers do |workers|
+      pair(workers, "r: x before y", 150_000_000)
+      pair(workers, "r: y before z", 100_000_000, earlier: "y", later: "z")
+      workers.benchmark("r: y before z", rank: rank(earlier: "y", later: "z")) do |_, n, _|
+        {"timed" => {"cpu" => n * 100_000_001}, "counted" => {}, "heap" => 0}
+      end
+      _, out, = ranked
+
+      assert_includes out, "\nLONG r: x before y: an iteration takes 0.15s of CPU time, so a sample (of one) does too, where 10 ms would do: " \
+        "make an iteration smaller (fewer inputs, or smaller ones), and the pair settles as surely, sooner\n" \
+        "LONG r: y before z: an iteration takes 0.10s of CPU time"
+      assert_equal 100_000_000, Duel::Ranking::LONG_ITERATION_NS
     end
   end
 

@@ -25,6 +25,7 @@ module Duel
 
     @root: String
     @benchmarks: String | Array[String]
+    @ranks: String | Array[String]
     @watch: String | Array[String]
     @library: library | :conventional
     @build: String | :conventional | nil
@@ -65,6 +66,11 @@ module Duel
     # doesn't take.
     attr_reader benchmarks: String | Array[String]
     def benchmarks=: (String | Array[String] globs) -> (String | Array[String])
+
+    # A glob, from the root, of the files defining ranks, or a list of
+    # them: `duel rank` loads these alone, and `duel` never does.
+    attr_reader ranks: String | Array[String]
+    def ranks=: (String | Array[String] globs) -> (String | Array[String])
 
     # A path, from the root, of the code whose changes a comparison is
     # about (with what decides how it's measured), or a list of them.
@@ -317,6 +323,14 @@ module Duel
     # The files that define benchmarks, in order.
     # @api private
     def benchmark_files: () -> Array[String]
+
+    # The files that define ranks, in order.
+    # @api private
+    def rank_files: () -> Array[String]
+
+    # The files +globs+ match, from the root, in order.
+    # @api private
+    def files: (String | Array[String] globs) -> Array[String]
 
     # A setting that takes one or a list, as a list.
     # @api private

@@ -43,7 +43,9 @@ module Duel
       self.copies = {File.join(File.realpath(copies), "") => File.join(root, "lib")} if copies
       config.load_into(root, copies: copies)
       TOPLEVEL_BINDING.receiver.extend(DSL)
-      config.benchmark_files.each { |file| load file }
+      # (A worker of `duel rank` loads the ranks' files alone: see
+      # Config#ranks.)
+      (Duel.ranking? ? config.rank_files : config.benchmark_files).each { |file| load file }
       Context.check
       stops = Stops.new
       config.in_workers.each { |block| block.call(stops) }
@@ -103,11 +105,12 @@ module Duel
       [made, made.flat_map { |metric| metric.class.specs(measures) }.reject { |spec| skipped.include?(spec.fetch("name")) }]
     end
 
-    # What the runner learns first: the benchmarks, the metrics, whether
-    # peak memory and profiles can be measured here, and which of CRuby's
-    # JITs is on.
+    # What the runner learns first: the benchmarks (and the ranks, with
+    # what each left out: see Duel.ranks), the metrics, whether peak
+    # memory and profiles can be measured here, and which of CRuby's JITs
+    # is on.
     def hello
-      {"benchmarks" => @benchmarks.values.map(&:to_h), "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
+      {"benchmarks" => @benchmarks.values.map(&:to_h), "ranks" => Duel.ranks, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
        "memory" => !Native::Memory.used.nil?, "profiler" => Worker.profiler?, "jit" => Worker.jit,
        "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "gem_dirs" => Worker.gem_dirs}
     end
@@ -211,6 +214,20 @@ module Duel
       {"error" => "#{e.class}: #{e}", "backtrace" => e.backtrace.first(5)}
     end
 
+    # One sample of a rank's pair with cases (see DSL#duel_rank), of
+    # +each+ case's: each timed metric's geometric mean (of each at least
+    # 1), so each case counts as much as another, however long it takes,
+    # and the counts and heap of them all.
+    def self.mean_of(each)
+      first = each.first
+      timed = first.fetch("timed").to_h do |metric, _|
+        logs = each.sum { |sample| Math.log([sample.fetch("timed").fetch(metric), 1].max) }
+        [metric, Math.exp(logs / each.size).round]
+      end
+      counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
+      {"timed" => timed, "counted" => counted, "heap" => each.sum { |sample| sample.fetch("heap") }, "details" => each.last.fetch("details")}
+    end
+
     private
 
     # Runs its setup hooks, then (if +trial+) the benchmark once,
@@ -230,6 +247,19 @@ module Duel
     # run's counts.
     def sample(name, n, count, runs)
       harness = @harnesses.fetch(name)
+      cases = harness.definition.cases
+      return sampled(harness, n, count, runs) unless cases
+
+      each = cases.map do |input|
+        harness.input = input
+        sampled(harness, n, count, runs)
+      end
+      Worker.mean_of(each)
+    end
+
+    # A sample of +harness+'s benchmark (see #sample), of its case's, for
+    # a rank's pair with cases.
+    def sampled(harness, n, count, runs)
       leak = harness.leak(@metrics)
       samples = Array.new(runs) do
         harness.sample(@metrics, n: n, counting: count).tap do |sample|
