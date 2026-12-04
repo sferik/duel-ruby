@@ -464,9 +464,11 @@ they compute, not how long they take.
 ### Run it
 
 `duel rank` takes `duel`'s options, but `--base` and
-`--force`, and writes its report with `--markdown` and `--json` (see
-[A rank's report](json.md#a-ranks-report)), and on GitHub Actions, to
-the job's summary.
+`--force` (it leaves out `DUEL_BASE` and `DUEL_FORCE`, which a job that
+runs `duel` too may set), and writes its report with `--markdown` and
+`--json` (see [A rank's report](json.md#a-ranks-report)), and on GitHub
+Actions, to the job's summary. It builds the tree first, as `duel`
+builds the candidate (`c.build`).
 
 With a second parameter (a third, with `cases:`), the block runs once a
 sample, given the entry (and the case's input) and how many iterations

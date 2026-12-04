@@ -646,8 +646,10 @@ module Duel
       reached = 0
       until reached == 2
         sample = pair(name, n, 0, runs: 3).last
-        # (CPU time sizes samples, and is always measured.)
-        timed = sample.fetch("timed")
+        # (CPU time sizes samples, and is always measured. A sample of
+        # cases is sized by its own time, every case's: see
+        # Worker.mean_of.)
+        timed = sample["spent"] || sample.fetch("timed")
         work = units.filter_map { |metric, unit| timed[metric]&.*(unit) }.max #: Metric::value
         most = most_iterations(n, sample.fetch("heap"))
         if most <= n

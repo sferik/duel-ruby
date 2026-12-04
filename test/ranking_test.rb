@@ -31,7 +31,7 @@ class RankingTest < DuelTest
   def line(name, n, measures, mark: " ") = format("%s %-48s %5.1fs n=%-6d %s", mark, name, 0.0, n, measures)
 
   # The pairs of one tree (those --filter matches), each worker told its
-  # side, and what each rank left out, once; each pair in order, or too
+  # side, and what each rank left out, once. Each pair in order, or too
   # close to call, passes.
   def test_a_ranking
     with_fake_workers do |workers|
@@ -139,7 +139,7 @@ class RankingTest < DuelTest
   end
 
   # What a rank left out is said where a pair of it is ranked, though
-  # --filter doesn't match its name; and a long pair's name widens the
+  # --filter doesn't match its name. A long pair's name widens the
   # column.
   def test_left_out_where_a_pair_is_ranked
     with_fake_workers do |workers|
@@ -158,6 +158,21 @@ class RankingTest < DuelTest
       assert_equal "  a rank with a long name leaves z out: no", out.lines[1].chomp, "with a pair of another rank's"
       assert_equal "  #{"a rank with a long name: an entry before z".ljust(long.size)}   0.0s n=", out.lines[3][0, long.size + 12],
         "padded as wide"
+    end
+  end
+
+  # A rank whose name starts another's ("parse", "parse: json") isn't
+  # that one's: what it left out isn't said for the other's pairs.
+  def test_left_out_of_its_own_rank_alone
+    with_fake_workers do |workers|
+      pair(workers, "parse: json: a before b", 90_000, name: "parse: json", earlier: "a", later: "b")
+      pair(workers, "parse: c before d", 90_000, name: "parse", earlier: "c", later: "d")
+      workers.ranks = {"parse" => {"order" => %w[c d], "left_out" => {"z" => "no"}},
+                       "parse: json" => {"order" => %w[a b], "left_out" => {"y" => "nor"}}}
+      out = ranked(filter: /json: a before/)[1]
+
+      assert_equal "  parse: json leaves y out: nor", out.lines[1].chomp
+      refute_includes out, "parse leaves z out"
     end
   end
 

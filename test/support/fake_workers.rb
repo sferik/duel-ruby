@@ -95,8 +95,8 @@ class FakeWorkers
     case op
     when "sample"
       measured = @measures.fetch(name).call(worker.side, args.fetch(:n), worker.label)
-      {"timed" => measured.fetch("timed"), "counted" => args.fetch(:count) ? measured.fetch("counted") : {},
-       "heap" => measured.fetch("heap"), "details" => measured.fetch("details", {})}
+      {"timed" => measured.fetch("timed"), "spent" => measured["spent"], "counted" => args.fetch(:count) ? measured.fetch("counted") : {},
+       "heap" => measured.fetch("heap"), "details" => measured.fetch("details", {})}.compact
     when "run"
       measured = @measures.fetch(name).call(worker.side, 1, worker.label)
       {"timed" => measured.fetch("timed"), "counted" => {}, "heap" => 0, "peak" => measured.fetch("peak", 1 << 20)}

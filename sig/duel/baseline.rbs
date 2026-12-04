@@ -78,6 +78,9 @@ module Duel
     # Builds the tree in +dir+ (Config#build), if there's a build.
     def build: (String dir, String what) -> void
 
+    # Builds the tree in +dir+ as +config+ says, with no baseline.
+    def self.build: (Config config, String dir, String what) -> void
+
     private
 
     # Each of the benchmarks' globs' directory, or for benchmarks at the

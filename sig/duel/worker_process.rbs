@@ -81,8 +81,8 @@ module Duel
 
     private
 
-    # What the worker says first, once it has loaded and connected; one
-    # that doesn't get that far is killed.
+    # What the worker says first, once it has loaded and connected. One
+    # that doesn't get that far is killed, and its connection closed.
     @greeted: bool?
 
     def greeted: (UNIXServer | TCPServer server, String address) -> reply

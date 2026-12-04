@@ -111,10 +111,13 @@ module Duel
     # What the ranks (+ranks+, by name: see Duel.ranks) left out, of those
     # with a pair +name+d, or whose own name --filter matches (with none
     # left, they have none: see #left_out).
-    def left_out_of(ranks, names)
-      ranks.flat_map do |rank, ranked|
-        shown = "#{rank}: ".match?(@settings.filter) || names.any? { |name| name.start_with?("#{rank}: ") }
-        shown ? ranked.fetch("left_out").map { |entry, reason| {"rank" => rank, "entry" => entry, "reason" => reason} } : []
+    # (A pair's rank is its own: a rank's name may start another's, as
+    # "parse" does "parse: json".)
+    def left_out_of(left, names)
+      ranked = names.map { |name| ranks.fetch(name).fetch("name") }
+      left.flat_map do |rank, each|
+        shown = "#{rank}: ".match?(@settings.filter) || ranked.include?(rank)
+        shown ? each.fetch("left_out").map { |entry, reason| {"rank" => rank, "entry" => entry, "reason" => reason} } : []
       end
     end
 

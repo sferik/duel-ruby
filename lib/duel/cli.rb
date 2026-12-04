@@ -169,20 +169,19 @@ module Duel
 
     # The settings of `duel rank` (see #parse), which ranks one tree,
     # whatever the run's event: no baseline, nor --force, which are
-    # `duel`'s. One that's set says where: the option, or (where only the
-    # environment sets it) its variable.
+    # `duel`'s. Given as options, they're a mistake. Set by the
+    # environment (DUEL_BASE, DUEL_FORCE), they're left out: a job that
+    # runs `duel` too may set them (duel init's GitLab job sets
+    # DUEL_FORCE for a run started by hand, say).
     def ranked(settings)
       options = Settings.defaults.tap { |argv| parser(argv).parse(@argv) }
-      given = [(source(options.base || options.base_dir, "--base", "DUEL_BASE") if settings.base || settings.base_dir),
-        (source(options.force, "--force", "DUEL_FORCE") if settings.force)].compact
+      given = [("--base" if options.base || options.base_dir), ("--force" if options.force)].compact
       raise OptionParser::InvalidOption, "#{given.join(", ")} (duel rank ranks one tree: --candidate's, or this one)" unless given.empty?
 
+      settings.base = settings.base_dir = nil
+      settings.force = false
       configured(settings)
     end
-
-    # Where a setting came from: its +option+, where the options set it
-    # (+by_option+), or else its +variable+.
-    def source(by_option, option, variable) = by_option ? option : variable
 
     # +settings+, with the config file's path: --config's, or the
     # project's (ConfigFile.find), expanded.
@@ -193,9 +192,11 @@ module Duel
     end
 
     # What #run does for `duel rank`, holding the project's lock (see
-    # Lock): ranks the tree (see Ranking), and passes where every pair is
+    # Lock): builds the tree, and ranks it (see Ranking), and passes where every pair is
     # in order, or there's none to rank.
     def rank(config, settings)
+      # (Built as `duel` builds the candidate: see Baseline#build.)
+      Baseline.build(config, settings.candidate_dir || config.root, "the tree")
       ranking = Ranking.new(config, settings, out: @out)
       results = ranking.run
       return nothing("nothing to rank", "no rank (duel_rank) has a pair to rank#{" that matches --filter" unless settings.filter.source.empty?}") if results.empty?

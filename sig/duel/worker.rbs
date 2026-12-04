@@ -9,8 +9,8 @@ module Duel
 
     type ok = { "ok" => true }
 
-    type sampled = { "timed" => Hash[String, Metric::value], "counted" => Hash[String, Metric::value], "heap" => Integer,
-                     ?"details" => Hash[String, String] }
+    type sampled = { "timed" => Hash[String, Metric::value], ?"spent" => Hash[String, Metric::value], "counted" => Hash[String, Metric::value],
+                     "heap" => Integer, ?"details" => Hash[String, String] }
 
     type memory = { "peak" => Integer }
 

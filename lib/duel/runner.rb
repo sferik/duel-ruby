@@ -409,23 +409,38 @@ module Duel
 
     # The verdicts across the board. Those slower are measured again,
     # every benchmark, in fresh processes, and are confirmed if they're
-    # still slower.
+    # still slower. Where the run reaches its time limit before that
+    # measurement ends, they're judged on the one measurement: slower in
+    # it, so slower. (Judged on the benchmarks the second reached, they
+    # could pass where every benchmark is slower.)
     def judge_across(results, names)
       verdicts = across_of(results).verdicts
       slower = verdicts.select { |_, v| v.fetch("verdict") == "slower" }.keys
       return verdicts if slower.empty?
-
-      if out_of_time?
-        # (Judged on the one measurement: slower in it, so slower.)
-        @across_cut = true
-        @out.puts "\nSlower across the board in #{slower.join(", ")}, not measured again: the run reached its time limit (#{limit_text})"
-        slower.each { |metric| verdicts.fetch(metric)["confirmed"] = true }
-        return verdicts
-      end
+      return cut_across(verdicts, slower, "not measured again") if out_of_time?
 
       @out.puts "\nMeasuring every benchmark again, in fresh processes: slower across the board in #{slower.join(", ")}?"
-      again = across_of(with_lanes { |lanes| measure_all(lanes, names) }).verdicts
+      measured = @unmeasured.size
+      again = with_lanes { |lanes| measure_all(lanes, names) }
+      # (Each was measured once: not measured again isn't unmeasured.
+      # Every lane's thread has ended.)
+      if @unmeasured.size > measured
+        @unmeasured.pop(@unmeasured.size - measured)
+        return cut_across(verdicts, slower, "not all measured again")
+      end
+
+      again = across_of(again).verdicts
       slower.each { |metric| verdicts.fetch(metric)["confirmed"] = again.dig(metric, "verdict") == "slower" }
+      verdicts
+    end
+
+    # +verdicts+, with those +slower+ across the board confirmed, judged
+    # on the one measurement: the run reached its time limit, and the
+    # benchmarks were +what+.
+    def cut_across(verdicts, slower, what)
+      @across_cut = true
+      @out.puts "\nSlower across the board in #{slower.join(", ")}, #{what}: the run reached its time limit (#{limit_text})"
+      slower.each { |metric| verdicts.fetch(metric)["confirmed"] = true }
       verdicts
     end
 

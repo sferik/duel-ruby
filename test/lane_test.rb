@@ -566,6 +566,16 @@ class LaneTest < DuelTest
     end
   end
 
+  # A sample of a rank's cases is sized by its own time, every case's
+  # (what it "spent": see Worker.mean_of), not by a case's mean.
+  def test_cases_sized_by_what_a_sample_spent
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "spent" => {"cpu" => n * 400_000}, "counted" => {}, "heap" => 0} }
+
+      assert_equal 3, compare(workers).first.n, "four cases of 100 µs an iteration: 3 make 1.2 ms"
+    end
+  end
+
   # A benchmark is counted once it's timed, over pairs or by process: on
   # JRuby, the bytes it allocates fall as its JIT compiles it, so counts
   # right after a short warm-up could catch one version's workers further

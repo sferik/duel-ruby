@@ -98,11 +98,9 @@ module Duel
     # What #run does, holding the project's lock.
     def compare: (Config config, Settings settings) -> Integer
 
-    # The settings of `duel rank`: no baseline, nor --force.
+    # The settings of `duel rank`: no baseline, nor --force (the
+    # environment's left out).
     def ranked: (Settings settings) -> Settings
-
-    # Where a setting came from: its option, or its variable.
-    def source: (untyped by_option, String option, String variable) -> String
 
     # The settings, with the config file's path.
     def configured: (Settings settings) -> Settings

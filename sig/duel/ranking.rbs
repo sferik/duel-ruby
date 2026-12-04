@@ -39,7 +39,7 @@ module Duel
 
     # What the ranks left out, of those with a pair +name+d, or whose own
     # name --filter matches.
-    def left_out_of: (Hash[String, Duel::ranked] ranks, Array[String] names) -> Array[left]
+    def left_out_of: (Hash[String, Duel::ranked] left, Array[String] names) -> Array[left]
 
     def prepare: () -> Hash[String, Side]
 

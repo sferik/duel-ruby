@@ -252,6 +252,10 @@ module Duel
 
     def judge_across: (Array[Result] results, Array[String] names) -> Hash[String, Across::verdict]
 
+    # The verdicts, those slower confirmed on the one measurement: the run
+    # reached its time limit.
+    def cut_across: (Hash[String, Across::verdict] verdicts, Array[String] slower, String what) -> Hash[String, Across::verdict]
+
     # Across the board, of +results+.
     def across_of: (Array[Result] results) -> Across
 

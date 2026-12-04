@@ -553,9 +553,9 @@ class CLITest < DuelTest
 
   # `duel rank`, in a project of its own (whatever the run's event says
   # of a baseline), with its workers faked, and its reports.
-  def rank_with(workers, *argv, env: {})
+  def rank_with(workers, *argv, env: {}, config: "")
     project = FileUtils.mkdir_p(File.join(tmpdir, "ranked")).first
-    File.write(File.join(project, ".duel.rb"), "")
+    File.write(File.join(project, ".duel.rb"), config)
     event = File.join(tmpdir, "event.json")
     File.write(event, JSON.generate({"before" => "abc"}))
     env = {"GITHUB_EVENT_NAME" => "push", "GITHUB_EVENT_PATH" => event, **env}
@@ -615,21 +615,52 @@ class CLITest < DuelTest
   end
 
   # A baseline, or --force, is duel's, not duel rank's, which ranks one
-  # tree: one given says where, the option, or the variable where only
-  # the environment gives it.
+  # tree: one given as an option is a mistake. The environment's
+  # (DUEL_BASE, DUEL_FORCE) are left out: a job that runs duel too may
+  # set them.
   def test_rank_takes_no_baseline
     [%w[--base main], %W[--base #{tmpdir}], %w[--force], %w[--base main --force]].each do |argv|
       assert_equal 2, cli("rank", *argv).run
       assert_equal "duel: invalid option: #{argv.grep(/\A--/).join(", ")} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string
     end
-    {"DUEL_BASE" => [{"DUEL_BASE" => "main"}], "DUEL_FORCE" => [{"DUEL_FORCE" => "1"}], "--base" => [{"DUEL_BASE" => tmpdir}, "--base", "v1"],
-     "--base, DUEL_FORCE" => [{"DUEL_FORCE" => "true"}, "--base", "v1"], "DUEL_BASE, --force" => [{"DUEL_BASE" => "v1"}, "--force"]}
-      .each do |said, (env, *argv)|
-        assert_equal 2, cli("rank", *argv, env:).run
-        assert_equal "duel: invalid option: #{said} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string, said
-      end
+    {"--base" => [{"DUEL_BASE" => tmpdir}, "--base", "v1"], "--force" => [{"DUEL_BASE" => "v1"}, "--force"]}.each do |said, (env, *argv)|
+      assert_equal 2, cli("rank", *argv, env:).run
+      assert_equal "duel: invalid option: #{said} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string, said
+    end
     assert_equal 0, cli("rank", "--version").run
     assert_equal "duel #{Duel::VERSION}\n", @out.string
+  end
+
+  # A baseline, or --force, that the environment sets (DUEL_BASE,
+  # DUEL_FORCE) is left out of a rank: a job that runs duel too may set
+  # them.
+  def test_rank_leaves_out_the_environments_baseline
+    with_fake_workers do |workers|
+      rank_pair(workers)
+      [{"DUEL_BASE" => "main"}, {"DUEL_BASE" => tmpdir}, {"DUEL_FORCE" => "1"}, {"DUEL_BASE" => "v1", "DUEL_FORCE" => "true"}].each do |env|
+        status, ranking = rank_with(workers, env:)
+        settings = ranking.instance_variable_get(:@settings)
+
+        assert_equal [0, nil, nil, false], [status, settings.base, settings.base_dir, settings.force], env.inspect
+      end
+    end
+  end
+
+  # A rank builds its tree first (c.build), as duel builds the candidate,
+  # and one that won't build is a rank that couldn't run.
+  def test_rank_builds_the_tree
+    with_fake_workers do |workers|
+      rank_pair(workers)
+
+      assert_equal 0, rank_with(workers, config: "Duel.configure { |c| c.build = 'touch built' }\n").first
+      assert_path_exists File.join(tmpdir, "ranked", "built")
+      candidate = FileUtils.mkdir_p(File.join(tmpdir, "candidate")).first
+
+      assert_equal 0, rank_with(workers, "--candidate", candidate, config: "Duel.configure { |c| c.build = 'touch built' }\n").first
+      assert_path_exists File.join(candidate, "built"), "--candidate's"
+      assert_equal 2, rank_with(workers, config: "Duel.configure { |c| c.build = 'echo nope; exit 1' }\n").first
+      assert_equal "duel: building the tree (echo nope; exit 1) failed:\nnope\n", @err.string
+    end
   end
 
   # A ranking that couldn't run says so, and its JSON is a rank's.

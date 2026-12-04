@@ -119,12 +119,16 @@ module Duel
     # and connected to +server+ (see #accept). One that doesn't get that
     # far is killed, whatever stopped it (its thread killed as the run
     # ended, say, which raises nothing): left loading, it would go on, and
-    # fail to connect to a socket that's gone.
+    # fail to connect to a socket that's gone. Its connection, where it
+    # made one, is closed: no lane has it to close (see Lane#stop).
     def greeted(server, address)
       @socket = accept(server, address)
       read.tap { @greeted = true }
     ensure
-      @child.kill unless @greeted
+      unless @greeted
+        @child.kill
+        @socket&.close
+      end
     end
 
     # The worker's connection, once it has loaded (or Failed if it died,

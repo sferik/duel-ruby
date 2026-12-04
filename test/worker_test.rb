@@ -239,7 +239,7 @@ class WorkerTest < DuelTest
     assert_equal 200, reply.fetch("timed").fetch("fake"), "the geometric mean of 100 and 400"
     assert_equal 4, reply.fetch("counted").fetch("calls"), "of every case"
     assert_equal 1, worker.handle("op" => "sample", "name" => "r: a before b", "n" => 1).fetch("timed").fetch("fake"), "0 as 1"
-    assert_equal({"timed" => {"t" => 3}, "counted" => {"c" => 5}, "heap" => 7, "details" => {"d" => "2"}},
+    assert_equal({"timed" => {"t" => 3}, "spent" => {"t" => 7}, "counted" => {"c" => 5}, "heap" => 7, "details" => {"d" => "2"}},
       Duel::Worker.mean_of([{"timed" => {"t" => 2}, "counted" => {"c" => 2}, "heap" => 3, "details" => {"d" => "1"}},
         {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 4, "details" => {"d" => "2"}}]))
   end
