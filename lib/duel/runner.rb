@@ -345,11 +345,21 @@ module Duel
         side.ruby = Rubies.find(side.ruby || choice, side.root, side.name)
         side.env = Rubies.environment(side.ruby).merge(side.env.to_h)
         side.engine = Rubies.engine(side.ruby)
+        check_gc(side)
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
         side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
         [name, side]
       end
+    end
+
+    # Fails where Config#gc turns the collector off and +side+'s Ruby
+    # can't (TruffleRuby: see Rubies::EPSILON for JRuby's).
+    def check_gc(side)
+      return unless @config.gc == :off && side.engine == "truffleruby"
+
+      raise Error, "c.gc = :off: the #{side.name}'s Ruby (#{side.ruby}) is TruffleRuby, whose collector can't be turned off: " \
+        "set c.gc to :between_samples or :anytime for it"
     end
 
     # What each side of the run measures, by name: "baseline" and

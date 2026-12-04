@@ -262,27 +262,44 @@ class RubiesTest < DuelTest
   # collector, after whatever JRUBY_OPTS has (the environment's, or else
   # the runner's), but without a second collector, or the same option
   # twice. On any other Ruby, the environment is as it is.
+  # A JRuby worker that never collects (c.gc = :off) runs the Epsilon
+  # collector, not the serial one, and not with another JRUBY_OPTS
+  # chooses. Another Ruby's environment is its own.
+  def test_worker_environment_without_a_collector
+    epsilon = "-J-XX:+UnlockExperimentalVMOptions -J-XX:+UseEpsilonGC"
+
+    assert_equal "-J-Xbatch #{epsilon}", Duel::Rubies.worker_environment({}, "jruby", nil, gc: :off).fetch("JRUBY_OPTS")
+    assert_equal "-J-Xmx4g -J-Xbatch #{epsilon}", Duel::Rubies.worker_environment({}, "jruby", "-J-Xmx4g", gc: :off).fetch("JRUBY_OPTS")
+    assert_equal "#{epsilon} -J-Xbatch", Duel::Rubies.worker_environment({}, "jruby", epsilon, gc: :off).fetch("JRUBY_OPTS"), "once each"
+    assert_equal({"E" => "1"}, Duel::Rubies.worker_environment({"E" => "1"}, "ruby", "-J-XX:+UseG1GC", gc: :off))
+    error = assert_raises(Duel::Error) { Duel::Rubies.worker_environment({"JRUBY_OPTS" => "-J-XX:+UseG1GC"}, "jruby", nil, gc: :off) }
+
+    assert_equal "c.gc = :off runs JRuby's workers with the Epsilon collector, and JRUBY_OPTS chooses another (-J-XX:+UseG1GC): take it out",
+      error.message
+  end
+
   def test_worker_environment
     env = {"E" => "1"}
 
-    assert_same env, Duel::Rubies.worker_environment(env, "ruby", "--dev")
-    assert_equal({"E" => "1", "JRUBY_OPTS" => "-J-Xbatch -J-XX:+UseSerialGC"}, Duel::Rubies.worker_environment(env, "jruby", nil))
-    assert_equal "--dev -J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", "--dev").fetch("JRUBY_OPTS")
+    assert_same env, Duel::Rubies.worker_environment(env, "ruby", "--dev", gc: :between_samples)
+    assert_equal({"E" => "1", "JRUBY_OPTS" => "-J-Xbatch -J-XX:+UseSerialGC"}, Duel::Rubies.worker_environment(env, "jruby", nil, gc: :between_samples))
+    assert_equal "--dev -J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", "--dev", gc: :between_samples).fetch("JRUBY_OPTS")
     assert_equal "-J-Xmx2g -J-Xbatch -J-XX:+UseSerialGC",
-      Duel::Rubies.worker_environment({"JRUBY_OPTS" => "-J-Xmx2g"}, "jruby", "--dev").fetch("JRUBY_OPTS"), "the environment's, over the runner's"
-    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment({"JRUBY_OPTS" => nil}, "jruby", "--dev").fetch("JRUBY_OPTS"),
+      Duel::Rubies.worker_environment({"JRUBY_OPTS" => "-J-Xmx2g"}, "jruby", "--dev", gc: :between_samples).fetch("JRUBY_OPTS"), "the environment's, over the runner's"
+    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment({"JRUBY_OPTS" => nil}, "jruby", "--dev", gc: :between_samples).fetch("JRUBY_OPTS"),
       "unset"
-    assert_equal "-J-XX:+UseG1GC -J-Xbatch", Duel::Rubies.worker_environment(env, "jruby", "-J-XX:+UseG1GC").fetch("JRUBY_OPTS"), "one collector"
-    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", "-J-Xbatch").fetch("JRUBY_OPTS"), "once each"
-    assert_equal "-J-XX:+UseSerialGC -J-Xbatch", Duel::Rubies.worker_environment(env, "jruby", "-J-XX:+UseSerialGC").fetch("JRUBY_OPTS")
+    assert_equal "-J-XX:+UseG1GC -J-Xbatch", Duel::Rubies.worker_environment(env, "jruby", "-J-XX:+UseG1GC", gc: :between_samples).fetch("JRUBY_OPTS"), "one collector"
+    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", "-J-Xbatch", gc: :between_samples).fetch("JRUBY_OPTS"), "once each"
+    assert_equal "-J-XX:+UseSerialGC -J-Xbatch", Duel::Rubies.worker_environment(env, "jruby", "-J-XX:+UseSerialGC", gc: :between_samples).fetch("JRUBY_OPTS")
+    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", nil, gc: :anytime).fetch("JRUBY_OPTS")
     assert_equal({"E" => "1"}, env, "unchanged")
     saved = ENV.fetch("JRUBY_OPTS", nil)
     ENV["JRUBY_OPTS"] = "--dev"
 
-    assert_equal "--dev -J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby").fetch("JRUBY_OPTS"), "the runner's"
+    assert_equal "--dev -J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", gc: :between_samples).fetch("JRUBY_OPTS"), "the runner's"
     ENV.delete("JRUBY_OPTS")
 
-    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby").fetch("JRUBY_OPTS"), "none"
+    assert_equal "-J-Xbatch -J-XX:+UseSerialGC", Duel::Rubies.worker_environment(env, "jruby", gc: :between_samples).fetch("JRUBY_OPTS"), "none"
   ensure
     ENV["JRUBY_OPTS"] = saved
   end

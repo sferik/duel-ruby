@@ -26,12 +26,15 @@ module Duel
     # A JVM option that chooses its garbage collector.
     GARBAGE_COLLECTOR: Regexp
 
+    # The JVM's options for a JRuby worker that never collects.
+    EPSILON: Array[String]
+
     # The engine of +ruby+ (RUBY_ENGINE).
     def self.engine: (String ruby) -> String
 
     # What a worker on +engine+ starts with: +env+, and on JRuby, the
     # JVM's options for a worker.
-    def self.worker_environment: (Hash[String, String?] env, String engine, ?String? inherited) -> Hash[String, String?]
+    def self.worker_environment: (Hash[String, String?] env, String engine, ?String? inherited, gc: Config::gc) -> Hash[String, String?]
 
     # Whether +ruby+ is the runner's own.
     def self.runner?: (String ruby) -> bool

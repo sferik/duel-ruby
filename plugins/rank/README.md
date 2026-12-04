@@ -184,6 +184,12 @@ duel_rank "parse: backends", order: MyLib::BACKENDS, cpu: (RUBY_ENGINE == "ruby"
 end
 ```
 
+To count what collecting costs on CRuby too, let the collector run
+during samples with `c.gc = :anytime` (see [Choose when garbage is
+collected](https://github.com/sferik/duel-ruby/blob/main/docs/configuration.md#choose-when-garbage-is-collected)).
+Samples get noisier, so a pair close to the limit takes longer to
+settle.
+
 Duel warms each pair up until it's steady before it measures, so by
 then a JIT is mostly done with what came before. Neither clock counts time an entry spends waiting (on I/O, a
 lock, or a sleep), so a rank of entries that mostly wait ranks what

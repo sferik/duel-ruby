@@ -197,6 +197,9 @@ module Duel
     # @api private
     QUIET_GC: ^() -> void
 
+    # QUIET_GC, unless the worker collects whenever its Ruby would.
+    def self.quiet_gc: () -> void
+
     @benchmark: Definition
     @n: Integer
     @counting: bool

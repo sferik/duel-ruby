@@ -244,7 +244,8 @@ module Duel
       copies = Lane.copy_native(version.root, File.join(@dir, "#{label}.native")) if version.engine == "ruby"
       env = env.merge(Config::NATIVE_COPIES => copies) if copies
       worker = WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
-        config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine)
+        config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
+        gc: @config.gc)
       keep(@workers, worker)
       check_jit(side, worker, env, version.engine)
       worker

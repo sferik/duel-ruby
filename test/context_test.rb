@@ -91,6 +91,22 @@ class ContextTest < DuelTest
     refute GC.disable.tap { GC.enable }, "enabled again after"
   end
 
+  # Where the workers collect whenever their Ruby would (c.gc =
+  # :anytime), a sample neither collects first nor holds the collector
+  # off, and nor does a profile's.
+  def test_a_sample_where_gc_runs_anytime
+    Duel.config.gc = :anytime
+    held = []
+    collect = ->(**) { flunk "collected first" }
+    harness = Duel::Harness.new(definition { held << GC.disable.tap { |was| GC.enable unless was } })
+    stub(GC, :start, collect) do
+      harness.run(1, sample(harness))
+      harness.run(1, Duel::ProfileSample.new)
+    end
+
+    assert_equal [false, false], held
+  end
+
   def test_a_sample_collects_only_the_young_garbage_first
     collections = []
     harness = Duel::Harness.new(definition { 1 })

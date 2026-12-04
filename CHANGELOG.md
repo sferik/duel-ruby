@@ -78,6 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `:never`), and the last comment is never stale. The Duel job has a
   new output, `faster` (on GitLab CI, `DUEL_FASTER`), which the
   workflows that `duel init` writes pass on to `duel comment`.
+- `c.gc` chooses when the workers collect garbage. `:between_samples`,
+  the default, is what Duel did before. `:anytime` never holds CRuby's
+  collector off, so a sample's CPU time counts the collections that
+  land in it. `:off` runs JRuby's workers with the Epsilon collector,
+  which never collects. TruffleRuby's collector can't be turned off, so
+  a run on it with `:off` fails.
 
 ### Fixed
 

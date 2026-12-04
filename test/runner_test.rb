@@ -660,6 +660,27 @@ class RunnerTest < DuelTest
     assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
   end
 
+  # A collector turned off (c.gc = :off) fails on TruffleRuby, whose
+  # collector can't be, before any worker starts: on JRuby, it's Epsilon.
+  def test_no_collector_on_truffleruby
+    truffleruby = fake_command(File.join(tmpdir, "truffleruby"), "printf truffleruby")
+    config = Duel::Config.new(candidate)
+    config.gc = :off
+    runner = Duel::Runner.new(config, settings, "base", out: StringIO.new)
+    runner.instance_variable_set(:@dir, tmpdir)
+    config.ruby = fake_command(File.join(tmpdir, "jruby"), "printf jruby")
+
+    assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
+    config.ruby = truffleruby
+    error = assert_raises(Duel::Error) { runner.send(:prepare) }
+
+    assert_equal "c.gc = :off: the baseline's Ruby (#{truffleruby}) is TruffleRuby, whose collector can't be turned off: " \
+      "set c.gc to :between_samples or :anytime for it", error.message
+    config.gc = :anytime
+
+    assert_equal %w[truffleruby truffleruby], runner.send(:prepare).values.map(&:engine)
+  end
+
   def test_each_versions_ruby_as_the_settings_say
     config = Duel::Config.new(candidate)
     config.ruby = "/nope/a"

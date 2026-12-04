@@ -21,6 +21,7 @@ Duel.configure do |c|
   c.fail_on = :pull_requests             # which runs a regression fails (default: :every_run)
   c.push_base = :last_passed             # what CI compares a push with (default: :before)
   c.accept_label = "perf: accept"        # a pull request label that accepts a regression (default: "duel: accept")
+  c.gc = :anytime                        # when the workers collect garbage (default: :between_samples)
   c.limit = 1.05                         # a run's settings, as their options (see Set a run's settings)
   c.use :redis                           # a plugin (see Use plugins)
 
@@ -400,6 +401,38 @@ installed for that Ruby. For example, install it with
 [`c.prepare(:version)`](#prepare-each-version), whose `bundle install`
 runs on the version's Ruby. To install the baseline's Ruby on CI, see
 [Run each version on its own Ruby on CI](ci.md#run-each-version-on-its-own-ruby-on-ci).
+
+## Choose when garbage is collected
+
+By default, on CRuby, each worker collects garbage before each sample
+and holds the garbage collector off during it. When a collection lands
+is up to chance, so it would only add noise, and the cost of collecting
+grows with what a benchmark allocates, which Duel counts exactly
+instead. A benchmark that allocates more is reported as allocating
+more, not as slower. JRuby's and TruffleRuby's collectors can't be held
+off, and they collect on threads of their own, which the thread's CPU
+time doesn't count.
+
+`c.gc` chooses otherwise:
+
+```ruby
+Duel.configure do |c|
+  c.gc = :anytime
+end
+```
+
+| Value | When the workers collect |
+| --- | --- |
+| `:between_samples` | Before each sample, and never during one, on CRuby. When they would, on JRuby and TruffleRuby. The default. |
+| `:anytime` | Whenever the Ruby would, during a sample too, whose CPU time then counts the collection: code that allocates more is slower by what its garbage costs to collect. Samples are noisier, so a small regression takes longer to settle. |
+| `:off` | Never, on JRuby: each worker's JVM runs the Epsilon collector, which allocates and never collects, in place of the serial one. On CRuby, as `:between_samples`, since no collection lands in a sample already. TruffleRuby's collector can't be turned off, so a run on it fails. |
+
+With `:off`, a JRuby worker keeps everything it allocates, for every
+benchmark it runs, and a worker that runs out of heap ends, failing the
+benchmark it was running. Give the JVM a heap large enough with
+`-J-Xmx` in `JRUBY_OPTS`, and keep `:off` for benchmarks that allocate
+little. `JRUBY_OPTS` that choose another collector fail with `:off`, as
+the JVM won't start with two.
 
 ## Add your own metrics
 

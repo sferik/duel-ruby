@@ -56,6 +56,11 @@ module Duel
     # added.
     GARBAGE_COLLECTOR = /\A-J-XX:\+Use\w+GC\z/
 
+    # The JVM's options for a JRuby worker that never collects (c.gc =
+    # :off): the Epsilon collector, which only allocates, in place of the
+    # serial one. It's experimental, so it's unlocked first.
+    EPSILON = %w[-J-XX:+UnlockExperimentalVMOptions -J-XX:+UseEpsilonGC].freeze
+
     class << self
       # The Ruby (its executable) that +choice+ gives the version +name+d
       # ("baseline") at +root+: one that isn't there fails.
@@ -86,13 +91,23 @@ module Duel
 
       # What a worker on +engine+ starts with: +env+, and on JRuby, the
       # JVM's options in JRUBY_WORKER (+env+'s JRUBY_OPTS, or else
-      # +inherited+, the runner's, before them).
-      def worker_environment(env, engine, inherited = ENV["JRUBY_OPTS"])
+      # +inherited+, the runner's, before them), with the Epsilon
+      # collector in place of the serial one where +gc+ (Config#gc) is
+      # :off. JRUBY_OPTS that choose another collector then fail: the JVM
+      # won't start with two.
+      def worker_environment(env, engine, inherited = ENV["JRUBY_OPTS"], gc:)
         return env unless engine == "jruby"
 
         options = env.fetch("JRUBY_OPTS") { inherited }.to_s.split
-        collector = options.any? { |option| option.match?(GARBAGE_COLLECTOR) }
-        added = JRUBY_WORKER.reject { |option| options.include?(option) || (collector && option.match?(GARBAGE_COLLECTOR)) }
+        collector = options.grep(GARBAGE_COLLECTOR)
+        wanted = JRUBY_WORKER
+        if gc == :off
+          other = (collector - EPSILON).first
+          raise Error, "c.gc = :off runs JRuby's workers with the Epsilon collector, and JRUBY_OPTS chooses another (#{other}): take it out" if other
+
+          wanted = JRUBY_WORKER.grep_v(GARBAGE_COLLECTOR) + EPSILON
+        end
+        added = wanted.reject { |option| options.include?(option) || (collector.any? && option.match?(GARBAGE_COLLECTOR)) }
         env.merge("JRUBY_OPTS" => (options + added).join(" "))
       end
 

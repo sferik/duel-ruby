@@ -209,6 +209,33 @@ module Duel
       @fail_on = Config.one_of(:fail_on, runs, FAIL_ON)
     end
 
+    # When the workers collect garbage:
+    #
+    # - :between_samples (the default): on CRuby, before each sample, and
+    #   never during one (see Sample::QUIET_GC), so when a collection lands
+    #   doesn't add noise, and what a benchmark allocates is counted
+    #   instead. JRuby and TruffleRuby collect when they would, on threads
+    #   of their own: their collectors can't be held off.
+    # - :anytime, when the Ruby would, during a sample too, whose CPU time
+    #   then counts the collection: for comparing what code costs with
+    #   what it costs to collect after it, at the price of noise.
+    # - :off: on JRuby, never, as each worker's JVM runs the Epsilon
+    #   collector, which allocates and doesn't collect (a worker that runs
+    #   out of heap ends: give the JVM one large enough, with -J-Xmx in
+    #   JRUBY_OPTS). On CRuby, as :between_samples, since no collection
+    #   lands in a sample already. TruffleRuby's collector can't be turned
+    #   off, so a run on it fails.
+    #
+    #   c.gc = :anytime
+    attr_reader :gc
+
+    # The values #gc takes.
+    GC_MODES = %i[between_samples anytime off].freeze #: Array[gc]
+
+    def gc=(mode)
+      @gc = Config.one_of(:gc, mode, GC_MODES)
+    end
+
     # The settings of a run that .duel.rb can set too, as the options of
     # their names do (--limit, --confidence, --jobs, --processes,
     # --timeout, --time-limit, --warm), and their variables (DUEL_LIMIT,
@@ -432,6 +459,7 @@ module Duel
       @release_tags = "v*"
       @comment = :failures
       @fail_on = :every_run
+      @gc = :between_samples
       @push_base = :before
       @accept_label = "duel: accept"
       @prepares = SCOPES.to_h { |scope| [scope, []] }

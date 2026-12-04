@@ -47,7 +47,7 @@ class WorkerProcessTest < DuelTest
   # after +hello+ (nil: nothing, ever). Over a Unix socket, by default,
   # where there are any, or as +unix+ says.
   def worker_process(command = %w[sleep 30], hello: HELLO, config_path: nil, timeout: 5.0, delay: 0, ruby: RbConfig.ruby, engine: "ruby",
-    unix: nil, env: {"E" => "1"}, &serve)
+    unix: nil, env: {"E" => "1"}, gc: :between_samples, &serve)
     @spawned = []
     real = Duel::Spawn::STARTER.method(:started)
     spawned = @spawned
@@ -69,7 +69,7 @@ class WorkerProcessTest < DuelTest
     end
     stub(Duel::Spawn::STARTER, :started, fake) do
       Duel::WorkerProcess.new("head-1", "/base", "/candidate", @dir, config_path: config_path, env: env,
-        timeout: timeout, ruby: ruby, engine: engine, **(unix.nil? ? {} : {unix: unix}))
+        timeout: timeout, ruby: ruby, engine: engine, gc: gc, **(unix.nil? ? {} : {unix: unix}))
     end.tap { |worker| @workers << worker }
   end
 
@@ -138,7 +138,10 @@ class WorkerProcessTest < DuelTest
     end
 
     assert_equal [ruby, "-I", "/lib-for-ruby", "-r"], @spawned.first.first[1, 4]
-    assert_equal Duel::Rubies.worker_environment({"E" => "1"}, "jruby"), @spawned.first.first.first, "on JRuby, the JVM's options"
+    assert_equal Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :between_samples), @spawned.first.first.first, "on JRuby, the JVM's options"
+    stub(Duel::WorkerProcess, :load_path, ->(_) { [] }) { worker_process(%w[sleep 0.2], ruby: ruby, engine: "jruby", gc: :off) }
+
+    assert_equal Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :off), @spawned.first.first.first, "as c.gc says"
     made = []
     runs = Struct.new(:log) do
       def run(command) = (log << command) && {"timed" => {}}
@@ -191,7 +194,7 @@ class WorkerProcessTest < DuelTest
     launch = ->(ruby, engine, env) { (asked << [ruby, engine, env]) && ["/jvm", "-Dworker=#{env.key?("JRUBY_OPTS")}"] }
     worker = stub(Duel::Rubies, :launch, launch) { worker_process(%w[sleep 0.2], ruby: jruby, engine: "jruby") }
 
-    assert_equal [{"E" => "1"}.merge(Duel::Rubies.worker_environment({"E" => "1"}, "jruby")), "/jvm", "-Dworker=true", "-I"],
+    assert_equal [{"E" => "1"}.merge(Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :between_samples)), "/jvm", "-Dworker=true", "-I"],
       @spawned.first.first.first(4)
     made = []
     runs = Struct.new(:log) { def run(command) = (log << command) && {"timed" => {}} }.new(made)
@@ -200,7 +203,7 @@ class WorkerProcessTest < DuelTest
     end
 
     assert_equal [["/jvm", "-Dworker=false", "-I", "/base/lib", "-e", "1"]] * 2, made
-    assert_equal [[jruby, "jruby", Duel::Rubies.worker_environment({"E" => "1"}, "jruby")], [jruby, "jruby", {"E" => "1"}]], asked
+    assert_equal [[jruby, "jruby", Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :between_samples)], [jruby, "jruby", {"E" => "1"}]], asked
   end
 
   def test_a_worker_that_takes_a_while_to_load

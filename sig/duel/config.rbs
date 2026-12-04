@@ -20,6 +20,9 @@ module Duel
     # Which runs a regression fails (see #fail_on).
     type fail_on = :every_run | :pull_requests
 
+    # When the workers collect garbage (see #gc).
+    type gc = :between_samples | :anytime | :off
+
     # What a push is compared with (see #push_base).
     type push_base = :before | :last_passed
 
@@ -37,6 +40,7 @@ module Duel
     @ruby: ruby
     @comment: comment
     @fail_on: fail_on
+    @gc: gc
     @push_base: push_base
     @accept_label: String?
     @limit: Float?
@@ -124,6 +128,15 @@ module Duel
 
     # Sets #fail_on, or fails for a value it doesn't take.
     def fail_on=: (fail_on runs) -> fail_on
+
+    # When the workers collect garbage.
+    attr_reader gc: gc
+
+    # The values #gc takes.
+    GC_MODES: Array[gc]
+
+    # Sets #gc, or fails for a value it doesn't take.
+    def gc=: (gc mode) -> gc
 
     # The settings of a run that .duel.rb can set too: for each, what it
     # takes, and whether a value is that.

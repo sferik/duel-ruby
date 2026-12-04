@@ -239,6 +239,10 @@ module Duel
     # The kind of run it is, whose files its workers load.
     def mode: () -> Symbol
 
+    # Fails where Config#gc turns the collector off and +side+'s Ruby
+    # can't.
+    def check_gc: (Side side) -> void
+
     # What a benchmark's interval is over: the workers, or the pairs.
     def interval_over: () -> String
 

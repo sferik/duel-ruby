@@ -15,7 +15,9 @@ never on noise, so that it can gate every pull request:
   thread's CPU time, which other processes on the machine don't
   inflate. A sample is the fastest of several runs, because interference
   only ever adds time. Garbage collection is kept out of samples, and
-  its cost shows in the allocation count instead, which is exact.
+  its cost shows in the allocation count instead, which is exact
+  ([`c.gc`](configuration.md#choose-when-garbage-is-collected) chooses
+  otherwise).
 - **Side by side, many times over.** The two versions run in worker
   processes of their own, at the same time on the same machine: twelve
   of each by default, or eight on JRuby and TruffleRuby, whose workers
@@ -346,7 +348,9 @@ of a few percent unsettled there, where it would find it on CRuby. It
 doesn't fail identical code on that noise: an interval over the pairs
 would be narrower, but it would often leave out 1 for identical code.
 The options come after any in `JRUBY_OPTS`, and Duel doesn't add the
-serial collector where `JRUBY_OPTS` chooses another. The processes a
+serial collector where `JRUBY_OPTS` chooses another. With `c.gc = :off`,
+it adds the Epsilon collector instead, which never collects (see
+[Choose when garbage is collected](configuration.md#choose-when-garbage-is-collected)). The processes a
 process benchmark starts don't get them, as their boot is what's
 measured.
 

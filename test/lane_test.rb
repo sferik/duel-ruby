@@ -92,7 +92,7 @@ class LaneTest < DuelTest
       assert(given.all? { |resource_dir, _| File.dirname(resource_dir) == dir })
       assert_equal ["base-1", File.join(tmpdir, "base"), File.join(tmpdir, "candidate"), dir,
         {config_path: "/c/.duel.rb", env: {Duel::MODE => "duel", Duel::SIDE => "base", "A" => "base-1", "B" => "1", "C" => "2"}, timeout: 7.0,
-         ruby: RbConfig.ruby, engine: "ruby"}], workers.made.assoc("base-1")
+         ruby: RbConfig.ruby, engine: "ruby", gc: :between_samples}], workers.made.assoc("base-1")
       assert_equal File.join(tmpdir, "candidate"), workers.made.assoc("head-2")[1]
       assert_equal labels, given.map(&:last).uniq.sort
       assert Dir.exist?(dir)
@@ -1578,6 +1578,16 @@ class LaneVersionsTest < DuelTest
   def base = File.join(tmpdir, "base")
 
   def lane(**overrides) = Duel::Lane.new(config, settings(processes: 1, **overrides), unprepared(config, settings, base))
+
+  # Each worker starts as c.gc says (see Rubies.worker_environment).
+  def test_workers_collect_as_the_config_says
+    config.gc = :off
+    with_fake_workers do |workers|
+      lane.stop
+
+      assert_equal [:off], workers.made.map { |made| made.last.fetch(:gc) }.uniq
+    end
+  end
 
   # Each version's workers, and their resources, get its tree, its Ruby
   # and its environment (under the resources').

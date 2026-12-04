@@ -339,6 +339,22 @@ class ConfigTest < DuelTest
     assert_predicate Duel::Config::FAIL_ON, :frozen?
   end
 
+  # When the workers collect garbage: between samples unless set, and
+  # only when set to a mode there is.
+  def test_gc
+    config = Duel::Config.new
+
+    assert_equal :between_samples, config.gc
+    config.gc = :off
+
+    assert_equal :off, config.gc
+    error = assert_raises(Duel::Error) { config.gc = false }
+
+    assert_equal "c.gc = false: give :between_samples, :anytime, :off", error.message
+    assert_equal :off, config.gc, "unchanged"
+    assert_predicate Duel::Config::GC_MODES, :frozen?
+  end
+
   # The settings that take a glob, a path, a name or a lambda take only
   # those (a list of the first two too, but an empty list of globs, which
   # would match every release tag), so a typo fails as it's set, saying
