@@ -47,8 +47,8 @@ module Duel
     # a worker (see Rubies.worker_environment), not given to the processes
     # it starts for a process benchmark (see #run): their boot is measured
     # as it is. It connects over a Unix socket, unless +unix+ is false
-    # (see Control).
-    def initialize(label, root, candidate_root, dir, config_path:, env:, timeout:, ruby:, engine:, unix: Control::UNIX)
+    # (see Control). +gc+ is Config#gc.
+    def initialize(label, root, candidate_root, dir, config_path:, env:, timeout:, ruby:, engine:, gc:, unix: Control::UNIX)
       @label = label
       @timeout = timeout
       @root = root
@@ -60,7 +60,7 @@ module Duel
       # (A nil config_path is left out. And the worker gets no other
       # worker's connection: TruffleRuby's sockets aren't close-on-exec,
       # and one left open in another worker would keep it from ending.)
-      worker_env = Rubies.worker_environment(env, engine)
+      worker_env = Rubies.worker_environment(env, engine, gc: gc)
       @child = Spawn::STARTER.started(worker_env, [*Rubies.launch(ruby, engine, worker_env),
         *WorkerProcess.load_path(ruby).flat_map { |lib| ["-I", lib] }, "-r", "duel/worker", "-e", "Duel::Worker.main(*ARGV)", root,
         candidate_root, control, *[config_path].compact], close_others: true)
