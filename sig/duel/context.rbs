@@ -82,6 +82,8 @@ module Duel
     # Whether its once blocks have run (false: they run in the sample
     # running, a worker's first for peak memory, and nil: no trial yet).
     @once_done: bool?
+
+    @first_case: bool?
     @leak: Hash[String, Float]?
 
     attr_reader definition: Definition

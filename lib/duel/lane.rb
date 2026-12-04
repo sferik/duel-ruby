@@ -502,6 +502,10 @@ module Duel
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]
       raw = judged.to_h { |spec| [spec.fetch("name"), []] }
+      # (What each sample of cases spent, every case's: see
+      # Worker.mean_of.)
+      # @type var spent: Hash[String, Array[[Metric::value, Metric::value]]]
+      spent = judged.to_h { |spec| [spec.fetch("name"), []] }
       pending = judged.dup
       every = process_of(name)
       (0...MAX_PAIRS).each do |i|
@@ -510,6 +514,9 @@ module Duel
         base, candidate = pair(name, n, i)
         result.note(base, candidate)
         raw.each { |metric, pairs| pairs << [base.fetch("timed").fetch(metric), candidate.fetch("timed").fetch(metric)] }
+        if base.key?("spent")
+          spent.each { |metric, pairs| pairs << [base.fetch("spent").fetch(metric), candidate.fetch("spent").fetch(metric)] }
+        end
         round = ((i + 1) % STEP).zero?
         next unless round || every
 
@@ -523,6 +530,11 @@ module Duel
                                             "interval" => Stats.median_interval(list, @settings.confidence),
                                             "pairs" => list.size, "verdict" => verdict(list, spec).to_s,
                                             "baseline" => medians.fetch(0), "candidate" => medians.fetch(1)}
+        each = spent.fetch(spec.fetch("name"))
+        next if each.empty?
+
+        spent_medians = each.transpose.map { |values| Stats.median(values) }
+        result.timed.fetch(spec.fetch("name"))["spent"] = {"baseline" => spent_medians.fetch(0), "candidate" => spent_medians.fetch(1)}
       end
     end
 
@@ -613,7 +625,9 @@ module Duel
     # CPU time.
     def above_floors?(floors, spec)
       floors.transpose.any? do |side|
-        samples = side.map { |sample| sample.fetch("timed") }
+        # (A sample of cases by its own time, every case's, not a case's
+        # mean: see Worker.mean_of.)
+        samples = side.map { |sample| sample["spent"] || sample.fetch("timed") }
         values = samples.map { |sample| sample.fetch(spec.fetch("name")) }
         cpu = samples.map { |sample| sample.fetch("cpu") }
         median = Stats.median(values)

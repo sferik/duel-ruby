@@ -121,6 +121,16 @@ class RankReportTest < DuelTest
   end
 
   # A run that didn't rank.
+  # A pair with cases gives each entry's CPU time for an iteration of
+  # every case, what it spent, not a case's geometric mean.
+  def test_cpu_of_cases_by_what_was_spent
+    result = result("r: a before b")
+    result.timed["cpu"]["spent"] = {"baseline" => 12_000, "candidate" => 13_200}
+    report = Duel::RankReport.new(ranking(RANKS), [result], settings: settings, exit: 0)
+
+    assert_equal [3300.0, 3000.0], report.send(:cpu, result).values_at("earlier", "later")
+  end
+
   def test_note
     assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
                   "message" => "duel: oops", "settings" => Duel::JSONReport.head("x", 0, nil, nil, settings).fetch("settings"), "kind" => "rank",

@@ -195,6 +195,23 @@ class RankingTest < DuelTest
     assert_empty ranking.send(:long, [Duel::Result.new("s")]), "not timed"
   end
 
+  # A pair with cases is long by what a sample spent, every case's, not
+  # by a case's geometric mean.
+  def test_long_by_what_a_sample_of_cases_spent
+    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    result = Duel::Result.new("r").tap do |r|
+      r.n = 1
+      r.timed["cpu"] = {"baseline" => 50_000_000, "candidate" => 40_000_000, "spent" => {"baseline" => 200_000_000, "candidate" => 160_000_000}}
+    end
+
+    assert_equal [[result, 200_000_000.0]], ranking.send(:long, [result])
+    ranking.instance_variable_set(:@benchmarks, {"r" => {"rank" => rank}})
+    result.timed["cpu"].merge!("median" => 1.25, "unit" => "ns")
+    result.define_singleton_method(:regressed) { ["cpu"] }
+
+    assert_equal ["cpu: x 160ms, y 200ms an iteration (1.25x)"], ranking.send(:explanation, result), "every case's"
+  end
+
   # With no pair, the run's limit.
   def test_no_pair
     with_fake_workers do |workers|

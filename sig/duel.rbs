@@ -358,7 +358,7 @@ module Duel
     # Fails unless a rank's order, skip, cases, limit, CPU time and block
     # are ones it takes.
     # @api private
-    def self.check_rank: (String name, untyped order, untyped skip, untyped cases, untyped limit, untyped cpu, ^(?) [self: Context] -> untyped body) -> void
+    def self.check_rank: (String name, untyped order, untyped skip, untyped cases, untyped limit, untyped cpu, (^(?) [self: Context] -> untyped)? body) -> void
 
     # En garde.
     # @api private

@@ -620,7 +620,7 @@ module Duel
       ratio = limit.nil? || (limit.is_a?(Numeric) && limit > 1)
       raise ArgumentError, "duel_rank #{name.inspect}: limit: is a ratio above 1 (1.05, say), not #{limit.inspect}" unless ratio
       raise ArgumentError, "duel_rank #{name.inspect}: cpu: is :thread or :process, not #{cpu.inspect}" unless %i[thread process].include?(cpu)
-      return if (cases ? [2, 3] : [1, 2]).include?(body.arity)
+      return if body && (cases ? [2, 3] : [1, 2]).include?(body.arity)
 
       given = cases ? "the entry and the case's input to run: { |entry, input| ... }, or { |entry, input, n| ... }" :
         "the entry to run: { |entry| ... }, or { |entry, n| ... }"

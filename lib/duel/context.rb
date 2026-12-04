@@ -21,7 +21,10 @@ module Duel
     # Harness#trial), or, in a worker that ran none, its first peak
     # memory sample (see Harness#run_memory), as an untimed block. Never
     # when it's measured otherwise. (Not the setup hook, which runs
-    # before the benchmark, outside its block: see HOOKS.)
+    # before the benchmark, outside its block: see HOOKS.) In a rank's
+    # pair with cases, it runs in the first case's trial alone: what it
+    # sets up is shared by every case, whose samples take turns, so it
+    # can't depend on the case's input.
     def once(&) = @__duel_harness.once(&)
 
     # Runs the block with measuring paused (see DSL#duel), and returns
@@ -93,7 +96,7 @@ module Duel
 
     # (See Context#once.)
     def once(&)
-      if @trial then yield
+      if @trial then (yield if @first_case)
       elsif @once_done == false then untimed(&)
       end
     end
@@ -114,12 +117,14 @@ module Duel
     def finish = @teardown.each(&:call)
 
     # Runs the benchmark once (each case, for a rank's pair with cases),
-    # measuring nothing, with its once blocks: one that this version (or
-    # this entry) can't run fails here.
+    # measuring nothing, with its once blocks (in the first case's alone:
+    # see Context#once): one that this version (or this entry) can't run
+    # fails here.
     def trial
       @trial = true
-      (@cases || [nil]).each do |input|
+      (@cases || [nil]).each_with_index do |input, i|
         @input = input
+        @first_case = i.zero?
         run(1, Trial.new)
       end
     ensure

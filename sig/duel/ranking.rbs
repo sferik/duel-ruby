@@ -47,6 +47,10 @@ module Duel
 
     def suspected: (Integer count) -> String
 
+    # Each entry's median of +timed+, for the whole of its samples (see
+    # Ranking.spent).
+    def self.spent: (Result::timed timed) -> { "baseline" => Metric::value, "candidate" => Metric::value }
+
     # The pairs whose iterations are long, each with its slower entry's
     # CPU time an iteration, in nanoseconds.
     def long: (Array[Result] results) -> Array[[Result, Float]]

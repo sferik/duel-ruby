@@ -576,6 +576,24 @@ class LaneTest < DuelTest
     end
   end
 
+  # A pair with cases is above its floors by what its samples spent,
+  # every case's, not by a case's mean, which can be below them where
+  # the cases differ a lot: it's judged, and each entry's median of what
+  # it spent is kept.
+  def test_cases_above_their_floors_by_what_a_sample_spent
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200 : 100
+        {"timed" => {"cpu" => n * cpu}, "spent" => {"cpu" => n * cpu * 4000}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal "slower", timed.fetch("verdict")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("spent"))
+    end
+  end
+
   # A benchmark is counted once it's timed, over pairs or by process: on
   # JRuby, the bytes it allocates fall as its JIT compiles it, so counts
   # right after a short warm-up could catch one version's workers further

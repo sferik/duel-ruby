@@ -911,6 +911,9 @@ class DSLTest < DuelTest
 
       assert_equal 'duel_rank "r": give the block the entry to run: { |entry| ... }, or { |entry, n| ... }', error.message
     end
+    error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b]) }
+
+    assert_equal 'duel_rank "r": give the block the entry to run: { |entry| ... }, or { |entry, n| ... }', error.message, "no block"
     assert_empty Duel.benchmarks
     assert_empty Duel.ranks
   end

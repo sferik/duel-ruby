@@ -924,14 +924,31 @@ class RunnerTest < DuelTest
   def test_every_lane_ends_before_an_error_is_raised
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
     ended = []
+    started = Queue.new
     failing = Object.new
-    failing.define_singleton_method(:compare) { |*| raise ArgumentError, "a bug" }
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
     slow = Object.new
-    slow.define_singleton_method(:compare) { |name| sleep(0.2) && (ended << name) && raise(ArgumentError, "another") }
+    slow.define_singleton_method(:compare) { |name| (started << true) && sleep(0.2) && (ended << name) && raise(ArgumentError, "another") }
     error = assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b]) }
 
     assert_equal "a bug", error.message
     assert_equal 1, ended.size, "the slower lane's, ended too"
+  end
+
+  # Once a lane's thread fails, the others take no more benchmarks: what
+  # they'd measure would be thrown away as the run raises.
+  def test_no_more_taken_once_a_lane_fails
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    runner.define_singleton_method(:line, &:name)
+    taken = []
+    started = Queue.new
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
+    slow = Object.new
+    slow.define_singleton_method(:compare) { |name| (taken << name) && (started << true) && sleep(0.1) && Duel::Result.new(name) }
+    assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b c d e f]) }
+
+    assert_equal %w[b], taken
   end
 
   def test_other_errors_are_raised
@@ -1327,6 +1344,20 @@ class UnavailableTest < DuelTest
     yield runner
   ensure
     Duel::Lane.define_singleton_method(:open, original)
+  end
+
+  # Past the time limit, a regression isn't profiled: no workers start
+  # only to stop.
+  def test_no_profile_past_the_time_limit
+    result = Duel::Result.new("x")
+    result.n = 1
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings(time_limit: 1.0), tmpdir, out: StringIO.new)
+    runner.instance_variable_set(:@started, -1e9)
+    other = Duel::Result.new("y")
+    other.n = 1
+    stub(Duel::Lane, :open, ->(*, **) { flunk "workers started" }) { runner.send(:profile, [result, other]) }
+
+    assert_equal [{"unavailable" => "the run reached its time limit (1s, --time-limit)"}] * 2, [result.profile, other.profile]
   end
 
   def test_a_regression_without_a_profile

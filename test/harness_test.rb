@@ -312,6 +312,18 @@ class HarnessTest < DuelTest
     assert_equal [[:a, "x", 3], [:a, "x", 1], [:a, "y", 1]], seen
   end
 
+  # In a rank's pair with cases, its once blocks run in the first case's
+  # trial alone: every case shares what they set up, so it's never the
+  # last case's, used by the first's samples.
+  def test_once_in_the_first_cases_trial
+    seen = []
+    each = Duel::Harness.new(ranked(:b, cases: %w[x y]) { |_, input| once { seen << input } })
+    each.trial
+    each.run(1, Duel::Trial.new)
+
+    assert_equal %w[x], seen
+  end
+
   # Inside nested around_iteration hooks, each one's iteration.call
   # returns what the iteration itself returned, whatever the hooks inside
   # return.

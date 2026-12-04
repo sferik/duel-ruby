@@ -463,10 +463,13 @@ module Duel
       queue.close
       # @type var results: Array[Result]
       results = []
+      # (Once a thread fails, the others take no more: the run raises,
+      # and what they'd measure would be thrown away.)
+      failed = false
       threads = lanes.each_index.map do |i|
         Thread.new do
           Thread.current.report_on_exception = false
-          while (name, index = queue.deq)
+          while !failed && (name, index = queue.deq)
             if out_of_time?
               results[index] = unmeasured(name)
               next
@@ -479,6 +482,9 @@ module Duel
             lanes.fetch(i)&.stop
             lanes[i] = nil
           end
+        rescue Exception # rubocop:disable Lint/RescueException
+          failed = true
+          raise
         end
       end
       threads.each do |thread|
@@ -620,6 +626,12 @@ module Duel
     # the frames whose share of the CPU grew the most (see Profile).
     def profile(regressed)
       regressed.each do |result|
+        # (Past the time limit, it starts no workers only to stop them.)
+        if out_of_time?
+          result.profile = {"unavailable" => "the run reached its time limit (#{limit_text})"}
+          next
+        end
+
         # (Measured, so with an n, since it regressed.)
         n = result.n #: Integer
         profiles = Lane.open(@config, @settings, @sides, processes: 1, deadline:) { |lane| lane.profile(result.name, n) }

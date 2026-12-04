@@ -420,6 +420,11 @@ each case: the mean a benchmark script that ranks over several inputs
 usually takes. In one block, a large input would outweigh a small one by
 as many times as it's larger.
 
+The cases take turns in every sample, so they share the block's `once`,
+which runs for the first case alone. Prepare what differs between cases
+in `cases:` itself, not in `once`. An iteration's CPU time, which `LONG`
+and the report give, is every case's together.
+
 ### Keep an iteration short
 
 Duel sizes a sample to take about 10 ms of CPU time, and an iteration

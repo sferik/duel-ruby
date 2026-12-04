@@ -105,9 +105,10 @@ module Duel
 
       # (Timed, so measured, with an n.)
       n = result.n #: Integer
+      each = Ranking.spent(timed)
       {"ratio" => timed.fetch("median"), "interval" => timed.fetch("interval"), "limit" => timed.fetch("limit"), "pairs" => timed.fetch("pairs"),
-       "processes" => timed["processes"], "verdict" => timed.fetch("verdict"), "earlier" => timed.fetch("candidate").fdiv(n),
-       "later" => timed.fetch("baseline").fdiv(n), "unit" => timed.fetch("unit")}
+       "processes" => timed["processes"], "verdict" => timed.fetch("verdict"), "earlier" => each.fetch("candidate").fdiv(n),
+       "later" => each.fetch("baseline").fdiv(n), "unit" => timed.fetch("unit")}
     end
   end
 end

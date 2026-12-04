@@ -33,6 +33,13 @@ module Duel
       (timed.fetch("verdict") == "unsettled") ? "too close to call" : "in order"
     end
 
+    # Each entry's median of +timed+ (a Result's timed metric), for the
+    # whole of its samples: for a pair with cases, what it spent, every
+    # case's (see Worker.mean_of), not a case's geometric mean, which its
+    # ratio is of.
+    # @api private
+    def self.spent(timed) = timed["spent"] || {"baseline" => timed.fetch("baseline"), "candidate" => timed.fetch("candidate")}
+
     # Ranks the tree at Settings#candidate_dir, or the project's.
     def initialize(config, settings, out:)
       super(config, settings, settings.candidate_dir || config.root, out:)
@@ -131,7 +138,8 @@ module Duel
         timed = result.timed["cpu"] or next
         # (Timed, so measured, with an n.)
         n = result.n #: Integer
-        ns = [timed.fetch("baseline"), timed.fetch("candidate")].max.fdiv(n)
+        each = Ranking.spent(timed)
+        ns = [each.fetch("baseline"), each.fetch("candidate")].max.fdiv(n)
         [result, ns] if ns > LONG_ITERATION_NS
       end
     end
@@ -176,8 +184,9 @@ module Duel
       n = result.n #: Integer
       result.regressed.map do |metric|
         timed = result.timed.fetch(metric)
-        format("%s: %s %s, %s %s an iteration (%.2fx)", metric, rank.fetch("earlier"), amount(timed.fetch("candidate"), n, timed),
-          rank.fetch("later"), amount(timed.fetch("baseline"), n, timed), timed.fetch("median"))
+        each = Ranking.spent(timed)
+        format("%s: %s %s, %s %s an iteration (%.2fx)", metric, rank.fetch("earlier"), amount(each.fetch("candidate"), n, timed),
+          rank.fetch("later"), amount(each.fetch("baseline"), n, timed), timed.fetch("median"))
       end
     end
   end
