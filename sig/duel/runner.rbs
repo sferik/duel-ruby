@@ -189,6 +189,9 @@ module Duel
     # What a run cut short at its time limit left undone, or nil.
     def cut_short_note: () -> String?
 
+    # What the run measures, one of them.
+    def kind: () -> String
+
     # Whether the run has measured for longer than its time limit.
     def out_of_time?: (?Float at) -> bool
 

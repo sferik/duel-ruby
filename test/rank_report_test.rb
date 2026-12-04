@@ -95,7 +95,7 @@ class RankReportTest < DuelTest
 
       Ranked `#{root}` on `ruby 4.0`.
 
-      **Time limit:** the run measured for longer than 1800s, --time-limit: 1 benchmark not measured. Raise --time-limit, or make the slowest benchmarks quicker to settle
+      **Time limit:** the run measured for longer than 1800s, --time-limit: 1 pair not measured. Raise --time-limit, or make the slowest pairs quicker to settle
 
       - `r` leaves `d` out: LoadError: \\<no d\\>
       - `s` leaves `z` out: no

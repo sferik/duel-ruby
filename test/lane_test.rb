@@ -594,6 +594,22 @@ class LaneTest < DuelTest
     end
   end
 
+  # Judged by process too, a pair with cases keeps each entry's median of
+  # what it spent, every case's: the median of each worker's medians.
+  def test_cases_spent_judged_by_process
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "spent" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers, processes: 5)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal 5, timed.fetch("processes")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("spent"))
+    end
+  end
+
   # A benchmark is counted once it's timed, over pairs or by process: on
   # JRuby, the bytes it allocates fall as its JIT compiles it, so counts
   # right after a short warm-up could catch one version's workers further

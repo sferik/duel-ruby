@@ -47,6 +47,8 @@ module Duel
 
     def suspected: (Integer count) -> String
 
+    def kind: () -> String
+
     # Each entry's median of +timed+, for the whole of its samples (see
     # Ranking.spent).
     def self.spent: (Result::timed timed) -> { "baseline" => Metric::value, "candidate" => Metric::value }

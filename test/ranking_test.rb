@@ -266,7 +266,8 @@ class RankingTest < DuelTest
       results, out, ranking = ranked(time_limit: -1.0)
 
       assert_equal ["error"], results.map { |r| Duel::Ranking.verdict(r) }
-      assert_includes out, "\nTIME LIMIT: the run measured for longer than -1s, --time-limit: 1 benchmark not measured. "
+      assert_includes out, "\nTIME LIMIT: the run measured for longer than -1s, --time-limit: 1 pair not measured. " \
+        "Raise --time-limit, or make the slowest pairs quicker to settle\n"
       assert_equal({"unmeasured" => ["r: x before y"], "unconfirmed" => [], "across" => false, "unimproved" => []}, ranking.cut_short)
     end
   end

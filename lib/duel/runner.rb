@@ -209,13 +209,16 @@ module Duel
     def cut_short_note
       return unless cut_short
 
-      undone = [("#{Runner.count(@unmeasured.size, "benchmark")} not measured" unless @unmeasured.empty?),
-        ("#{Runner.count(@unconfirmed.size, "benchmark")} judged without measuring every one again" unless @unconfirmed.empty?),
+      undone = [("#{Runner.count(@unmeasured.size, kind)} not measured" unless @unmeasured.empty?),
+        ("#{Runner.count(@unconfirmed.size, kind)} judged without measuring every one again" unless @unconfirmed.empty?),
         ("across the board judged without measuring again" if @across_cut),
-        ("#{Runner.count(@unimproved.size, "benchmark")} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
+        ("#{Runner.count(@unimproved.size, kind)} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
       "the run measured for longer than #{limit_text}: #{undone.join(", ")}. Raise --time-limit, or make the slowest " \
-        "benchmarks quicker to settle"
+        "#{kind}s quicker to settle"
     end
+
+    # What the run measures, one of them: a benchmark (a rank's is a pair).
+    def kind = "benchmark"
 
     # Whether the run has measured for longer than its time limit
     # (Settings#time_limit). Then it starts nothing more: a benchmark it

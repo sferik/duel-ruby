@@ -130,6 +130,8 @@ module Duel
 
     def suspected(count) = "#{Runner.count(count, "pair")} that looked out of order"
 
+    def kind = "pair"
+
     # The pairs of +results+ whose iterations are long (see
     # LONG_ITERATION_NS), each with its slower entry's CPU time an
     # iteration, in nanoseconds.

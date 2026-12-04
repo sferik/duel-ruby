@@ -565,6 +565,10 @@ module Duel
       k = @bases.size
       # @type var values: Hash[String, Hash[String, Array[Array[Metric::value]]]]
       values = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
+      # (What each sample of cases spent, every case's: see
+      # Worker.mean_of.)
+      # @type var spent: Hash[String, Hash[String, Array[Array[Metric::value]]]]
+      spent = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
       pending = judged.dup
       pairs = 0
       rounds(k).times do |round|
@@ -575,6 +579,12 @@ module Duel
           values.each do |metric, sides|
             sides.fetch("baseline").fetch(i) << base.fetch("timed").fetch(metric)
             sides.fetch("candidate").fetch(j) << candidate.fetch("timed").fetch(metric)
+          end
+          if base.key?("spent")
+            spent.each do |metric, sides|
+              sides.fetch("baseline").fetch(i) << base.fetch("spent").fetch(metric)
+              sides.fetch("candidate").fetch(j) << candidate.fetch("spent").fetch(metric)
+            end
           end
           pairs += 1
         end
@@ -592,6 +602,12 @@ module Duel
                                 "pairs" => pairs, "processes" => k, "verdict" => process_verdict(each, spec).to_s,
                                 "baseline" => Stats.median(each.fetch("baseline")), "candidate" => Stats.median(each.fetch("candidate"))}
         result.processes[metric] = {"lane" => @id, "baseline" => each.fetch("baseline"), "candidate" => each.fetch("candidate")}
+        sides = spent.fetch(metric)
+        next if sides.fetch("baseline").flatten.empty?
+
+        spent_medians = medians(sides)
+        result.timed.fetch(metric)["spent"] = {"baseline" => Stats.median(spent_medians.fetch("baseline")),
+                                               "candidate" => Stats.median(spent_medians.fetch("candidate"))}
       end
     end
 
