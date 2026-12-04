@@ -339,6 +339,11 @@ module Duel
       end
     }.fetch(RUBY_ENGINE, -> {})
 
+    # QUIET_GC, before a sample, unless the worker collects whenever its
+    # Ruby would (Config#gc :anytime).
+    # @api private
+    def self.quiet_gc = (QUIET_GC.call unless Duel.config.gc == :anytime)
+
     # What a metric learns of the sample: its benchmark (a Definition:
     # name, only, peak_memory) and its iterations.
     attr_reader :benchmark, :n
@@ -370,7 +375,7 @@ module Duel
 
     # @api private
     def start
-      QUIET_GC.call
+      Sample.quiet_gc
       @heap = -HEAP.call
       @metrics.each { |m| m.start_sample(self) }
     end
@@ -614,7 +619,7 @@ module Duel
 
     MODE = mode
 
-    def start = Sample::QUIET_GC.call
+    def start = Sample.quiet_gc
 
     def stop = GC.enable
 
