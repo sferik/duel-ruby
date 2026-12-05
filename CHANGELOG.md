@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sets no step outputs, so it comments on nothing and leaves a `duel`
   run's outputs in the same job alone.
   See [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
+- `Duel.command` registers a command of `duel` from a gem: `duel NAME`
+  requires `duel/command/NAME` and runs what it registered. `duel rank`
+  is registered this way.
+  See [Add a command](docs/plugins.md#add-a-command).
 - `c.comment = :changes` comments on a pull request when a benchmark
   failed, Duel couldn't compare, or the run passed with a benchmark
   faster, and `c.comment = :improvements` only when it passed with a
