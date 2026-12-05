@@ -302,7 +302,29 @@ class ReleaseTaskTest < DuelTest
     root = File.expand_path("..", __dir__)
 
     assert_empty Release.check_pins(root, Duel::VERSION)
-    assert_includes File.read(File.join(root, "docs/ci.md")).scan(Release::PIN), Duel::VERSION, "the pattern finds them"
+    assert_includes Release.read(root, "docs/ci.md").scan(Release::PIN), Duel::VERSION, "the pattern finds them"
+  end
+
+  # The files are UTF-8 whatever the locale is: under LANG=C, Ruby reads
+  # a file as US-ASCII, and can't search one with anything else in it.
+  # (In a process of its own: the encoding is the whole process's.)
+  def test_files_are_utf8_in_any_locale
+    write("CHANGELOG.md", changelog("v", unreleased: "\n- Something “new”.\n"))
+    pins("0.1.0").each { |file, content| write(file, content) }
+    write("docs/ci.md", "A “guide”.\n#{pins("0.0.9")["docs/ci.md"]}")
+    commit("Not only ASCII")
+    git("push", "--quiet", "origin", "main")
+    script = "puts Release.check(ARGV[0], date: ARGV[1]).last, Release.bump(ARGV[0], '0.2.0', date: ARGV[1])"
+    output = sh(RbConfig.ruby, "-E", "US-ASCII", "-r", File.expand_path("../tasks/release", __dir__), "-e", script, @root, DATE)
+
+    assert_equal [
+      "docs/ci.md pins Duel 0.0.9, not 0.1.0 (rake release:bump)",
+      "CHANGELOG.md has entries under [Unreleased]: move them under [0.1.0] (rake release:bump)",
+      "lib/duel/version.rb", "CHANGELOG.md", "plugins/rails/lib/duel/rails/version.rb", "plugins/rails/CHANGELOG.md",
+      "plugins/redis/lib/duel/redis/version.rb", "plugins/redis/CHANGELOG.md", ".github/workflows/duel-push.yml", "docs/ci.md", "docs/json.md"
+    ], output.lines(chomp: true)
+    assert_equal "A “guide”.\n#{pins("0.2.0")["docs/ci.md"]}", Release.read(@root, "docs/ci.md")
+    assert_includes Release.read(@root, "CHANGELOG.md"), "## [0.2.0] - #{DATE}\n\n- Something “new”.\n"
   end
 
   def test_bump_to_a_major_version_loosens_the_requirements
