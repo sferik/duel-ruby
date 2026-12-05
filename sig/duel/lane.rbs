@@ -100,6 +100,9 @@ module Duel
 
     private
 
+    # Tears a benchmark down in the workers, unless this thread is being killed.
+    def tear_down: (Array[WorkerProcess] workers, String name) -> void
+
     # How a benchmark runs as a process of its own, or nil.
     def process_of: (String name) -> Definition::process?
 

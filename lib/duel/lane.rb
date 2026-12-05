@@ -103,9 +103,12 @@ module Duel
       @profiler = @candidates.first.profiler
       @warm = settings.warm || (started.any?(&:jit) ? CRUBY_JIT_WARM : JIT_WARM)
       check_builds
-    rescue Exception # rubocop:disable Lint/RescueException
-      stop
-      raise
+      opened = true
+    ensure
+      # (An ensure, not a rescue: a thread killed as the lane opens, see
+      # Runner#measure_all, raises nothing. Unset, opened is nil, which
+      # Steep can't tell.)
+      stop unless opened # steep:ignore FallbackAny
     end
 
     @ids = 0
@@ -199,7 +202,7 @@ module Duel
         begin
           measure(name, result)
         ensure
-          every_worker.each { |worker| worker.request("teardown", name) }
+          tear_down(every_worker, name)
         end
       end
       result.seconds = monotonic - started
@@ -218,10 +221,21 @@ module Duel
       sides.each_value { |worker| worker.request("setup", name) }
       sides.transform_values { |worker| worker.request("profile", name, n: n, runs: PROFILE_SAMPLES) }
     ensure
-      sides&.each_value { |worker| worker.request("teardown", name) }
+      tear_down(sides.values, name) if sides
     end
 
     private
+
+    # Tears +name+ down in +workers+, unless this thread is being killed
+    # (Ctrl-C, or a cancelled job's SIGTERM: see Runner#measure_all). Then
+    # a worker may still be taking a sample, and its lane is stopped next
+    # anyway: a teardown would wait for the sample to end, and take its
+    # reply for the teardown's.
+    def tear_down(workers, name)
+      return if Thread.current.status == "aborting"
+
+      workers.each { |worker| worker.request("teardown", name) }
+    end
 
     # How a benchmark runs as a process of its own, or nil where it's no
     # process benchmark.
@@ -346,18 +360,31 @@ module Duel
     def in_parallel(items, &)
       return items.map(&) unless PARALLEL
 
+      # (Each thread returns what it raised, so that joining it raises
+      # nothing of its own, and what does is the calling thread's: Ctrl-C,
+      # or a cancelled job's SIGTERM, which must stop the run at once, not
+      # be replaced by what a thread that had already failed raised.)
       threads = items.map do |item|
         Thread.new do
-          Thread.current.report_on_exception = false
-          yield item
+          [true, yield(item)]
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          [false, e]
         end
       end
-      threads.each do |thread|
-        thread.join
-      rescue
-        nil # (raised by #value, once they're all done)
+      begin
+        threads.each(&:join)
+      ensure
+        # (Where the calling thread is killed, say as its lane opens, or
+        # interrupted, its threads end first, so that what they started is
+        # kept for #stop. Otherwise they've all ended already.)
+        threads.each(&:kill).each(&:join)
       end
-      threads.map(&:value)
+      threads.map do |thread|
+        done, value = thread.value
+        raise value unless done
+
+        value
+      end
     end
 
     def measure(name, result)

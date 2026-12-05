@@ -431,7 +431,7 @@ module Duel
 
       @out.puts "\nMeasuring every benchmark again, in fresh processes: slower across the board in #{slower.join(", ")}?"
       measured = @unmeasured.size
-      again = with_lanes { |lanes| measure_all(lanes, names) }
+      again = with_lanes { |lanes| measure_all(lanes, names, again: true) }
       # (Each was measured once: not measured again isn't unmeasured.
       # Every lane's thread has ended.)
       if @unmeasured.size > measured
@@ -470,9 +470,12 @@ module Duel
     # lane's next benchmark gets new ones: where they won't start (one
     # doesn't load within the timeout, say, on a runner busy with the
     # other lanes), that benchmark is an error too, and the next tries
-    # again. Every lane's thread ends before what one raised is raised:
-    # one starting workers as the run ended would leave them running.
-    def measure_all(lanes, names)
+    # again. Every lane's thread ends before what one raised is raised,
+    # and is killed where the waiting thread raised (Ctrl-C): one starting
+    # workers as the run ended would leave them running. Measuring every
+    # benchmark +again+ (see #judge_across), it prints no line for one the
+    # time limit stopped.
+    def measure_all(lanes, names, again: false)
       queue = Queue.new(names.each_with_index)
       queue.close
       # @type var results: Array[Result]
@@ -480,34 +483,55 @@ module Duel
       # (Once a thread fails, the others take no more: the run raises,
       # and what they'd measure would be thrown away.)
       failed = false
+      # (Each thread returns what it raised, so that joining it raises
+      # nothing of its own, and what does is the main thread's: Ctrl-C,
+      # or a cancelled job's SIGTERM, which must stop the run at once.)
       threads = lanes.each_index.map do |i|
         Thread.new do
-          Thread.current.report_on_exception = false
           while !failed && (name, index = queue.deq)
             if out_of_time?
               results[index] = unmeasured(name)
               next
             end
 
-            result = results[index] = attempt(name) { (lanes[i] ||= open_lane).compare(name) } || unmeasured(name)
-            @out.print "#{line(result)}\n" # (in one write: other threads write too)
+            measured = attempt(name) { lane(lanes, i).compare(name) }
+            result = results[index] = measured || unmeasured(name)
+            # (In one write: other threads write too. Measuring +again+,
+            # one the time limit stopped isn't an error, so its line would
+            # say it was: see #judge_across.)
+            @out.print "#{line(result)}\n" if measured || !again
             next unless result.error
 
             lanes.fetch(i)&.stop
             lanes[i] = nil
           end
-        rescue Exception # rubocop:disable Lint/RescueException
+        rescue Exception => e # rubocop:disable Lint/RescueException
           failed = true
-          raise
+          e
         end
       end
-      threads.each do |thread|
-        thread.join
-      rescue Exception # rubocop:disable Lint/RescueException
-        nil # (raised by #value, once they're all done)
+      errors = begin
+        threads.filter_map(&:value)
+      ensure
+        # (Where the waiting thread raised, the lanes' threads end before
+        # #with_lanes stops the lanes: one left running could open a lane
+        # after that, and leave its workers running.)
+        threads.each(&:kill).each(&:join)
       end
-      threads.each(&:value)
+      raise errors.first unless errors.empty?
+
       results
+    end
+
+    # The +i+th of +lanes+, opened where it's gone (see #measure_all). Its
+    # thread killed as the lane opens, the lane stops what it started (see
+    # Lane#initialize). Killed once it's open, it's in +lanes+ first, for
+    # #with_lanes to stop.
+    # mutant:disable -- a kill between the lane opening and its going in +lanes+ can't be timed in a test
+    def lane(lanes, i)
+      Thread.handle_interrupt(Object => :never) do
+        lanes.fetch(i) || Thread.handle_interrupt(Object => :immediate) { open_lane }.tap { |opened| lanes[i] = opened }
+      end
     end
 
     # Measures +name+ as the block does (on a lane, started where it must

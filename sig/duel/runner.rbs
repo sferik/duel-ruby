@@ -271,7 +271,10 @@ module Duel
     # has none of its own.
     def judging: () -> Lane::Judging
 
-    def measure_all: (Array[Lane?] lanes, Array[String] names) -> Array[Result]
+    def measure_all: (Array[Lane?] lanes, Array[String] names, ?again: bool) -> Array[Result]
+
+    # The +i+th of +lanes+, opened where it's gone.
+    def lane: (Array[Lane?] lanes, Integer i) -> Lane
 
     # Measures +name+ as the block does, noting when the measurement ended.
     def attempt: (String name) { () -> Result } -> Result?

@@ -183,6 +183,34 @@ class LaneTest < DuelTest
     end
   end
 
+  # Ctrl-C (or a cancelled job's SIGTERM) as workers start stops the
+  # run, even where one had already failed: what joining that one would
+  # raise doesn't take its place.
+  def test_in_parallel_interrupted_after_one_failed
+    skip "one after another, where they can't start at once" unless Duel::Lane::PARALLEL
+
+    failed = Queue.new
+    started = Queue.new
+    release = Queue.new
+    begin
+      calling = Thread.new do
+        Duel::Lane.allocate.send(:in_parallel, [1, 2]) do |i|
+          (failed << Thread.current) && raise(Duel::Failed, "no 1") if i == 1
+          (started << true) && release.pop
+        end
+      end
+      calling.report_on_exception = false
+      first = failed.pop
+      started.pop
+      Thread.pass while first.alive? || calling.status != "sleep"
+      calling.raise(Interrupt)
+
+      assert_raises(Interrupt) { calling.join(5) }
+    ensure
+      release.close
+    end
+  end
+
   # A resource waits as long as the run's timeout.
   def test_resources_wait_as_long_as_the_timeout
     config.prepare(:worker) { |r| r.wait_until { false } }
@@ -212,6 +240,70 @@ class LaneTest < DuelTest
       assert_equal started.map { |label| [label, "stop"] }, workers.log.sort
       assert_equal (started + %w[head-1]).sort, stopped.sort
       refute Dir.exist?(dirs.first)
+    end
+  end
+
+  # A lane whose thread is killed as it opens (see Runner#measure_all),
+  # which raises nothing, stops what it started too, once what was still
+  # starting has ended.
+  def test_a_lane_killed_as_it_opens_stops_what_it_started
+    prepared = SharedList.new
+    stopped = SharedList.new
+    ended = SharedList.new
+    starting = Queue.new
+    config.prepare(:worker) do |r|
+      prepared << r.name
+      r.at_stop { stopped << r.name }
+      if r.name == "head-1"
+        begin
+          (starting << true) && sleep
+        ensure
+          # (Slow to end: the lane waits for it.)
+          sleep 0.05
+          ended << r.name
+        end
+      end
+      {}
+    end
+    with_fake_workers do |workers|
+      opening = Thread.new { lane(workers) }
+      starting.pop
+      opening.kill.join
+
+      started = workers.log.map(&:first)
+
+      assert_equal %w[head-1], ended, "what was starting, ended"
+      assert_equal started.map { |label| [label, "stop"] }, workers.log, "every worker started, stopped"
+      assert_equal prepared.sort, stopped.sort, "and every resource"
+    end
+  end
+
+  # A lane's thread killed as it measures (Ctrl-C: see
+  # Runner#measure_all) tears nothing down: a worker may be taking a
+  # sample, and the teardown would wait for it to end.
+  def test_killed_as_it_measures
+    with_fake_workers do |workers|
+      sampling = Queue.new
+      workers.benchmark("b") { |_, n, _| (sampling << true) && sleep && {"timed" => {"cpu" => n}, "counted" => {}, "heap" => 0} }
+      l = lane(workers)
+      measuring = Thread.new { l.compare("b") }
+      sampling.pop
+      measuring.kill.join
+
+      assert_empty workers.requests("teardown")
+      assert_predicate workers.requests("setup"), :any?, "it had set up"
+    ensure
+      l&.stop
+    end
+  end
+
+  # Not killed, it tears down what it set up, even where it failed.
+  def test_tears_down_where_it_fails
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |_, _, _| raise Duel::Failed, "boom" }
+
+      assert_raises(Duel::Failed) { compare(workers) }
+      assert_equal workers.requests("setup").map(&:first).sort, workers.requests("teardown").map(&:first).sort
     end
   end
 

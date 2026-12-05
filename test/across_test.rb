@@ -148,8 +148,8 @@ class AcrossConfirmTest < DuelTest
   def runner(again)
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: (@out = StringIO.new))
     runner.define_singleton_method(:with_lanes) { |&block| block.call([:lane]) }
-    runner.define_singleton_method(:measure_all) do |lanes, names|
-      raise "not the same" unless lanes == [:lane] && names == %w[b0]
+    runner.define_singleton_method(:measure_all) do |lanes, names, **options|
+      raise "not the same" unless lanes == [:lane] && names == %w[b0] && options == {again: true}
 
       again
     end
@@ -184,7 +184,9 @@ class AcrossConfirmTest < DuelTest
   # once, so none is unmeasured, but those the first didn't measure.
   def test_confirmed_when_out_of_time_measuring_again
     runner = runner(nil)
-    runner.define_singleton_method(:measure_all) do |_, names|
+    runner.define_singleton_method(:measure_all) do |_, names, **options|
+      raise "not measuring again" unless options == {again: true}
+
       names.each_with_index.map { |name, i| i.even? ? AcrossTest.allocate.result(name, {"cpu" => 1.0}) : send(:unmeasured, name) }
     end
     runner.instance_variable_get(:@unmeasured) << "b10" # (by the first measurement)

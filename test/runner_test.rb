@@ -938,6 +938,86 @@ class RunnerTest < DuelTest
     assert_equal 1, ended.size, "the slower lane's, ended too"
   end
 
+  # What a lane's thread raises is raised whichever lane it is, the
+  # first or not.
+  def test_a_later_lanes_error_is_raised
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    runner.define_singleton_method(:line, &:name)
+    started = Queue.new
+    fine = Object.new
+    fine.define_singleton_method(:compare) { |name| started.pop && Duel::Result.new(name) }
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| (started << true) && raise(ArgumentError, "a bug") }
+    error = assert_raises(ArgumentError) { runner.send(:measure_all, [fine, failing], %w[a b]) }
+
+    assert_equal "a bug", error.message
+  end
+
+  # Ctrl-C (or a cancelled job's SIGTERM) as the lanes measure stops the
+  # run at once: it's the waiting thread's to raise, not a lane's to wait
+  # for.
+  def test_interrupted_while_measuring
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    started = Queue.new
+    release = Queue.new
+    busy = Object.new
+    busy.define_singleton_method(:compare) { |name| (started << true) && release.pop && Duel::Result.new(name) }
+    measuring = Thread.new { runner.send(:measure_all, [busy], %w[a]) }
+    measuring.report_on_exception = false
+    started.pop
+    measuring.raise(Interrupt)
+
+    # (Within 5s, while its lane still measures: a join that times out
+    # raises nothing.)
+    assert_raises(Interrupt) { measuring.join(5) }
+  ensure
+    release&.close
+  end
+
+  # Ctrl-C as a lane's thread opens a lane (a benchmark before failed,
+  # say) ends that thread before the run stops its lanes: left running,
+  # it would open the lane after, and nothing would stop it.
+  def test_interrupted_while_a_lane_opens
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    opening = Queue.new
+    release = Queue.new
+    # (Slow to end once killed: the run waits for it.)
+    runner.define_singleton_method(:open_lane) do
+      (opening << Thread.current) && release.pop
+    ensure
+      sleep 0.05
+    end
+    lanes = [nil]
+    measuring = Thread.new { runner.send(:measure_all, lanes, %w[a]) }
+    measuring.report_on_exception = false
+    lane_thread = opening.pop
+    measuring.raise(Interrupt)
+
+    assert_raises(Interrupt) { measuring.join(5) }
+    refute_predicate lane_thread, :alive?, "ended before measure_all raised"
+    assert_equal [nil], lanes
+  ensure
+    release&.close
+  end
+
+  # Measuring every benchmark again (see #judge_across), one the time
+  # limit stopped gets no line: it isn't an error, as the line would say.
+  # The first time, it is, and gets one.
+  def test_cut_short_measuring_again
+    [[false, %w[a b]], [true, %w[a]]].each do |again, printed|
+      lane = Object.new
+      lane.define_singleton_method(:compare) { |name| (name == "a") ? Duel::Result.new(name) : raise(Duel::TimeUp, "the run reached its time limit") }
+      lane.define_singleton_method(:stop) { nil }
+      runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: (out = StringIO.new))
+      runner.define_singleton_method(:line, &:name)
+      # (The first time, as #compare_all measures: without again:.)
+      results = again ? runner.send(:measure_all, [lane], %w[a b], again:) : runner.send(:measure_all, [lane], %w[a b])
+
+      assert_equal printed, out.string.lines(chomp: true), "again: #{again}"
+      assert_equal [nil, "not measured: the run reached its time limit (1800s, --time-limit)"], results.map(&:error)
+    end
+  end
+
   # Once a lane's thread fails, the others take no more benchmarks: what
   # they'd measure would be thrown away as the run raises.
   def test_no_more_taken_once_a_lane_fails
