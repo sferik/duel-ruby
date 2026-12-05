@@ -123,7 +123,7 @@ module Duel
           measured = @measures.fetch(name).call(worker.side, args.fetch(:n), worker.label)
           none = {} #: Hash[String, untyped]
           {"timed" => measured.fetch("timed"), "least" => measured["least"], "longest" => measured["longest"], "counted" => args.fetch(:count) ? measured.fetch("counted") : none,
-           "heap" => measured.fetch("heap"), "details" => measured.fetch("details", none)}.compact
+           "heap" => measured.fetch("heap"), "details" => measured.fetch("details", none), "meta" => measured["meta"]}.compact
         when "run"
           measured = @measures.fetch(name).call(worker.side, 1, worker.label)
           none = {} #: Hash[String, untyped]

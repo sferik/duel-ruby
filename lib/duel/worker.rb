@@ -235,7 +235,7 @@ module Duel
       longest = cases.transform_values(&:max)
       counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
       {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
-       "details" => each.last.fetch("details")}
+       "details" => each.last.fetch("details"), "meta" => each.map { |sample| sample.fetch("meta") }.reduce(:merge)}
     end
 
     private
@@ -278,7 +278,8 @@ module Duel
         end
       end
       timed = samples.first.timed.to_h { |metric| [metric, samples.map { |s| s.timed.fetch(metric) }.min] }
-      {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details}
+      {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details,
+       "meta" => samples.map(&:meta).reduce(:merge)}
     end
 
     # The peak memory of +n+ iterations (see MemorySample), in bytes.

@@ -756,6 +756,25 @@ class LaneTest < DuelTest
     end
   end
 
+  # What the samples of the pairs it's judged on kept (see Result#meta):
+  # not the warm-up's, nor a count's. Over pairs, or by process.
+  def test_what_samples_kept
+    with_fake_workers do |workers|
+      taken = Hash.new(0)
+      workers.benchmark("b") do |side, n, _|
+        {"timed" => {"cpu" => n * 100_000}, "counted" => {"allocations" => 1}, "heap" => 0, "meta" => {"check" => [side, taken[side] += 1]}}
+      end
+      result, = compare(workers)
+      kept = result.meta.fetch("check")
+      pairs = result.timed.fetch("cpu").fetch("pairs")
+
+      assert_equal [pairs] * 2, kept.values.map(&:size)
+      assert_equal [%w[baseline], %w[candidate]], kept.values.map { |each| each.map(&:first).uniq }
+      assert_operator kept.fetch("baseline").first.last, :>, 5, "after the warm-up's"
+      assert_equal %w[check], compare(workers, processes: 5).first.meta.keys, "by process too"
+    end
+  end
+
   # A count's details are its sample's: the one with the fewest (each
   # measure's own).
   def test_a_counts_details_are_its_samples

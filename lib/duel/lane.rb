@@ -505,6 +505,7 @@ module Duel
 
         base, candidate = pair(name, n, i)
         result.note(base, candidate)
+        result.keep(base, candidate)
         raw.each { |metric, pairs| pairs << [base.fetch("timed").fetch(metric), candidate.fetch("timed").fetch(metric)] }
         if base.key?("longest")
           longest.each { |metric, pairs| pairs << [base.fetch("longest").fetch(metric), candidate.fetch("longest").fetch(metric)] }
@@ -568,6 +569,7 @@ module Duel
 
         in_round(name, n, round) do |i, j, base, candidate|
           result.note(base, candidate)
+          result.keep(base, candidate)
           values.each do |metric, sides|
             sides.fetch("baseline").fetch(i) << base.fetch("timed").fetch(metric)
             sides.fetch("candidate").fetch(j) << candidate.fetch("timed").fetch(metric)
