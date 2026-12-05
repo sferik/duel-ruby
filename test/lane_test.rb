@@ -7,6 +7,7 @@ require_relative "support/fake_workers"
 # every measure is exact, so every decision is too.
 class LaneTest < DuelTest
   cover "Duel::Lane*"
+  cover "Duel::Measuring*"
 
   def config = @config ||= Duel::Config.new(File.join(tmpdir, "candidate"))
 
@@ -16,9 +17,10 @@ class LaneTest < DuelTest
 
   # A lane of fake workers, whose clock (for warming up and timing) ticks
   # once a look.
-  def lane(workers, processes: nil, judging: nil, **overrides)
+  def lane(workers, processes: nil, judging: nil, measuring: nil, **overrides)
     options = processes ? {processes: processes} : {}
     options[:judging] = judging if judging
+    options[:measuring] = measuring if measuring
     run = settings(**overrides)
     Duel::Lane.new(config, run, sides(run), **options).tap do |lane|
       clock = 1000
@@ -229,6 +231,10 @@ class LaneTest < DuelTest
 
       assert_same judging, Duel::Lane.open(config, settings, sides(settings), processes: 1, judging:) { |l| l.instance_variable_get(:@judging) }
       assert_same Duel::Judging::DUEL, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@judging) }
+      measuring = Duel::Measuring.new
+
+      assert_same measuring, Duel::Lane.open(config, settings, sides(settings), processes: 1, measuring:) { |l| l.instance_variable_get(:@measuring) }
+      assert_same Duel::Measuring::DUEL, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@measuring) }
       workers.fail("base-1", "new")
 
       assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
@@ -537,10 +543,58 @@ class LaneTest < DuelTest
     with_fake_workers do |workers|
       l = lane(workers, processes: 1)
 
-      assert_equal [24, 20, 15, 4, 4], [5, 6, 8, 30, 31].map { |k| l.send(:rounds, k) }
+      assert_equal [24, 20, 15, 4, 4], [5, 6, 8, 30, 31].map { |k| l.send(:rounds, k, 120) }
+      assert_equal [6, 4], [5, 10].map { |k| l.send(:rounds, k, 30) }
     ensure
       l&.stop
     end
+  end
+
+  # A measuring (Duel::Measuring) of its own, for a kind of run that
+  # measures a benchmark another way: here, a sample of 5 ms, and a set
+  # number of pairs, whatever they say. It's given each benchmark as the
+  # workers describe it.
+  class Measuring < Duel::Measuring
+    attr_reader :given
+
+    def initialize
+      super
+      @given = []
+    end
+
+    def sample_ns(benchmark) = (@given << [:sample_ns, benchmark.fetch("name")]) && 5_000_000
+
+    def most_pairs(benchmark, by_process:) = (@given << [:most_pairs, benchmark.fetch("name"), by_process]) && (by_process ? 50 : 25)
+
+    def settle?(benchmark) = (@given << [:settle?, benchmark.fetch("name")]) && false
+  end
+
+  def test_a_measuring_of_its_own
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      measuring = Measuring.new
+      result, = compare(workers, measuring:)
+
+      assert_equal [60, 25, "same"], [result.n, *result.timed.fetch("cpu").values_at("pairs", "verdict")], "5 ms of 100 µs iterations"
+      assert_equal [[:sample_ns, "b"], [:settle?, "b"], [:most_pairs, "b", false]], measuring.given.uniq
+      measuring = Measuring.new
+      result, = compare(workers, processes: 5, measuring:)
+
+      assert_equal [50, 5], result.timed.fetch("cpu").values_at("pairs", "processes"), "ten rounds of 5, not settled after 4"
+      assert_includes measuring.given, [:most_pairs, "b", true]
+    end
+  end
+
+  # `duel`'s measuring: a sample of TARGET_NS (ten times that for a
+  # benchmark judged on its timings alone), up to MAX_PAIRS pairs, or
+  # PROCESS_PAIRS by process, until it's sure.
+  def test_duels_measuring
+    measuring = Duel::Measuring::DUEL
+
+    assert_equal [1_000_000, 10_000_000], [%w[timed counted], %w[timed]].map { |judge| measuring.sample_ns({"judge" => judge}) }
+    assert_equal [60, 120], [false, true].map { |by_process| measuring.most_pairs({}, by_process:) }
+    assert_same true, measuring.settle?({})
+    assert_predicate measuring, :frozen?
   end
 
   # Each lane its own number, from one more than the last.

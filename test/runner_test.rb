@@ -1238,14 +1238,14 @@ class ConfirmTest < DuelTest
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: out)
     clock(runner)
     deadlines = []
-    open = ->(*, deadline:, judging:, &block) { (deadlines << [deadline, judging]) && block.call(lane) }
+    open = ->(*, deadline:, judging:, measuring:, &block) { (deadlines << [deadline, judging, measuring]) && block.call(lane) }
     stub(Duel::Lane, :open, open) { elsewhere { runner.send(:confirm, [result]) } }
 
     assert_equal 1, result.confirmations.size
     assert_equal %w[cpu], result.regressed
     assert_includes out.string, "judged on 2 measurements: the run reached its time limit (1800s, --time-limit)\n"
     assert_equal ["x"], runner.cut_short.fetch("unconfirmed")
-    assert_equal [[999.0 + 1800, Duel::Judging::DUEL]] * 2, deadlines, "the run's, and its judging"
+    assert_equal [[999.0 + 1800, Duel::Judging::DUEL, Duel::Measuring::DUEL]] * 2, deadlines, "the run's, and its judging and measuring"
   end
 
   # Out of time after a confirmation: judged on both measurements.
@@ -1491,17 +1491,20 @@ class UnavailableTest < DuelTest
     assert_equal [runner.send(:deadline)], deadlines, "the run's"
   end
 
-  # A lane that measures has the run's deadline, and its judging: by
-  # default, `duel`'s.
+  # A lane that measures has the run's deadline, and its judging and
+  # measuring: by default, `duel`'s.
   def test_a_lanes_deadline_and_judging
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
 
     assert_same Duel::Judging::DUEL, runner.send(:judging)
+    assert_same Duel::Measuring::DUEL, runner.send(:measuring)
     judging = Duel::Judging.new
+    measuring = Duel::Measuring.new
     runner.define_singleton_method(:judging) { judging }
-    opened = stub(Duel::Lane, :new, ->(*, deadline:, judging:) { [deadline, judging] }) { runner.send(:open_lane) }
+    runner.define_singleton_method(:measuring) { measuring }
+    opened = stub(Duel::Lane, :new, ->(*, deadline:, judging:, measuring:) { [deadline, judging, measuring] }) { runner.send(:open_lane) }
 
-    assert_equal [runner.send(:deadline), judging], opened
+    assert_equal [runner.send(:deadline), judging, measuring], opened
   end
 
   def test_profile_lines

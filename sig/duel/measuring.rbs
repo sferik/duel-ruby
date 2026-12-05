@@ -1,0 +1,20 @@
+module Duel
+  # How a lane measures a benchmark, before it's judged: how long a
+  # sample is, how many pairs it takes at most, and whether it stops once
+  # every timed metric is decided. A kind of run that measures in its own
+  # way subclasses it.
+  class Measuring
+    # The CPU time a sample of a benchmark aims for, in nanoseconds.
+    def sample_ns: (Definition::summary benchmark) -> Integer
+
+    # The most pairs of samples it takes of a benchmark, judged over
+    # pairs or by process.
+    def most_pairs: (Definition::summary benchmark, by_process: bool) -> Integer
+
+    # Whether it stops taking pairs once every timed metric is decided.
+    def settle?: (Definition::summary benchmark) -> bool
+
+    # `duel`'s measuring.
+    DUEL: Measuring
+  end
+end
