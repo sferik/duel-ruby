@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the
   runner's, and looked for it in the version managers instead.
+- Where a benchmark failed and the workers for the next one wouldn't
+  start (one didn't load within `--timeout`, say), the run stopped,
+  reported nothing it had measured, and left the other lanes' workers
+  that were still loading running. Now that benchmark is an error, the
+  next one tries again, and a worker that's stopped before it says
+  hello is killed.
 
 ## [0.3.2] - 2026-12-02
 

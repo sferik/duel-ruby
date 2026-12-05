@@ -866,12 +866,74 @@ class RunnerTest < DuelTest
     end
   end
 
+  # A lane whose workers won't start again after an error (one doesn't
+  # load within the timeout, say): the benchmark it was for is an error,
+  # and the next tries again, so the run measures what it can.
+  def test_a_lane_that_wont_start_again
+    with_fake_workers do |workers|
+      workers.benchmark("broken")
+      workers.benchmark("next")
+      workers.benchmark("works")
+      workers.fail("head-1", "setup", "broken")
+      made = 0
+      workers.define_singleton_method(:make) do |label, *args, **options|
+        raise Duel::Failed, "head-1 worker didn't load within 60s" if label == "head-1" && (made += 1) == 2
+
+        super(label, *args, **options)
+      end
+      results, out, runner = run_duel(workers)
+
+      assert_equal ["Duel::Failed: head-1: RuntimeError: oops", "Duel::Failed: head-1 worker didn't load within 60s", nil], results.map(&:error)
+      assert_includes out, "3 benchmarks in 0s: 0 regressed, 0 faster, 2 errors"
+      assert_equal workers.made.size, workers.log.count { |_, op| op == "stop" }, "every worker that started stopped"
+      refute runner.passed?(results)
+    end
+  end
+
+  # What a lane's thread raises is raised once every lane's thread has
+  # ended: one still starting workers would leave them running.
+  def test_every_lane_ends_before_an_error_is_raised
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    ended = []
+    started = Queue.new
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
+    slow = Object.new
+    slow.define_singleton_method(:compare) { |name| (started << true) && sleep(0.2) && (ended << name) && raise(ArgumentError, "another") }
+    error = assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b]) }
+
+    assert_equal "a bug", error.message
+    assert_equal 1, ended.size, "the slower lane's, ended too"
+  end
+
+  # Once a lane's thread fails, the others take no more benchmarks: what
+  # they'd measure would be thrown away as the run raises.
+  def test_no_more_taken_once_a_lane_fails
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    runner.define_singleton_method(:line, &:name)
+    taken = []
+    started = Queue.new
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
+    slow = Object.new
+    slow.define_singleton_method(:compare) { |name| (taken << name) && (started << true) && sleep(0.1) && Duel::Result.new(name) }
+    assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b c d e f]) }
+
+    # (The one it took as the other failed: either lane's thread can take
+    # the first, where threads run at once, as JRuby's do.)
+    assert_equal 1, taken.size, taken.inspect
+    assert_includes %w[a b], taken.first
+  end
+
   def test_other_errors_are_raised
     with_fake_workers do |workers|
       workers.benchmark("a")
       workers.fail("head-1", "setup", error: ArgumentError.new("a bug"))
 
-      capture_io { assert_raises(ArgumentError) { run_duel(workers) } }
+      _, err = capture_io { assert_raises(ArgumentError) { run_duel(workers) } }
+
+      assert_empty err, "raised, not reported as well"
+      assert Thread.report_on_exception, "only the lanes' threads'"
       assert_equal 6, workers.log.count { |_, op| op == "stop" }, "its lane stopped"
     end
   end
@@ -1026,10 +1088,8 @@ class ConfirmTest < DuelTest
   def test_a_measurement_notes_when_it_ended
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
     clock(runner, now: 5.0)
-    failing = Object.new
-    failing.define_singleton_method(:compare) { |_| raise Duel::Failed, "gone" }
 
-    assert_equal "Duel::Failed: gone", runner.send(:attempt, failing, "y").error
+    assert_equal "Duel::Failed: gone", runner.send(:attempt, "y") { raise Duel::Failed, "gone" }.error
     assert_equal({"x" => 5.0, "y" => 5.0}, runner.instance_variable_get(:@ended))
   end
 
