@@ -866,12 +866,100 @@ class RunnerTest < DuelTest
     end
   end
 
+  # A lane whose workers won't start again after an error (one doesn't
+  # load within the timeout, say): the benchmark it was for is an error,
+  # and the next tries again, so the run measures what it can.
+  def test_a_lane_that_wont_start_again
+    with_fake_workers do |workers|
+      workers.benchmark("broken")
+      workers.benchmark("next")
+      workers.benchmark("works")
+      workers.fail("head-1", "setup", "broken")
+      made = 0
+      workers.define_singleton_method(:make) do |label, *args, **options|
+        raise Duel::Failed, "head-1 worker didn't load within 60s" if label == "head-1" && (made += 1) == 2
+
+        super(label, *args, **options)
+      end
+      results, out, runner = run_duel(workers)
+
+      assert_equal ["Duel::Failed: head-1: RuntimeError: oops", "Duel::Failed: head-1 worker didn't load within 60s", nil], results.map(&:error)
+      assert_includes out, "3 benchmarks in 0s: 0 regressed, 0 faster, 2 errors"
+      assert_equal workers.made.size, workers.log.count { |_, op| op == "stop" }, "every worker that started stopped"
+      refute runner.passed?(results)
+    end
+  end
+
+  # A benchmark measured past the run's time limit stops after the sample
+  # it's taking: unmeasured, as one it never started.
+  def test_cut_short_while_measuring
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      runner = Duel::Runner.new(Duel::Config.new(candidate), settings(time_limit: 0.5), File.join(tmpdir, "base"), out: StringIO.new)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      # (Past the limit once it has taken a sample.)
+      late = ->(id) { (id == Process::CLOCK_MONOTONIC) ? started + workers.requests("sample").size.clamp(0, 1) : 0.0 }
+      results = stub(Process, :clock_gettime, late) { elsewhere { runner.run } }
+
+      assert_equal ["not measured: the run reached its time limit (1s, --time-limit)"], results.map(&:error)
+      assert_equal %w[a], runner.cut_short.fetch("unmeasured")
+      assert_equal 2, workers.requests("sample").size, "the one pair it began"
+    end
+  end
+
+  # A name longer than the column's width widens it, for every line.
+  def test_a_long_name
+    with_fake_workers do |workers|
+      long = "a benchmark whose name is longer than the column it's printed in"
+      workers.benchmark(long)
+      workers.benchmark("b")
+      _, out, = run_duel(workers)
+
+      assert_equal [format("  %-*s   0.0s n=", long.size, long), format("  %-*s   0.0s n=", long.size, "b")], out.lines[1, 2].map { |line| line[0, long.size + 12] }
+    end
+  end
+
+  # What a lane's thread raises is raised once every lane's thread has
+  # ended: one still starting workers would leave them running.
+  def test_every_lane_ends_before_an_error_is_raised
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    ended = []
+    started = Queue.new
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
+    slow = Object.new
+    slow.define_singleton_method(:compare) { |name| (started << true) && sleep(0.2) && (ended << name) && raise(ArgumentError, "another") }
+    error = assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b]) }
+
+    assert_equal "a bug", error.message
+    assert_equal 1, ended.size, "the slower lane's, ended too"
+  end
+
+  # Once a lane's thread fails, the others take no more benchmarks: what
+  # they'd measure would be thrown away as the run raises.
+  def test_no_more_taken_once_a_lane_fails
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    runner.define_singleton_method(:line, &:name)
+    taken = []
+    started = Queue.new
+    failing = Object.new
+    failing.define_singleton_method(:compare) { |*| started.pop && raise(ArgumentError, "a bug") }
+    slow = Object.new
+    slow.define_singleton_method(:compare) { |name| (taken << name) && (started << true) && sleep(0.1) && Duel::Result.new(name) }
+    assert_raises(ArgumentError) { runner.send(:measure_all, [failing, slow], %w[a b c d e f]) }
+
+    assert_equal %w[b], taken
+  end
+
   def test_other_errors_are_raised
     with_fake_workers do |workers|
       workers.benchmark("a")
       workers.fail("head-1", "setup", error: ArgumentError.new("a bug"))
 
-      capture_io { assert_raises(ArgumentError) { run_duel(workers) } }
+      _, err = capture_io { assert_raises(ArgumentError) { run_duel(workers) } }
+
+      assert_empty err, "raised, not reported as well"
+      assert Thread.report_on_exception, "only the lanes' threads'"
       assert_equal 6, workers.log.count { |_, op| op == "stop" }, "its lane stopped"
     end
   end
@@ -908,8 +996,9 @@ end
 class ConfirmTest < DuelTest
   cover "Duel::Runner*"
 
+  # Its results, in turn: :time_up for one cut short at the time limit.
   FakeLane = Struct.new(:results) do
-    def compare(_name) = results.shift
+    def compare(_name) = results.shift.tap { |result| raise Duel::TimeUp, "the run reached its time limit" if result == :time_up }
   end
 
   # A result with these verdicts: of CPU time, or by metric.
@@ -1026,11 +1115,10 @@ class ConfirmTest < DuelTest
   def test_a_measurement_notes_when_it_ended
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
     clock(runner, now: 5.0)
-    failing = Object.new
-    failing.define_singleton_method(:compare) { |_| raise Duel::Failed, "gone" }
 
-    assert_equal "Duel::Failed: gone", runner.send(:attempt, failing, "y").error
-    assert_equal({"x" => 5.0, "y" => 5.0}, runner.instance_variable_get(:@ended))
+    assert_equal "Duel::Failed: gone", runner.send(:attempt, "y") { raise Duel::Failed, "gone" }.error
+    assert_nil runner.send(:attempt, "z") { raise Duel::TimeUp, "the run reached its time limit" }, "cut short"
+    assert_equal({"x" => 5.0, "y" => 5.0, "z" => 5.0}, runner.instance_variable_get(:@ended))
   end
 
   # Past the run's time limit, a suspect is judged on the measurements it
@@ -1046,6 +1134,24 @@ class ConfirmTest < DuelTest
     assert_equal({"unmeasured" => [], "unconfirmed" => ["x"], "across" => false, "unimproved" => []}, @runner.cut_short)
     assert_equal "the run measured for longer than 0s, --time-limit: 1 benchmark judged without measuring every one again. " \
       "Raise --time-limit, or make the slowest benchmarks quicker to settle", @runner.cut_short_note
+  end
+
+  # A measurement again that reaches the time limit before it ends: the
+  # suspect is judged on the measurements it has.
+  def test_out_of_time_while_measuring_again
+    out = StringIO.new
+    lane = FakeLane.new([suspect("slower"), :time_up])
+    result = suspect("slower")
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: out)
+    clock(runner)
+    deadlines = []
+    stub(Duel::Lane, :open, ->(*, deadline:, &block) { (deadlines << deadline) && block.call(lane) }) { elsewhere { runner.send(:confirm, [result]) } }
+
+    assert_equal 1, result.confirmations.size
+    assert_equal %w[cpu], result.regressed
+    assert_includes out.string, "judged on 2 measurements: the run reached its time limit (1800s, --time-limit)\n"
+    assert_equal ["x"], runner.cut_short.fetch("unconfirmed")
+    assert_equal [999.0 + 1800] * 2, deadlines, "the run's"
   end
 
   # Out of time after a confirmation: judged on both measurements.
@@ -1151,7 +1257,7 @@ class ConfirmTest < DuelTest
 
   # A benchmark that looked faster, measured again as +verdicts+ say.
   def improve(*verdicts, out: StringIO.new, **overrides)
-    lane = FakeLane.new(verdicts.map { |v| suspect(v) })
+    lane = FakeLane.new(verdicts.map { |v| (v == :time_up) ? v : suspect(v) })
     result = suspect("faster")
     runner = @runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings(**overrides), tmpdir, out: out)
     stub(Duel::Lane, :open, ->(*, &block) { block.call(lane) }) { elsewhere { runner.send(:improve, [result]) } }
@@ -1201,6 +1307,16 @@ class ConfirmTest < DuelTest
     assert_equal %w[x], runner.cut_short.fetch("unimproved")
   end
 
+  # A measurement again that reaches the time limit before it ends: what
+  # it has isn't enough.
+  def test_out_of_time_while_measuring_it_again
+    result = improve("faster", :time_up, "faster")
+
+    assert_equal 1, result.rechecks.size
+    assert_empty result.improved
+    assert_equal %w[x], @runner.cut_short.fetch("unimproved")
+  end
+
   # Workers that won't start to measure it again: an error, so it didn't
   # improve, and the run goes on.
   def test_workers_that_wont_start_to_measure_it_again
@@ -1230,6 +1346,20 @@ class UnavailableTest < DuelTest
     Duel::Lane.define_singleton_method(:open, original)
   end
 
+  # Past the time limit, a regression isn't profiled: no workers start
+  # only to stop.
+  def test_no_profile_past_the_time_limit
+    result = Duel::Result.new("x")
+    result.n = 1
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings(time_limit: 1.0), tmpdir, out: StringIO.new)
+    runner.instance_variable_set(:@started, -1e9)
+    other = Duel::Result.new("y")
+    other.n = 1
+    stub(Duel::Lane, :open, ->(*, **) { flunk "workers started" }) { runner.send(:profile, [result, other]) }
+
+    assert_equal [{"unavailable" => "the run reached its time limit (1s, --time-limit)"}] * 2, [result.profile, other.profile]
+  end
+
   def test_a_regression_without_a_profile
     result = Duel::Result.new("x")
     result.n = 1
@@ -1248,6 +1378,11 @@ class UnavailableTest < DuelTest
     stub(Duel::Lane, :open, ->(*, **) { raise "refused" }) { elsewhere { runner.send(:profile, [result]) } }
 
     assert_equal({"unavailable" => "RuntimeError: refused"}, result.profile)
+    deadlines = []
+    clock = ->(*, deadline:, **) { (deadlines << deadline) && nil }
+    stub(Duel::Lane, :open, clock) { elsewhere { runner.send(:profile, [result]) } }
+
+    assert_equal [runner.send(:deadline)], deadlines, "the run's"
   end
 
   def test_profile_lines

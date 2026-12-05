@@ -209,22 +209,29 @@ module Duel
     def cut_short_note
       return unless cut_short
 
-      undone = [("#{Runner.count(@unmeasured.size, "benchmark")} not measured" unless @unmeasured.empty?),
-        ("#{Runner.count(@unconfirmed.size, "benchmark")} judged without measuring every one again" unless @unconfirmed.empty?),
+      undone = [("#{Runner.count(@unmeasured.size, kind)} not measured" unless @unmeasured.empty?),
+        ("#{Runner.count(@unconfirmed.size, kind)} judged without measuring every one again" unless @unconfirmed.empty?),
         ("across the board judged without measuring again" if @across_cut),
-        ("#{Runner.count(@unimproved.size, "benchmark")} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
+        ("#{Runner.count(@unimproved.size, kind)} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
       "the run measured for longer than #{limit_text}: #{undone.join(", ")}. Raise --time-limit, or make the slowest " \
-        "benchmarks quicker to settle"
+        "#{kind}s quicker to settle"
     end
+
+    # What the run measures, one of them: a benchmark (a rank's is a pair).
+    def kind = "benchmark"
 
     # Whether the run has measured for longer than its time limit
     # (Settings#time_limit). Then it starts nothing more: a benchmark it
     # hasn't measured is an error, unmeasured, and what looked worse is
     # judged on the measurements it has, without measuring it again. It
     # fails what still looks worse in all of them, so a run cut short
-    # never passes a regression it would have failed. Each measurement it
-    # started runs to its end.
-    def out_of_time?(at = monotonic) = at - @started > @settings.time_limit
+    # never passes a regression it would have failed. A measurement still
+    # going then stops after the sample it's taking (see Lane#initialize),
+    # and is as if it never started.
+    def out_of_time?(at = monotonic) = at > deadline
+
+    # When the run reaches its time limit, by the monotonic clock.
+    def deadline = @started + @settings.time_limit
 
     # The plugins the configuration used (Config#plugins), by name.
     def plugins = @config.plugins
@@ -243,12 +250,13 @@ module Duel
       @sides = prepare
       fit
       names, results = with_lanes do |lanes|
-        found = lanes.first.benchmarks.keys.grep(@settings.filter)
-        @benchmarks = lanes.first.benchmarks
+        first = lanes.first #: Lane
+        found = fit_names(first.benchmarks.keys.grep(@settings.filter))
+        @benchmarks = first.benchmarks
         @out.puts "Comparing #{Runner.count(found.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
           "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
           "#{(@settings.confidence * 100).round(1)}% interval above #{@settings.limit}, #{interval_over})"
-        rubies = @rubies = lanes.first.rubies
+        rubies = @rubies = first.rubies
         rubies.each { |side, ruby| @out.puts "  #{side} on #{ruby}" } if rubies.values.uniq.size > 1
         @out.puts "  with plugins #{plugins.join(", ")}" unless plugins.empty?
         [found, measure_all(lanes, found)]
@@ -275,6 +283,16 @@ module Duel
       least = (1..PROCESSES_CHECKED).find { |k| Lane.by_process?(k, @settings.confidence) }
       "over pairs: #{workers} of each version are too few for an interval over them" + (least ? ", which takes #{least}" : "")
     end
+
+    # The least width of a line's name (see #width).
+    NAME_WIDTH = 48
+
+    # The width of each line's name: NAME_WIDTH, or the longest name the
+    # run measures (a rank's pair's, say), so the lines' columns line up.
+    def width = @width || NAME_WIDTH
+
+    # Makes #width fit +names+, and returns them.
+    def fit_names(names) = names.tap { @width = [NAME_WIDTH, *names.map(&:size)].max }
 
     # The most workers of each version #interval_over looks at, for how
     # many it takes (more would take long to check, and longer to run).
@@ -383,33 +401,49 @@ module Duel
     def gigabytes(bytes) = format("%.1f", bytes.fdiv(1 << 30))
 
     def with_lanes
-      # @type var lanes: Array[Lane]
+      # @type var lanes: Array[Lane?]
       lanes = []
       @settings.jobs.times { lanes << open_lane }
       yield lanes
     ensure
-      lanes.each(&:stop)
+      # (A lane whose benchmark failed is gone: see #measure_all.)
+      lanes.compact.each(&:stop)
     end
 
     # The verdicts across the board. Those slower are measured again,
     # every benchmark, in fresh processes, and are confirmed if they're
-    # still slower.
+    # still slower. Where the run reaches its time limit before that
+    # measurement ends, they're judged on the one measurement: slower in
+    # it, so slower. (Judged on the benchmarks the second reached, they
+    # could pass where every benchmark is slower.)
     def judge_across(results, names)
       verdicts = across_of(results).verdicts
       slower = verdicts.select { |_, v| v.fetch("verdict") == "slower" }.keys
       return verdicts if slower.empty?
-
-      if out_of_time?
-        # (Judged on the one measurement: slower in it, so slower.)
-        @across_cut = true
-        @out.puts "\nSlower across the board in #{slower.join(", ")}, not measured again: the run reached its time limit (#{limit_text})"
-        slower.each { |metric| verdicts.fetch(metric)["confirmed"] = true }
-        return verdicts
-      end
+      return cut_across(verdicts, slower, "not measured again") if out_of_time?
 
       @out.puts "\nMeasuring every benchmark again, in fresh processes: slower across the board in #{slower.join(", ")}?"
-      again = across_of(with_lanes { |lanes| measure_all(lanes, names) }).verdicts
+      measured = @unmeasured.size
+      again = with_lanes { |lanes| measure_all(lanes, names) }
+      # (Each was measured once: not measured again isn't unmeasured.
+      # Every lane's thread has ended.)
+      if @unmeasured.size > measured
+        @unmeasured.pop(@unmeasured.size - measured)
+        return cut_across(verdicts, slower, "not all measured again")
+      end
+
+      again = across_of(again).verdicts
       slower.each { |metric| verdicts.fetch(metric)["confirmed"] = again.dig(metric, "verdict") == "slower" }
+      verdicts
+    end
+
+    # +verdicts+, with those +slower+ across the board confirmed, judged
+    # on the one measurement: the run reached its time limit, and the
+    # benchmarks were +what+.
+    def cut_across(verdicts, slower, what)
+      @across_cut = true
+      @out.puts "\nSlower across the board in #{slower.join(", ")}, #{what}: the run reached its time limit (#{limit_text})"
+      slower.each { |metric| verdicts.fetch(metric)["confirmed"] = true }
       verdicts
     end
 
@@ -418,38 +452,61 @@ module Duel
     # mutant:disable -- whether it's over workers is only how fast: results judged over pairs have no workers' medians to find
     def across_of(results) = Across.new(results, confidence: @settings.confidence, by_process: Lane.by_process?(@settings.processes, @settings.confidence))
 
-    def open_lane = Lane.new(@config, @settings, @sides)
+    def open_lane = Lane.new(@config, @settings, @sides, deadline:)
 
+    # Measures +names+, each lane taking the next in turn. A benchmark
+    # that fails is an error, and its lane's workers may be gone, so the
+    # lane's next benchmark gets new ones: where they won't start (one
+    # doesn't load within the timeout, say, on a runner busy with the
+    # other lanes), that benchmark is an error too, and the next tries
+    # again. Every lane's thread ends before what one raised is raised:
+    # one starting workers as the run ended would leave them running.
     def measure_all(lanes, names)
       queue = Queue.new(names.each_with_index)
       queue.close
       # @type var results: Array[Result]
       results = []
-      lanes.each_index.map do |i|
+      # (Once a thread fails, the others take no more: the run raises,
+      # and what they'd measure would be thrown away.)
+      failed = false
+      threads = lanes.each_index.map do |i|
         Thread.new do
-          while (name, index = queue.deq)
+          Thread.current.report_on_exception = false
+          while !failed && (name, index = queue.deq)
             if out_of_time?
               results[index] = unmeasured(name)
               next
             end
 
-            result = results[index] = attempt(lanes.fetch(i), name)
+            result = results[index] = attempt(name) { (lanes[i] ||= open_lane).compare(name) } || unmeasured(name)
             @out.print "#{line(result)}\n" # (in one write: other threads write too)
             next unless result.error
 
-            # Its workers may be gone: the next benchmark gets new ones.
-            lanes.fetch(i).stop
-            lanes[i] = open_lane
+            lanes.fetch(i)&.stop
+            lanes[i] = nil
           end
+        rescue Exception # rubocop:disable Lint/RescueException
+          failed = true
+          raise
         end
-      end.each(&:join)
+      end
+      threads.each do |thread|
+        thread.join
+      rescue Exception # rubocop:disable Lint/RescueException
+        nil # (raised by #value, once they're all done)
+      end
+      threads.each(&:value)
       results
     end
 
-    # Measures +name+ on +lane+, noting when the measurement ended (see
-    # #confirm).
-    def attempt(lane, name)
-      lane.compare(name)
+    # Measures +name+ as the block does (on a lane, started where it must
+    # be: a lane that won't start fails as a measurement does), noting
+    # when the measurement ended (see #confirm). Nil where the run reached
+    # its time limit before the measurement ended (TimeUp).
+    def attempt(name)
+      yield
+    rescue TimeUp
+      nil
     rescue Failed, SystemCallError, IOError => e
       errored(name, e)
     ensure
@@ -486,29 +543,37 @@ module Duel
     def confirm(suspects)
       return if suspects.empty?
 
-      @out.puts "\nMeasuring #{Runner.count(suspects.size, "benchmark")} that looked worse again, in fresh processes, " \
+      @out.puts "\nMeasuring #{suspected(suspects.size)} again, in fresh processes, " \
         "each #{@settings.confirm_gap.round}s or more after the last, up to #{CONFIRM} times each " \
         "(#{CONFIRM + 1} if what's slower differs, and once more for each too close to call):"
-      pending = suspects.select(&:confirming?)
+      # (Each looked worse in its one measurement so far, so it's confirming.)
+      pending = suspects
       pending = pending.select { |result| confirm_once(result) } until pending.empty?
     end
+
+    # Judges +result+ on the measurements it has (see #confirm_once): the
+    # run reached its time limit. Returns nil: it's measured no more.
+    def unconfirmed(result)
+      @unconfirmed << result.name
+      @out.puts format("  %-*s judged on %s: the run reached its time limit (%s)", width, result.name,
+        Runner.count(result.confirmations.size + 1, "measurement"), limit_text)
+    end
+
+    # +count+ suspects (see #confirm), as its report says them.
+    def suspected(count) = "#{Runner.count(count, "benchmark")} that looked worse"
 
     # Measures +result+ again, once its last measurement is
     # Settings#confirm_gap (CONFIRM_GAP) seconds behind (see #confirm), or
     # where the run would reach its time limit by then, judges it on what
-    # it has, at once. Returns whether it's to be measured again.
+    # it has, at once. Returns whether it's to be measured again (nil, not
+    # false, where it's judged on what it has).
     def confirm_once(result)
       at = [@ended.fetch(result.name) + @settings.confirm_gap, monotonic].max
-      if out_of_time?(at)
-        @unconfirmed << result.name
-        @out.puts format("  %-48s judged on %s: the run reached its time limit (%s)", result.name,
-          Runner.count(result.confirmations.size + 1, "measurement"), limit_text)
-        return false
-      end
+      return unconfirmed(result) if out_of_time?(at)
 
       seconds = at - monotonic
       sleep(seconds) if seconds.positive?
-      again = measure_again(result.name)
+      again = measure_again(result.name) or return unconfirmed(result)
       if again.error
         result.error = "looked worse (#{result.regressed.join(", ")}), and couldn't be measured again: #{again.error}"
         @out.puts line(again)
@@ -538,6 +603,10 @@ module Duel
             break
           end
           again = measure_again(result.name)
+          unless again
+            @unimproved << result.name
+            break
+          end
           @out.puts line(again)
           result.rechecks << again
         end
@@ -548,9 +617,10 @@ module Duel
     # A measurement of the benchmark +name+d again, from scratch, in fresh
     # processes: an error where it fails, or its workers won't start,
     # whatever raised (the blocks that prepare a worker may raise
-    # anything).
+    # anything), or nil where the run reached its time limit before it
+    # ended (see #attempt).
     def measure_again(name)
-      Lane.open(@config, @settings, @sides) { |lane| attempt(lane, name) }
+      Lane.open(@config, @settings, @sides, deadline:) { |lane| attempt(name) { lane.compare(name) } }
     rescue => e
       errored(name, e)
     end
@@ -559,9 +629,15 @@ module Duel
     # the frames whose share of the CPU grew the most (see Profile).
     def profile(regressed)
       regressed.each do |result|
+        # (Past the time limit, it starts no workers only to stop them.)
+        if out_of_time?
+          result.profile = {"unavailable" => "the run reached its time limit (#{limit_text})"}
+          next
+        end
+
         # (Measured, so with an n, since it regressed.)
         n = result.n #: Integer
-        profiles = Lane.open(@config, @settings, @sides, processes: 1) { |lane| lane.profile(result.name, n) }
+        profiles = Lane.open(@config, @settings, @sides, processes: 1, deadline:) { |lane| lane.profile(result.name, n) }
         result.profile = profiles ? Profile.new(profiles).to_h : {"unavailable" => Profile::UNAVAILABLE}
       rescue => e # (whatever a prepare block raises: see #measure_again)
         result.profile = {"unavailable" => "#{e.class}: #{e}"}
@@ -597,8 +673,8 @@ module Duel
     end
 
     def line(result)
-      return format("  %-48s skipped: %s", result.name, result.skipped) if result.skipped
-      return format("  %-48s error", result.name) if result.error
+      return format("  %-*s skipped: %s", width, result.name, result.skipped) if result.skipped
+      return format("  %-*s error", width, result.name) if result.error
 
       timed = result.timed.map do |metric, t|
         low, high = t.fetch("interval")
@@ -613,7 +689,7 @@ module Duel
           (unit(candidate, c) unless named)].compact.join(" ")
       end
       memory = result.memory&.then { |m| ["peak_memory #{Runner.mb(m.fetch("baseline"))}→#{Runner.mb(m.fetch("candidate"))}"] }
-      format("%s %-48s %5.1fs n=%-6d %s", result.worse.empty? ? " " : "!", result.name, result.seconds, result.n,
+      format("%s %-*s %5.1fs n=%-6d %s", result.worse.empty? ? " " : "!", width, result.name, result.seconds, result.n,
         (timed + counted + memory.to_a).join("  "))
     end
 

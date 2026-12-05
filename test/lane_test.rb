@@ -36,6 +36,33 @@ class LaneTest < DuelTest
   # Samples taken, as [label, n, runs, count].
   def samples(workers) = workers.requests("sample").map { |label, _, args| [label, *args.values_at(:n, :runs, :count)] }
 
+  # Past its deadline, a lane takes no sample: the measurement stops.
+  def test_its_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      run = settings
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      clock = 1000
+      taken = nil
+      l.define_singleton_method(:monotonic) { (clock += 1).tap { |now| taken ||= workers.requests("sample").size if now > 1010 } }
+      error = assert_raises(Duel::TimeUp) { l.compare("b") }
+      l.stop
+
+      assert_equal "the run reached its time limit", error.message
+      assert_same workers.ranks, l.ranks
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      l.define_singleton_method(:monotonic) { 1011 }
+
+      assert_equal "the run reached its time limit", assert_raises(Duel::TimeUp) { l.profile("b", 1) }.message
+      assert_empty workers.requests("profile"), "none past it"
+      l.stop
+
+      assert_operator taken, :positive?
+      assert_equal taken, workers.requests("sample").size, "none past it"
+      assert_equal workers.requests("setup").size, workers.requests("teardown").size, "torn down"
+    end
+  end
+
   def test_spawns_each_versions_workers_with_their_resources
     stopped = SharedList.new
     given = SharedList.new
@@ -189,13 +216,17 @@ class LaneTest < DuelTest
 
   def test_open_yields_the_lane_and_always_stops_it
     with_fake_workers do |workers|
-      assert_raises(RuntimeError) { Duel::Lane.open(config, settings, sides(settings), processes: 1) { raise "boom" } }
+      assert_raises(RuntimeError) { Duel::Lane.open(config, settings, sides(settings), processes: 1, deadline: 1.0) { raise "boom" } }
 
       assert_equal [%w[base-1 stop], %w[head-1 stop]], workers.log.sort, "(in any order: at once)"
-      assert_kind_of Duel::Lane, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l }
+      opened = Duel::Lane.open(config, settings, sides(settings), processes: 1, deadline: 5.0) { |l| l }
+
+      assert_kind_of Duel::Lane, opened
+      assert_in_delta 5.0, opened.instance_variable_get(:@deadline), 0, "its deadline"
+      assert_equal Float::INFINITY, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@deadline) }
       workers.fail("base-1", "new")
 
-      assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings)) { flunk } }
+      assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
     end
   end
 
@@ -270,6 +301,47 @@ class LaneTest < DuelTest
       assert_equal [%w[head-1 setup], %w[base-1 setup], %w[head-1 teardown]],
         workers.log.map { |l, op| [l, op] }.reject { |_, op| op == "stop" }
       assert_empty workers.requests("sample")
+    end
+  end
+
+  # A rank's pair whose later entry (the baseline's) can't be set up is
+  # broken, as one whose earlier entry can't: it fails, torn down.
+  def test_a_ranks_pair_the_baseline_cant_set_up_fails
+    with_fake_workers do |workers|
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"})
+      workers.fail("base-1", "setup", "b", error: Duel::Failed.new("base-1: LoadError: cannot load such file -- y"))
+      error = assert_raises(Duel::Failed) { compare(workers) }
+
+      assert_equal "base-1: LoadError: cannot load such file -- y", error.message
+      assert_equal [%w[head-1 setup], %w[base-1 setup], %w[head-1 teardown]],
+        workers.log.map { |l, op| [l, op] }.reject { |_, op| op == "stop" }
+    end
+  end
+
+  # A rank's pair is judged on its CPU time alone (an entry's other
+  # timings are no measure of the other's), against its rank's limit, or
+  # else the run's.
+  def test_a_ranks_pair_is_judged_on_its_cpu_time
+    with_fake_workers do |workers|
+      workers.metrics = [FakeWorkers::CPU, FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)]
+      {nil => [1.02, "slower"], 1.2 => [1.2, "same"]}.each do |limit, (judged, verdict)|
+        workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => limit, "cpu" => "thread"}) do |side, n, _|
+          {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000), "instructions" => n * 100_000}, "counted" => {}, "heap" => 0}
+        end
+        timed = compare(workers).first.timed
+
+        assert_equal %w[cpu], timed.keys, limit.inspect
+        assert_equal [1.1, judged, verdict], timed.fetch("cpu").values_at("median", "limit", "verdict"), limit.inspect
+      end
+      workers.benchmark("plain") { |_, n, _| {"timed" => {"cpu" => n * 100_000, "instructions" => n * 100_000}, "counted" => {}, "heap" => 0} }
+
+      assert_equal %w[cpu instructions], compare(workers, "plain").first.timed.keys.sort
+      workers.metrics = [FakeWorkers::CPU.merge("limit" => 1.15)]
+      workers.benchmark("b", rank: {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}) do |side, n, _|
+        {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
+      end
+
+      assert_equal [1.15, "same"], compare(workers).first.timed.fetch("cpu").values_at("limit", "verdict"), "CPU time's own, where the rank gives none"
     end
   end
 
@@ -491,6 +563,63 @@ class LaneTest < DuelTest
       workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 100_000, "steady" => 2000}, "counted" => {}, "heap" => 0} }
 
       assert_equal 1, compare(workers).first.n, "2000 units of 1000 ns"
+    end
+  end
+
+  # A sample of a rank's cases is sized by its quickest case (see
+  # Worker.mean_of), so each case's own time reaches the target, not by
+  # a case's mean.
+  def test_cases_sized_by_their_quickest_case
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
+
+      assert_equal 12, compare(workers).first.n, "the quickest case's 100 µs an iteration: 12 make 1.2 ms"
+    end
+  end
+
+  # A pair with cases is above its floors by its quickest case, not by a
+  # case's mean, which can be above them where a case is below.
+  def test_cases_below_their_floors_by_their_quickest_case
+    with_fake_workers do |workers|
+      # (Each iteration allocates the cap: one iteration a sample.)
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP}
+      end
+      result, = compare(workers)
+
+      assert_equal 1, result.n
+      assert_empty result.timed, "below its floor in its quickest case"
+    end
+  end
+
+  # A pair with cases keeps each entry's median of its slowest case.
+  def test_cases_keep_their_slowest_case
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "least" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal "slower", timed.fetch("verdict")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
+    end
+  end
+
+  # Judged by process too, a pair with cases keeps each entry's median of
+  # its slowest case: the median of each worker's medians.
+  def test_cases_slowest_judged_by_process
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers, processes: 5)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal 5, timed.fetch("processes")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
     end
   end
 
@@ -1106,7 +1235,7 @@ class LaneVersionsTest < DuelTest
     sides = {"baseline" => Duel::Side.new("baseline", "/b", "/ruby-b", {"V" => "b"}, "jruby"),
              "candidate" => Duel::Side.new("candidate", "/c", "/ruby-c", {"V" => "c"}, "ruby")}
     with_fake_workers do |workers|
-      Duel::Lane.open(config, settings(processes: 1), sides) { nil }
+      Duel::Lane.open(config, settings(processes: 1), sides, deadline: 1.0) { nil }
 
       assert_equal ["base-1", "/b", "/c"], workers.made.assoc("base-1").first(3)
       assert_equal({env: {"V" => "b", "R" => "base-1"}, ruby: "/ruby-b", engine: "jruby"},
@@ -1135,7 +1264,7 @@ class LaneVersionsTest < DuelTest
     with_fake_workers do |workers|
       dir = nil
       Duel::Lane.open(config, settings(processes: 2), {"baseline" => side.call("baseline", trees.fetch("b"), "jruby"),
-                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}) do
+                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}, deadline: 1.0) do
         dir = workers.made.assoc("head-1").fetch(3)
         envs = %w[base-1 head-1 head-2].map { |label| workers.made.assoc(label).last.fetch(:env) }
 
@@ -1151,7 +1280,7 @@ class LaneVersionsTest < DuelTest
 
       refute_path_exists dir, "gone with the lane"
       Duel::Lane.open(config, settings(processes: 1), {"baseline" => side.call("baseline", trees.fetch("d"), "ruby"),
-                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}) do
+                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}, deadline: 1.0) do
         assert_equal({"V" => "baseline"}, workers.made.reverse.assoc("base-1").last.fetch(:env), "none to copy")
       end
     end

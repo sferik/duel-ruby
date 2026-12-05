@@ -10,6 +10,7 @@ runner and every worker load it:
 ```ruby
 Duel.configure do |c|
   c.benchmarks = "perf/**/*_bench.rb"    # or a list of globs (default: duel/**/*_duel.rb)
+  c.ranks = "perf/**/*_rank.rb"          # duel_rank's files, which only `duel rank` loads (default: duel/**/*_rank.rb)
   c.watch = %w[lib ext]                  # the code a change must touch to be compared (a path, or a list)
   c.library = "my_gem"                   # required from each version (default: the gemspec's)
   c.build = "make"                       # for both versions (default: rake compile, with ext/)

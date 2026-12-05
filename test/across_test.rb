@@ -178,6 +178,24 @@ class AcrossConfirmTest < DuelTest
     assert_equal({"unmeasured" => [], "unconfirmed" => [], "across" => true, "unimproved" => []}, runner.cut_short)
   end
 
+  # Out of time while measuring every benchmark again: judged on the
+  # second measurement's benchmarks alone, they'd pass, so they're judged
+  # on the first, as though none were measured again. Each was measured
+  # once, so none is unmeasured, but those the first didn't measure.
+  def test_confirmed_when_out_of_time_measuring_again
+    runner = runner(nil)
+    runner.define_singleton_method(:measure_all) do |_, names|
+      names.each_with_index.map { |name, i| i.even? ? AcrossTest.allocate.result(name, {"cpu" => 1.0}) : send(:unmeasured, name) }
+    end
+    runner.instance_variable_get(:@unmeasured) << "b10" # (by the first measurement)
+    verdicts = elsewhere { runner.send(:judge_across, results(1.02), Array.new(10) { |i| "b#{i}" }) }
+
+    assert verdicts.fetch("cpu").fetch("confirmed")
+    assert_includes @out.string, "\nSlower across the board in cpu, not all measured again: the run reached its time limit " \
+      "(1800s, --time-limit)\n"
+    assert_equal({"unmeasured" => %w[b10], "unconfirmed" => [], "across" => true, "unimproved" => []}, runner.cut_short)
+  end
+
   def test_cleared_when_not
     runner = runner(results(1.0))
     verdicts = elsewhere { runner.send(:judge_across, results(1.02), %w[b0]) }

@@ -52,7 +52,8 @@ are slow, split it into smaller benchmarks.
 ## The run reached its time limit
 
 A run measures for two hours at most (`--time-limit`). Past that, Duel
-starts no more measurements: it fails the benchmarks it hasn't measured,
+starts no more measurements, and stops one that's still going after the
+sample that it's taking: it fails the benchmarks it hasn't measured,
 and judges each benchmark that looked worse on the measurements it has.
 The report starts the list of what it left undone with `TIME LIMIT`.
 

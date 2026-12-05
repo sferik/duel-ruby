@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `duel_rank` and `duel rank`, to check an order that your code claims,
+  fastest first, such as a list of backends it prefers: `duel rank`
+  measures each entry against every later one, in one tree, and fails
+  if a later one is faster than an earlier one, by more than the limit
+  (CPU time's, or the rank's own `limit:`), as surely as `duel` fails a
+  regression, confirmed from scratch in fresh processes. A pair is
+  judged on its CPU time alone, the benchmark thread's, or with
+  `cpu: :process` the whole process's. Ranks go in files of their own
+  (`c.ranks`, `duel/**/*_rank.rb` by default), which only `duel rank`
+  loads, and it loads no others. `skip:` leaves out an entry that this
+  Ruby can't run, and says why, once. `cases:` runs every case in each
+  sample and judges an entry by the geometric mean of the cases' CPU
+  times, so that each case counts the same, with each sample sized so
+  that its quickest case alone takes long enough to measure. `duel rank` says which pairs
+  have an iteration so long that they take much longer than they need
+  to. It writes its report with `--markdown` and `--json` (with
+  `"kind": "rank"`), and to the job's summary on GitHub Actions, but
+  sets no step outputs, so it comments on nothing and leaves a `duel`
+  run's outputs in the same job alone.
+  See [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
 - `c.comment = :changes` comments on a pull request when a benchmark
   failed, Duel couldn't compare, or the run passed with a benchmark
   faster, and `c.comment = :improvements` only when it passed with a
@@ -18,6 +38,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `:never`), and the last comment is never stale. The Duel job has a
   new output, `faster` (on GitLab CI, `DUEL_FASTER`), which the
   workflows that `duel init` writes pass on to `duel comment`.
+
+### Fixed
+
+- A run's time limit (`--time-limit`) bounds the measurements that are
+  still going when it's reached: each one stops after the sample it's
+  taking, as if it hadn't started. Before, each ran to its end, so a run
+  whose benchmarks took hours each (a pair with seconds-long iterations,
+  on a busy runner) could run for hours past its limit.
+- Where a benchmark failed and the workers for the next one wouldn't
+  start (one didn't load within `--timeout`, say), the run stopped,
+  reported nothing it had measured, and left the other lanes' workers
+  that were still loading running. Now that benchmark is an error, the
+  next one tries again, and a worker that's stopped before it says
+  hello is killed.
+- A benchmark's name longer than 48 characters no longer pushes its
+  line's columns out of line with the others.
 
 ## [0.3.2] - 2026-12-02
 

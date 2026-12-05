@@ -5,7 +5,8 @@ module Duel
     # A timed metric's verdict, and each version's (the median of its
     # samples).
     type timed = { "median" => Float, "limit" => Float, "across" => bool, "unit" => String?, "plural" => String?, "interval" => Array[Float]?, "pairs" => Integer,
-                   ?"processes" => Integer, "verdict" => String, "baseline" => Metric::value, "candidate" => Metric::value }
+                   ?"processes" => Integer, "verdict" => String, "baseline" => Metric::value, "candidate" => Metric::value,
+                   ?"longest" => { "baseline" => Metric::value, "candidate" => Metric::value } }
 
     # Each worker's median of a measure judged by process, by version,
     # and its lane's number.

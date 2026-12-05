@@ -9,7 +9,7 @@ class WorkerProcessTest < DuelTest
   cover "Duel::WorkerProcess*"
   hangs_after 5
 
-  HELLO = {"benchmarks" => [{"name" => "a", "n" => 1}, {"name" => "b", "n" => 2}], "metrics" => [{"name" => "cpu"}],
+  HELLO = {"benchmarks" => [{"name" => "a", "n" => 1}, {"name" => "b", "n" => 2}], "ranks" => {"r" => {"order" => %w[x y], "left_out" => {}}}, "metrics" => [{"name" => "cpu"}],
            "memory" => true, "profiler" => false, "jit" => nil, "ruby" => "ruby 9.9", "extensions" => {"x.so" => "/x.so"}, "twice" => {"y.so" => ["/a/y.so", "/b/y.so"]},
            "gem_dirs" => ["/gems/"]}.freeze
 
@@ -95,6 +95,7 @@ class WorkerProcessTest < DuelTest
     assert_equal File.expand_path("../lib", __dir__), Duel::WorkerProcess::LIB
     assert_equal "head-1", worker.label
     assert_equal({"a" => {"name" => "a", "n" => 1}, "b" => {"name" => "b", "n" => 2}}, worker.benchmarks)
+    assert_equal({"r" => {"order" => %w[x y], "left_out" => {}}}, worker.ranks)
     assert_equal [{"name" => "cpu"}], worker.metrics
     assert_equal [true, false, nil], [worker.memory, worker.profiler, worker.jit]
     assert_equal ["ruby 9.9", {"x.so" => "/x.so"}, {"y.so" => ["/a/y.so", "/b/y.so"]}, ["/gems/"]],
@@ -265,6 +266,31 @@ class WorkerProcessTest < DuelTest
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2
     refute_predicate @waiters.first, :alive?, "killed, and waited for"
     assert_empty Dir.children(@dir)
+  end
+
+  # One whose start is stopped by what raises nothing (its thread killed,
+  # as the run ends) is killed: left loading, it would go on.
+  def test_a_worker_whose_start_is_stopped
+    starting = Thread.new { worker_process(hello: nil) }
+    Thread.pass until @waiters.any?
+    starting.kill.join
+
+    assert @waiters.first.join(4), "killed, and waited for"
+    assert_empty Dir.children(@dir), "its socket is gone"
+  end
+
+  # One that connects, then fails before it says hello, is killed, and
+  # its connection closed: no lane has it to close.
+  def test_a_worker_that_connects_but_doesnt_say_hello
+    done = []
+    socket = Object.new.tap { |o| o.define_singleton_method(:close) { done << :closed } }
+    worker = Duel::WorkerProcess.allocate
+    worker.instance_variable_set(:@child, Object.new.tap { |o| o.define_singleton_method(:kill) { done << :killed } })
+    worker.define_singleton_method(:accept) { |*| socket }
+    worker.define_singleton_method(:read) { raise Duel::Failed, "head-1 worker exited" }
+
+    assert_raises(Duel::Failed) { worker.send(:greeted, nil, nil) }
+    assert_equal %i[killed closed], done
   end
 
   # Stopping, with any kill seen.
