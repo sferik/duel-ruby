@@ -36,6 +36,10 @@ module Duel
     # their real paths, in the order they loaded.
     def self.twice: (Array[String] features, ?Array[String] load_path, ?Hash[String, String] from) -> Hash[String, Array[String]]
 
+    # The directories that name what was loaded twice: the load path,
+    # and the candidate's lib/.
+    def self.named_from: (?Array[String] load_path, ?String root) -> Array[String]
+
     # The native extensions loaded, by feature, at their real paths.
     def self.loaded: (Array[String] features, Array[String] load_path, Hash[String, String] copies) -> Hash[String, Array[String]]
 
