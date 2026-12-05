@@ -614,6 +614,28 @@ class CLITest < DuelTest
     end
   end
 
+  # A rank whose skip: left one entry has no pair, and the reports say
+  # what it left out, and why.
+  def test_nothing_to_rank_but_what_was_left_out
+    json = File.join(tmpdir, "rank.json")
+    markdown = File.join(tmpdir, "rank.md")
+    with_fake_workers do |workers|
+      workers.ranks = {"r" => {"order" => %w[x y z], "left_out" => {"y" => "it doesn't load here", "z" => "no"}}}
+
+      assert_equal 0, rank_with(workers, "--json", json, "--markdown", markdown).first
+      assert_includes @out.string, "  r leaves y out: it doesn't load here\n"
+      assert_equal "### ⬜ Duel: nothing to rank\n\nno rank (duel\\_rank) has a pair to rank\n" \
+        "\n- `r` leaves `y` out: it doesn't load here\n- `r` leaves `z` out: no\n", File.read(markdown)
+      assert_equal [0, "duel: no rank (duel_rank) has a pair to rank",
+        [{"rank" => "r", "entry" => "y", "reason" => "it doesn't load here"}, {"rank" => "r", "entry" => "z", "reason" => "no"}]],
+        JSON.parse(File.read(json)).values_at("exit", "message", "left_out")
+      workers.ranks = {}
+
+      assert_equal 0, rank_with(workers, "--markdown", markdown).first
+      assert_equal "### ⬜ Duel: nothing to rank\n\nno rank (duel\\_rank) has a pair to rank\n", File.read(markdown), "no list"
+    end
+  end
+
   # A baseline, or --force, is duel's, not duel rank's, which ranks one
   # tree: one given as an option is a mistake. The environment's
   # (DUEL_BASE, DUEL_FORCE) are left out: a job that runs duel too may

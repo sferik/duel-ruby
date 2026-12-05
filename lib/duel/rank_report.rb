@@ -18,11 +18,21 @@ module Duel
                 "not timed" => "not_timed"}.freeze
 
     # A run that didn't rank: +status+ ("nothing_to_compare", or
-    # "error"), its +exit+ status, and +message+, what it said.
-    def self.note(status, exit, message, settings)
+    # "error"), its +exit+ status, +message+, what it said, and what its
+    # ranks left out (see Ranking#left_out: a rank whose skip: left too
+    # few entries for a pair has none to rank).
+    def self.note(status, exit, message, settings, left_out = [])
       none = [] #: Array[JSONReport::value]
       JSONReport.head(status, exit, nil, message, settings).merge("kind" => "rank", "seconds" => nil, "root" => nil, "ruby" => nil,
-        "pairs" => none, "left_out" => none, "cut_short" => nil)
+        "pairs" => none, "left_out" => left_out, "cut_short" => nil)
+    end
+
+    # What +left_out+ (see Ranking#left_out) says in Markdown: an item of
+    # a list for each, each starting a line.
+    def self.left_out(left_out)
+      left_out.map do |left|
+        "\n- #{Summary.code(left.fetch("rank"))} leaves #{Summary.code(left.fetch("entry"))} out: #{Summary.escape(left.fetch("reason"))}"
+      end
     end
 
     # +ranking+ ran, and made +results+, as +settings+ say, and exits with
@@ -47,9 +57,7 @@ module Duel
         (Runner.count(errors, "error") if errors.positive?)].compact
       heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: no pair out of order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
       cut_short = @ranking.cut_short_note&.then { |note| "\n\n**Time limit:** #{note}" }
-      left_out = @ranking.left_out.map do |left|
-        "\n- #{Summary.code(left.fetch("rank"))} leaves #{Summary.code(left.fetch("entry"))} out: #{Summary.escape(left.fetch("reason"))}"
-      end
+      left_out = RankReport.left_out(@ranking.left_out)
       rows = @results.map { |result| row(result) }
       "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}#{"\n" unless left_out.empty?}" \
         "#{left_out.join}\n\n" \

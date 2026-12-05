@@ -199,12 +199,25 @@ module Duel
       Baseline.build(config, settings.candidate_dir || config.root, "the tree")
       ranking = Ranking.new(config, settings, out: @out)
       results = ranking.run
-      return nothing("nothing to rank", "no rank (duel_rank) has a pair to rank#{" that matches --filter" unless settings.filter.source.empty?}") if results.empty?
+      return nothing_to_rank(ranking, settings) if results.empty?
 
       status = ranking.passed?(results) ? 0 : 1
       report = RankReport.new(ranking, results, settings: settings, exit: status)
       publish(-> { report.markdown }, -> { report.to_h })
       status
+    end
+
+    # Says there's nothing to rank, and why, and what +ranking+'s ranks
+    # left out (a rank whose skip: left one entry has no pair), and
+    # passes. (A rank comments on nothing: see #outputs.)
+    def nothing_to_rank(ranking, settings)
+      why = "no rank (duel_rank) has a pair to rank#{" that matches --filter" unless settings.filter.source.empty?}"
+      @out.puts "duel: #{why}"
+      left_out = ranking.left_out
+      items = RankReport.left_out(left_out)
+      publish(-> { Summary.note(Summary::NEUTRAL_MARK, "nothing to rank", why) + items.join + ("\n" unless items.empty?).to_s },
+        -> { RankReport.note("nothing_to_compare", 0, "duel: #{why}", settings, left_out) })
+      0
     end
 
     # `duel base`: prints the commit a run given +argv+ (a run's options:

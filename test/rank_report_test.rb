@@ -162,5 +162,8 @@ class RankReportTest < DuelTest
                   "message" => "duel: oops", "settings" => Duel::JSONReport.head("x", 0, nil, nil, settings).fetch("settings"), "kind" => "rank",
                   "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "left_out" => [], "cut_short" => nil},
       Duel::RankReport.note("error", 2, "duel: oops", settings))
+    left_out = [{"rank" => "r", "entry" => "y", "reason" => "no"}]
+
+    assert_equal left_out, Duel::RankReport.note("nothing_to_compare", 0, "duel: none", settings, left_out).fetch("left_out")
   end
 end

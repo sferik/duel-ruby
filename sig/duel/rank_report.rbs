@@ -6,7 +6,10 @@ module Duel
     VERDICTS: Hash[String, String]
 
     # A run that didn't rank.
-    def self.note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
+    def self.note: (String status, Integer exit, String message, Settings settings, ?Array[Ranking::left] left_out) -> JSONReport::report
+
+    # What +left_out+ says in Markdown: an item of a list for each.
+    def self.left_out: (Array[Ranking::left] left_out) -> Array[String]
 
     @ranking: Ranking
     @results: Array[Result]
