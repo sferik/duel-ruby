@@ -314,6 +314,9 @@ module Duel
 
     def profile: (Array[Result] regressed) -> void
 
+    # A profile the run reached its time limit before it took.
+    def out_of_time_profile: () -> { "unavailable" => String }
+
     def report: (Array[Result] results, Float seconds) -> void
 
     def line: (Result result) -> String

@@ -631,7 +631,7 @@ module Duel
       regressed.each do |result|
         # (Past the time limit, it starts no workers only to stop them.)
         if out_of_time?
-          result.profile = {"unavailable" => "the run reached its time limit (#{limit_text})"}
+          result.profile = out_of_time_profile
           next
         end
 
@@ -639,10 +639,15 @@ module Duel
         n = result.n #: Integer
         profiles = Lane.open(@config, @settings, @sides, processes: 1, deadline:) { |lane| lane.profile(result.name, n) }
         result.profile = profiles ? Profile.new(profiles).to_h : {"unavailable" => Profile::UNAVAILABLE}
+      rescue TimeUp # (the run reached its time limit while its workers started)
+        result.profile = out_of_time_profile
       rescue => e # (whatever a prepare block raises: see #measure_again)
         result.profile = {"unavailable" => "#{e.class}: #{e}"}
       end
     end
+
+    # A profile the run reached its time limit before it took.
+    def out_of_time_profile = {"unavailable" => "the run reached its time limit (#{limit_text})"}
 
     def report(results, seconds)
       regressed = results.reject { |r| r.regressed.empty? }

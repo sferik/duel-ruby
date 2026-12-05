@@ -1360,6 +1360,18 @@ class UnavailableTest < DuelTest
     assert_equal [{"unavailable" => "the run reached its time limit (1s, --time-limit)"}] * 2, [result.profile, other.profile]
   end
 
+  # One that reaches the time limit as its workers start says so, as one
+  # past it does.
+  def test_a_profile_cut_short_by_the_time_limit
+    result = Duel::Result.new("x")
+    result.n = 1
+    late = Object.new
+    late.define_singleton_method(:profile) { |*| raise Duel::TimeUp, "the run reached its time limit" }
+    runner_with_lane(late) { |runner| elsewhere { runner.send(:profile, [result]) } }
+
+    assert_equal({"unavailable" => "the run reached its time limit (#{settings.time_limit.round}s, --time-limit)"}, result.profile)
+  end
+
   def test_a_regression_without_a_profile
     result = Duel::Result.new("x")
     result.n = 1
