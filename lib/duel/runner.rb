@@ -298,23 +298,40 @@ module Duel
     # many it takes (more would take long to check, and longer to run).
     PROCESSES_CHECKED = 20
 
-    # Each version, prepared once for the run, before any of its workers
-    # start: its Ruby found (Config#ruby, or --ruby), and its
-    # Config#prepare(:version) blocks run, each given a Resource (named for
-    # the version) whose processes stop when the run ends. Its workers
-    # are told the kind of run (#mode) and their side (see Duel.mode and
-    # Duel.side).
+    # Each side (see #sides), prepared once for the run, before any of
+    # its workers start: its Ruby found (its own, or Config#ruby, or
+    # --ruby), and its Config#prepare(:version) blocks run, each given a
+    # Resource (named for the side) whose processes stop when the run
+    # ends. Its workers are told the kind of run (#mode) and their side
+    # (see Duel.mode and Duel.side).
     def prepare
       choice = @settings.ruby || @config.ruby
-      Side.unprepared(@config, @settings, @base_root).transform_values do |side|
-        side.ruby = Rubies.find(choice, side.root, side.name)
-        side.env = Rubies.environment(side.ruby)
+      given = sides
+      raise Error, "a run's sides are #{Side::LABELS.keys.join(" and ")}, not #{given.keys.join(", ")}" unless given.keys.sort == Side::LABELS.keys
+
+      given.to_h do |name, side|
+        raise Error, "the #{name} side is named #{side.name.inspect}" unless side.name == name
+
+        side.ruby = Rubies.find(side.ruby || choice, side.root, side.name)
+        side.env = Rubies.environment(side.ruby).merge(side.env.to_h)
         side.engine = Rubies.engine(side.ruby)
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
         side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
-        side
+        [name, side]
       end
+    end
+
+    # What each side of the run measures, by name: "baseline" and
+    # "candidate", each a Side of its tree (+root+), and where it gives
+    # them, its own Ruby (+ruby+, a choice as Config#ruby takes, over the
+    # run's) and more of its environment (+env+). `duel`'s are the
+    # baseline's tree and the candidate's. A kind of run that measures
+    # something else on each side gives its own, as `duel rank` gives one
+    # tree twice (see Ranking#initialize).
+    def sides
+      {"baseline" => Side.new("baseline", File.expand_path(@base_root)),
+       "candidate" => Side.new("candidate", File.expand_path(@settings.candidate_dir || @config.root))}
     end
 
     # The kind of run it is (see Duel.mode), whose files its workers load:

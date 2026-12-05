@@ -549,6 +549,60 @@ class RunnerTest < DuelTest
     end
   end
 
+  # A kind of run gives its own sides (Runner#sides): here, one tree on
+  # two Rubies, the baseline's its own and the candidate's the run's,
+  # each with more of its environment, under what Duel sets.
+  class TwoRubies < Duel::Runner
+    attr_writer :given
+
+    def sides = @given
+  end
+
+  def test_sides_of_its_own
+    ruby = fake_command(File.join(tmpdir, "bin", "ruby"), "")
+    runner = TwoRubies.new(Duel::Config.new(candidate), settings, "/unused", out: StringIO.new)
+    runner.given = {"candidate" => Duel::Side.new("candidate", candidate, nil, {"X" => "1"}),
+                    "baseline" => Duel::Side.new("baseline", candidate, ruby, {"DUEL_SIDE" => "theirs", "Y" => "2"})}
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      elsewhere { runner.run }
+
+      assert_equal({env: Duel::Rubies.environment(ruby).merge("Y" => "2", "DUEL_MODE" => "duel", "DUEL_SIDE" => "base"), ruby:, root: candidate},
+        workers.made.assoc("base-1").then { |made| made.last.slice(:env, :ruby).merge(root: made[1]) })
+      assert_equal({env: {"X" => "1", "DUEL_MODE" => "duel", "DUEL_SIDE" => "head"}, ruby: RbConfig.ruby},
+        workers.made.assoc("head-1").last.slice(:env, :ruby))
+    end
+  end
+
+  # A run's sides are the baseline and the candidate, each named for
+  # itself: any others fail, saying so.
+  def test_sides_misnamed
+    runner = TwoRubies.new(Duel::Config.new(candidate), settings, "/unused", out: StringIO.new)
+    runner.given = {"baseline" => Duel::Side.new("baseline", candidate)}
+    error = assert_raises(Duel::Error) { runner.run }
+
+    assert_equal "a run's sides are baseline and candidate, not baseline", error.message
+    runner.given = {"baseline" => Duel::Side.new("candidate", candidate), "candidate" => Duel::Side.new("candidate", candidate)}
+    error = assert_raises(Duel::Error) { runner.run }
+
+    assert_equal 'the baseline side is named "candidate"', error.message
+    runner.given = %w[baseline candidate x].to_h { |name| [name, Duel::Side.new(name, candidate)] }
+
+    assert_equal "a run's sides are baseline and candidate, not baseline, candidate, x", assert_raises(Duel::Error) { runner.run }.message
+  end
+
+  # `duel`'s sides are the baseline's tree and the candidate's, on the
+  # run's Ruby.
+  def test_duels_sides
+    runner = Duel::Runner.new(Duel::Config.new(candidate), settings, File.join(tmpdir, "base"), out: StringIO.new)
+
+    assert_equal({"baseline" => Duel::Side.new("baseline", File.join(tmpdir, "base")), "candidate" => Duel::Side.new("candidate", candidate)},
+      runner.send(:sides))
+    runner = Duel::Runner.new(Duel::Config.new(candidate), settings(candidate_dir: "elsewhere"), "base", out: StringIO.new)
+
+    assert_equal [File.expand_path("base"), File.expand_path("elsewhere")], runner.send(:sides).values.map(&:root)
+  end
+
   # A version's preparations wait as long as the run's timeout, and two
   # that set a variable differently fail, naming the version.
   def test_preparations_that_fail
