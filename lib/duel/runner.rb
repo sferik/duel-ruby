@@ -243,12 +243,13 @@ module Duel
       @sides = prepare
       fit
       names, results = with_lanes do |lanes|
-        found = lanes.first.benchmarks.keys.grep(@settings.filter)
-        @benchmarks = lanes.first.benchmarks
+        first = lanes.first #: Lane
+        found = first.benchmarks.keys.grep(@settings.filter)
+        @benchmarks = first.benchmarks
         @out.puts "Comparing #{Runner.count(found.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
           "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
           "#{(@settings.confidence * 100).round(1)}% interval above #{@settings.limit}, #{interval_over})"
-        rubies = @rubies = lanes.first.rubies
+        rubies = @rubies = first.rubies
         rubies.each { |side, ruby| @out.puts "  #{side} on #{ruby}" } if rubies.values.uniq.size > 1
         @out.puts "  with plugins #{plugins.join(", ")}" unless plugins.empty?
         [found, measure_all(lanes, found)]
@@ -383,12 +384,13 @@ module Duel
     def gigabytes(bytes) = format("%.1f", bytes.fdiv(1 << 30))
 
     def with_lanes
-      # @type var lanes: Array[Lane]
+      # @type var lanes: Array[Lane?]
       lanes = []
       @settings.jobs.times { lanes << open_lane }
       yield lanes
     ensure
-      lanes.each(&:stop)
+      # (A lane whose benchmark failed is gone: see #measure_all.)
+      lanes.compact.each(&:stop)
     end
 
     # The verdicts across the board. Those slower are measured again,
@@ -420,36 +422,56 @@ module Duel
 
     def open_lane = Lane.new(@config, @settings, @sides)
 
+    # Measures +names+, each lane taking the next in turn. A benchmark
+    # that fails is an error, and its lane's workers may be gone, so the
+    # lane's next benchmark gets new ones: where they won't start (one
+    # doesn't load within the timeout, say, on a runner busy with the
+    # other lanes), that benchmark is an error too, and the next tries
+    # again. Every lane's thread ends before what one raised is raised:
+    # one starting workers as the run ended would leave them running.
     def measure_all(lanes, names)
       queue = Queue.new(names.each_with_index)
       queue.close
       # @type var results: Array[Result]
       results = []
-      lanes.each_index.map do |i|
+      # (Once a thread fails, the others take no more: the run raises,
+      # and what they'd measure would be thrown away.)
+      failed = false
+      threads = lanes.each_index.map do |i|
         Thread.new do
-          while (name, index = queue.deq)
+          Thread.current.report_on_exception = false
+          while !failed && (name, index = queue.deq)
             if out_of_time?
               results[index] = unmeasured(name)
               next
             end
 
-            result = results[index] = attempt(lanes.fetch(i), name)
+            result = results[index] = attempt(name) { (lanes[i] ||= open_lane).compare(name) }
             @out.print "#{line(result)}\n" # (in one write: other threads write too)
             next unless result.error
 
-            # Its workers may be gone: the next benchmark gets new ones.
-            lanes.fetch(i).stop
-            lanes[i] = open_lane
+            lanes.fetch(i)&.stop
+            lanes[i] = nil
           end
+        rescue Exception # rubocop:disable Lint/RescueException
+          failed = true
+          raise
         end
-      end.each(&:join)
+      end
+      threads.each do |thread|
+        thread.join
+      rescue Exception # rubocop:disable Lint/RescueException
+        nil # (raised by #value, once they're all done)
+      end
+      threads.each(&:value)
       results
     end
 
-    # Measures +name+ on +lane+, noting when the measurement ended (see
-    # #confirm).
-    def attempt(lane, name)
-      lane.compare(name)
+    # Measures +name+ as the block does (on a lane, started where it must
+    # be: a lane that won't start fails as a measurement does), noting
+    # when the measurement ended (see #confirm).
+    def attempt(name)
+      yield
     rescue Failed, SystemCallError, IOError => e
       errored(name, e)
     ensure
@@ -551,7 +573,7 @@ module Duel
     # whatever raised (the blocks that prepare a worker may raise
     # anything).
     def measure_again(name)
-      Lane.open(@config, @settings, @sides) { |lane| attempt(lane, name) }
+      Lane.open(@config, @settings, @sides) { |lane| attempt(name) { lane.compare(name) } }
     rescue => e
       errored(name, e)
     end

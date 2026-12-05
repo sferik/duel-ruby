@@ -245,7 +245,7 @@ module Duel
     # +bytes+ in gigabytes, to a tenth.
     def gigabytes: (Integer bytes) -> String
 
-    def with_lanes: [T] () { (Array[Lane] lanes) -> T } -> T
+    def with_lanes: [T] () { (Array[Lane?] lanes) -> T } -> T
 
     def judge_across: (Array[Result] results, Array[String] names) -> Hash[String, Across::verdict]
 
@@ -254,10 +254,10 @@ module Duel
 
     def open_lane: () -> Lane
 
-    def measure_all: (Array[Lane] lanes, Array[String] names) -> Array[Result]
+    def measure_all: (Array[Lane?] lanes, Array[String] names) -> Array[Result]
 
-    # Measures +name+ on +lane+, noting when the measurement ended.
-    def attempt: (Lane lane, String name) -> Result
+    # Measures +name+ as the block does, noting when the measurement ended.
+    def attempt: (String name) { () -> Result } -> Result
 
     def errored: (String name, Exception error) -> Result
 

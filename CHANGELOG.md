@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new output, `faster` (on GitLab CI, `DUEL_FASTER`), which the
   workflows that `duel init` writes pass on to `duel comment`.
 
+### Fixed
+
+- Where a benchmark failed and the workers for the next one wouldn't
+  start (one didn't load within `--timeout`, say), the run stopped,
+  reported nothing it had measured, and left the other lanes' workers
+  that were still loading running. Now that benchmark is an error, the
+  next one tries again, and a worker that's stopped before it says
+  hello is killed.
+
 ## [0.3.2] - 2026-12-02
 
 ### Added

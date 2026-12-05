@@ -64,8 +64,7 @@ module Duel
       @child = Spawn::STARTER.started(worker_env, [*Rubies.launch(ruby, engine, worker_env),
         *WorkerProcess.load_path(ruby).flat_map { |lib| ["-I", lib] }, "-r", "duel/worker", "-e", "Duel::Worker.main(*ARGV)", root,
         candidate_root, control, *[config_path].compact], close_others: true)
-      @socket = accept(server, control)
-      hello = read
+      hello = greeted(server, control)
       @benchmarks = hello.fetch("benchmarks").to_h { |b| [b.fetch("name"), b] }
       @metrics = hello.fetch("metrics")
       @memory = hello.fetch("memory")
@@ -114,6 +113,22 @@ module Duel
     end
 
     private
+
+    # What the worker says first (see Worker#hello), once it has loaded
+    # and connected to +server+ (see #accept). One that doesn't get that
+    # far is killed, whatever stopped it (its thread killed as the run
+    # ended, say, which raises nothing): left loading, it would go on, and
+    # fail to connect to a socket that's gone. Its connection, where it
+    # made one, is closed: no lane has it to close (see Lane#stop).
+    def greeted(server, address)
+      @socket = accept(server, address)
+      read.tap { @greeted = true }
+    ensure
+      unless @greeted
+        @child.kill
+        @socket&.close
+      end
+    end
 
     # The worker's connection, once it has loaded (or Failed if it died,
     # or took too long, first), to +server+, at +address+ (see Control).

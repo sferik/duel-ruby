@@ -267,6 +267,31 @@ class WorkerProcessTest < DuelTest
     assert_empty Dir.children(@dir)
   end
 
+  # One whose start is stopped by what raises nothing (its thread killed,
+  # as the run ends) is killed: left loading, it would go on.
+  def test_a_worker_whose_start_is_stopped
+    starting = Thread.new { worker_process(hello: nil) }
+    Thread.pass until @waiters.any?
+    starting.kill.join
+
+    assert @waiters.first.join(4), "killed, and waited for"
+    assert_empty Dir.children(@dir), "its socket is gone"
+  end
+
+  # One that connects, then fails before it says hello, is killed, and
+  # its connection closed: no lane has it to close.
+  def test_a_worker_that_connects_but_doesnt_say_hello
+    done = []
+    socket = Object.new.tap { |o| o.define_singleton_method(:close) { done << :closed } }
+    worker = Duel::WorkerProcess.allocate
+    worker.instance_variable_set(:@child, Object.new.tap { |o| o.define_singleton_method(:kill) { done << :killed } })
+    worker.define_singleton_method(:accept) { |*| socket }
+    worker.define_singleton_method(:read) { raise Duel::Failed, "head-1 worker exited" }
+
+    assert_raises(Duel::Failed) { worker.send(:greeted, nil, nil) }
+    assert_equal %i[killed closed], done
+  end
+
   # Stopping, with any kill seen.
   def stop(worker, **options)
     kills = []
