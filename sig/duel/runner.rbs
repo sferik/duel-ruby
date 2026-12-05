@@ -192,6 +192,9 @@ module Duel
     # Whether the run has measured for longer than its time limit.
     def out_of_time?: (?Float at) -> bool
 
+    # When the run reaches its time limit, by the monotonic clock.
+    def deadline: () -> Float
+
     # The plugins the configuration used, by name.
     def plugins: () -> Array[Symbol]
 
@@ -249,6 +252,10 @@ module Duel
 
     def judge_across: (Array[Result] results, Array[String] names) -> Hash[String, Across::verdict]
 
+    # The verdicts, those slower confirmed on the one measurement: the run
+    # reached its time limit.
+    def cut_across: (Hash[String, Across::verdict] verdicts, Array[String] slower, String what) -> Hash[String, Across::verdict]
+
     # Across the board, of +results+.
     def across_of: (Array[Result] results) -> Across
 
@@ -257,7 +264,7 @@ module Duel
     def measure_all: (Array[Lane?] lanes, Array[String] names) -> Array[Result]
 
     # Measures +name+ as the block does, noting when the measurement ended.
-    def attempt: (String name) { () -> Result } -> Result
+    def attempt: (String name) { () -> Result } -> Result?
 
     def errored: (String name, Exception error) -> Result
 
@@ -277,15 +284,22 @@ module Duel
 
     # A measurement again, from scratch: an error where it fails, or its
     # workers won't start.
-    def measure_again: (String name) -> Result
+    def measure_again: (String name) -> Result?
 
     # Measures +result+ again once its last measurement is CONFIRM_GAP
     # seconds behind, or judges it on what it has where the run would
     # reach its time limit by then, returning whether it's to be measured
     # again.
-    def confirm_once: (Result result) -> bool
+    def confirm_once: (Result result) -> bool?
+
+    # Judges +result+ on the measurements it has: the run reached its time
+    # limit.
+    def unconfirmed: (Result result) -> nil
 
     def profile: (Array[Result] regressed) -> void
+
+    # A profile the run reached its time limit before it took.
+    def out_of_time_profile: () -> { "unavailable" => String }
 
     def report: (Array[Result] results, Float seconds) -> void
 

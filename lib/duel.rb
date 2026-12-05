@@ -21,6 +21,12 @@ module Duel
   # a worker that died or hung.
   class Failed < Error; end
 
+  # What a lane raises as it's about to take a sample past the run's
+  # time limit (see Lane#initialize's +deadline+): the measurement it was
+  # taking stops there, unfinished.
+  # @api private
+  class TimeUp < Error; end
+
   # The hooks, which run code around a benchmark's samples: in .duel.rb
   # (Config#setup, say), at the top of a file of benchmarks (DSL#setup),
   # or as an option of one benchmark (DSL#duel's setup:). Where several

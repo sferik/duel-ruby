@@ -36,6 +36,32 @@ class LaneTest < DuelTest
   # Samples taken, as [label, n, runs, count].
   def samples(workers) = workers.requests("sample").map { |label, _, args| [label, *args.values_at(:n, :runs, :count)] }
 
+  # Past its deadline, a lane takes no sample: the measurement stops.
+  def test_its_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      run = settings
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      clock = 1000
+      taken = nil
+      l.define_singleton_method(:monotonic) { (clock += 1).tap { |now| taken ||= workers.requests("sample").size if now > 1010 } }
+      error = assert_raises(Duel::TimeUp) { l.compare("b") }
+      l.stop
+
+      assert_equal "the run reached its time limit", error.message
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      l.define_singleton_method(:monotonic) { 1011 }
+
+      assert_equal "the run reached its time limit", assert_raises(Duel::TimeUp) { l.profile("b", 1) }.message
+      assert_empty workers.requests("profile"), "none past it"
+      l.stop
+
+      assert_operator taken, :positive?
+      assert_equal taken, workers.requests("sample").size, "none past it"
+      assert_equal workers.requests("setup").size, workers.requests("teardown").size, "torn down"
+    end
+  end
+
   def test_spawns_each_versions_workers_with_their_resources
     stopped = SharedList.new
     given = SharedList.new
@@ -189,13 +215,17 @@ class LaneTest < DuelTest
 
   def test_open_yields_the_lane_and_always_stops_it
     with_fake_workers do |workers|
-      assert_raises(RuntimeError) { Duel::Lane.open(config, settings, sides(settings), processes: 1) { raise "boom" } }
+      assert_raises(RuntimeError) { Duel::Lane.open(config, settings, sides(settings), processes: 1, deadline: 1.0) { raise "boom" } }
 
       assert_equal [%w[base-1 stop], %w[head-1 stop]], workers.log.sort, "(in any order: at once)"
-      assert_kind_of Duel::Lane, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l }
+      opened = Duel::Lane.open(config, settings, sides(settings), processes: 1, deadline: 5.0) { |l| l }
+
+      assert_kind_of Duel::Lane, opened
+      assert_in_delta 5.0, opened.instance_variable_get(:@deadline), 0, "its deadline"
+      assert_equal Float::INFINITY, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@deadline) }
       workers.fail("base-1", "new")
 
-      assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings)) { flunk } }
+      assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
     end
   end
 
@@ -692,6 +722,55 @@ class LaneTest < DuelTest
 
   # Warming up takes samples on every worker, at once, until the warm-up
   # time is over (here, on a clock that ticks once a look: two looks).
+  # A warm-up ends at the deadline, with TimeUp, as long as it was to be.
+  def test_warming_up_past_the_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      run = settings(warm: 1000.0)
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      clock = 1000
+      lock = Mutex.new
+      l.define_singleton_method(:monotonic) { lock.synchronize { clock += 1 } }
+      error = assert_raises(Duel::TimeUp) { l.send(:warm, "b", 1) }
+      l.stop
+
+      assert_equal "the run reached its time limit", error.message
+      assert_operator samples(workers).size, :<=, (6 * 2) + 10, "none past it: each worker's first two, and one a tick up to it"
+    end
+  end
+
+  # A warm-up that ended before the deadline doesn't fail as it ends past
+  # it: the next sample does.
+  def test_warmed_up_before_the_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      run = settings(warm: 1.0)
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      looks = 0
+      lock = Mutex.new
+      # (1000 at first, and past the deadline after.)
+      l.define_singleton_method(:monotonic) { lock.synchronize { ((looks += 1) == 1) ? 1000 : 1020 } }
+      l.send(:warm, "b", 1)
+      l.stop
+
+      assert_equal 6 * 2, samples(workers).size, "each worker's first two"
+    end
+  end
+
+  # Peak memory isn't measured past the deadline: TimeUp.
+  def test_peak_memory_past_the_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b", judge: %w[timed counted peak_memory])
+      run = settings
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      l.define_singleton_method(:monotonic) { 1011 }
+
+      assert_raises(Duel::TimeUp) { l.send(:peak_memory, "b", 1, Duel::Result.new("b")) }
+      assert_empty workers.requests("memory")
+      l.stop
+    end
+  end
+
   def test_warming_up_for_a_while
     with_fake_workers do |workers|
       workers.benchmark("b")
@@ -1106,7 +1185,7 @@ class LaneVersionsTest < DuelTest
     sides = {"baseline" => Duel::Side.new("baseline", "/b", "/ruby-b", {"V" => "b"}, "jruby"),
              "candidate" => Duel::Side.new("candidate", "/c", "/ruby-c", {"V" => "c"}, "ruby")}
     with_fake_workers do |workers|
-      Duel::Lane.open(config, settings(processes: 1), sides) { nil }
+      Duel::Lane.open(config, settings(processes: 1), sides, deadline: 1.0) { nil }
 
       assert_equal ["base-1", "/b", "/c"], workers.made.assoc("base-1").first(3)
       assert_equal({env: {"V" => "b", "R" => "base-1"}, ruby: "/ruby-b", engine: "jruby"},
@@ -1135,7 +1214,7 @@ class LaneVersionsTest < DuelTest
     with_fake_workers do |workers|
       dir = nil
       Duel::Lane.open(config, settings(processes: 2), {"baseline" => side.call("baseline", trees.fetch("b"), "jruby"),
-                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}) do
+                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}, deadline: 1.0) do
         dir = workers.made.assoc("head-1").fetch(3)
         envs = %w[base-1 head-1 head-2].map { |label| workers.made.assoc(label).last.fetch(:env) }
 
@@ -1151,7 +1230,7 @@ class LaneVersionsTest < DuelTest
 
       refute_path_exists dir, "gone with the lane"
       Duel::Lane.open(config, settings(processes: 1), {"baseline" => side.call("baseline", trees.fetch("d"), "ruby"),
-                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}) do
+                                                        "candidate" => side.call("candidate", trees.fetch("c"), "ruby")}, deadline: 1.0) do
         assert_equal({"V" => "baseline"}, workers.made.reverse.assoc("base-1").last.fetch(:env), "none to copy")
       end
     end

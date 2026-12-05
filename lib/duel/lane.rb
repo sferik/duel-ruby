@@ -62,9 +62,14 @@ module Duel
 
     # Its workers start at once, each with its resources (a database
     # server takes seconds), and stop at once. +sides+ are the versions as
-    # the run prepared them (Runner#prepare), by name.
-    def initialize(config, settings, sides, processes: settings.processes)
+    # the run prepared them (Runner#prepare), by name. Past +deadline+ (a
+    # monotonic clock's time: the run's time limit), it takes no sample:
+    # a measurement still going then stops, with TimeUp, so a benchmark
+    # that takes hours (an iteration of seconds, on a busy runner) can't
+    # keep the run going hours past its limit.
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
       @id = Lane.next_id
+      @deadline = deadline
       @dir = Lane.tmpdir
       @resources = []
       @workers = []
@@ -135,9 +140,9 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
       # @type var lane: Lane
-      lane = new(config, settings, sides, processes:)
+      lane = new(config, settings, sides, processes:, deadline:)
       yield lane
     ensure
       lane&.stop
@@ -180,8 +185,10 @@ module Duel
 
     # Profiles of the benchmark on each version (+n+ iterations a
     # sample): {"baseline" =>, "candidate" =>}, or nil without StackProf.
+    # None past the deadline (see #initialize): TimeUp.
     def profile(name, n)
       return unless @profiler
+      on_time
 
       # @type var sides: Hash[String, WorkerProcess]?
       sides = firsts
@@ -389,9 +396,10 @@ module Duel
     # Every worker runs the benchmark a few times, and then, all at once
     # (none of it is measured, so they needn't take turns), for the
     # seconds --warm says (Settings#warm), or else until it's steady (see
-    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most.
+    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most. Not
+    # past the deadline (see #initialize): it ends there, with TimeUp.
     def warm(name, n)
-      warm_until = monotonic + @warm
+      warm_until = [monotonic + @warm, @deadline].min
       in_parallel(every_worker) do |worker|
         2.times { worker.sample(name, n) }
         if @settings.warm
@@ -400,6 +408,7 @@ module Duel
           steady(worker, name, n, warm_until)
         end
       end
+      on_time if warm_until == @deadline
     end
 
     # A worker's warm-up ends once STEADY_WINDOWS windows of STEADY
@@ -672,8 +681,10 @@ module Duel
 
     # A sample (of +n+ iterations) from +base+, a baseline worker, and
     # from +candidate+, a candidate worker, the baseline's first if
-    # +base_first+ (see #pair).
+    # +base_first+ (see #pair). None past the deadline (see #initialize).
     def sampled(name, n, base, candidate, base_first:, runs:, count:)
+      on_time
+
       order = base_first ? [base, candidate] : [candidate, base]
       process = process_of(name)
       replies = if process
@@ -779,6 +790,7 @@ module Duel
       MEMORY_SAMPLES.times do |i|
         sides = i.even? ? %w[baseline candidate] : %w[candidate baseline]
         sides.each do |side|
+          on_time
           peaks.fetch(side) << fresh(side) do |worker|
             worker.request("setup", name, trial: false)
             worker.request("memory", name, n: n).fetch("peak")
@@ -803,5 +815,10 @@ module Duel
     end
 
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    # Fails, with TimeUp, past the deadline (see #initialize).
+    def on_time
+      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
+    end
   end
 end

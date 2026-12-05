@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the
   runner's, and looked for it in the version managers instead.
+- A run's time limit (`--time-limit`) bounds the measurements that are
+  still going when it's reached: each one stops after the sample it's
+  taking, as if it hadn't started. Before, each ran to its end, so a run
+  whose benchmarks took hours each (seconds-long iterations, on a busy
+  runner) could run for hours past its limit.
 - Where a benchmark failed and the workers for the next one wouldn't
   start (one didn't load within `--timeout`, say), the run stopped,
   reported nothing it had measured, and left the other lanes' workers

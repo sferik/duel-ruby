@@ -32,6 +32,7 @@ module Duel
 
     # Its number (see .next_id).
     @id: Integer
+    @deadline: Float
     @dir: String
     @resources: Array[Resource]
     @workers: Array[WorkerProcess]
@@ -47,7 +48,7 @@ module Duel
     # The warm-up's seconds (see #warm).
     @warm: Float
 
-    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer) -> void
+    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float) -> void
 
     # A number of its own for each lane, from 1.
     def self.next_id: () -> Integer
@@ -63,7 +64,7 @@ module Duel
     def self.short_tmp: (?String tmpdir, ?windows: bool) -> String
 
     # Opens a lane, yields it and always closes it.
-    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer) { (Lane lane) -> T } -> T
+    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float) { (Lane lane) -> T } -> T
 
     def benchmarks: () -> Hash[String, Definition::summary]
 
@@ -225,5 +226,8 @@ module Duel
     def fresh: [T] (String side) { (WorkerProcess worker) -> T } -> T
 
     def monotonic: () -> Float
+
+    # Fails, with TimeUp, past the deadline.
+    def on_time: () -> void
   end
 end

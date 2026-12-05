@@ -11,6 +11,9 @@ module Duel
   class Failed < Error
   end
 
+  class TimeUp < Error
+  end
+
   # What a benchmark can be judged on (see DSL#duel, and JUDGED).
   type judged = :timed | :counted | :peak_memory
 
