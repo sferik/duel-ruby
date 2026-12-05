@@ -39,6 +39,10 @@ module Duel
     # Fails if a helper has the name of a method Duel gives benchmarks.
     # @api private
     def self.check: () -> void
+
+    # Object's own method named +name+, if it has one.
+    # @api private
+    def self.helper: (Symbol name) -> UnboundMethod?
   end
 
   # A benchmark as a worker runs it: its Context, its hooks, its trial

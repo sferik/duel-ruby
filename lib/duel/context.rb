@@ -35,10 +35,23 @@ module Duel
     # @api private
     def self.check
       (public_instance_methods(false) + DSL.instance_methods).each do |name|
-        next unless Object.method_defined?(name, false) || Object.private_method_defined?(name, false)
+        helper = helper(name) or next
 
-        raise Error, "#{Duel.where(Object.instance_method(name))}: a helper can't be named #{name}, Duel's is: rename it"
+        raise Error, "#{Duel.where(helper)}: a helper can't be named #{name}, Duel's is: rename it"
       end
+    end
+
+    # Object's own method named +name+ (public or private), if it has
+    # one. It's asked for the method itself, not whether it defines one:
+    # on JRuby, once a module is prepended to Object (as Prism does, for
+    # Kernel#warn), Object.private_method_defined? still answers true for
+    # a method that was removed, which Object.instance_method fails for.
+    # @api private
+    def self.helper(name)
+      method = Object.instance_method(name)
+      method if method.owner.equal?(Object)
+    rescue NameError
+      nil
     end
   end
 
