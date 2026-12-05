@@ -162,7 +162,7 @@ class RankReportTest < DuelTest
 
   def test_note
     assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
-                  "message" => "duel: oops", "settings" => Duel::JSONReport.head("x", 0, nil, nil, settings).fetch("settings"), "kind" => "rank",
+                  "message" => "duel: oops", "settings" => Duel::Report.head("x", 0, settings).fetch("settings"), "kind" => "rank",
                   "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "left_out" => [], "cut_short" => nil},
       Duel::RankReport.note("error", 2, "duel: oops", settings))
     left_out = [{"rank" => "r", "entry" => "y", "reason" => "no"}]

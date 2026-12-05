@@ -516,34 +516,6 @@ class SummaryTest < DuelTest
     assert_includes summary([r, other]), "</summary>\n\n**`a`**\n\n```text\n#{"x\n" * 12}```\n\n**`b`**\n\n```text\ny\nz\n```\n\n| Benchmark",
       "each, all of it"
   end
-
-  def test_code
-    assert_equal ["`a`", "``a`b``", "```a``b ```", "`` `a ``", "`` a` ``", "` `", "```a`b``c`d```"],
-      ["a", "a`b", "a``b ", "`a", "a`", " ", "a`b``c`d"].map { |text| Duel::Summary.code(text) }
-  end
-
-  def test_cell
-    assert_equal ["a b", "a\\|b", "\\|\\| c ", "a"], ["a\nb", "a|b", "||\nc\n", "a"].map { |text| Duel::Summary.cell(text) }
-  end
-
-  def test_block
-    assert_equal ["```text\na\n```", "```text\na\n```", "````text\n```\n````", "`````text\n````\n`````", "``````text\n````` ```\n``````"],
-      ["a", "a\n", "```", "````", "````` ```"].map { |text| Duel::Summary.block(text) }
-  end
-
-  def test_escape
-    assert_equal "a \\\\ \\` \\* \\_ \\[ \\] \\< \\> \\| \\~ \\& \\# (b) c.d -e! f/g",
-      Duel::Summary.escape("a \\ ` * _ [ ] < > | ~ & # (b) c.d -e! f/g")
-  end
-
-  # A run that didn't compare: a heading of its own, and why, in a line
-  # (with the whole of a longer reason collapsed).
-  def test_note
-    assert_equal "### ⬜ Duel: nothing to compare\n\nlib, ext unchanged (v\\*)\n", Duel::Summary.note("⬜", "nothing to compare", "lib, ext unchanged (v*)")
-    assert_equal "### 🔻 Duel: couldn't compare\n\nbuilding failed:\n\n<details>\n<summary>The whole message</summary>\n\n" \
-      "```text\nbuilding failed:\nmake: *** no\n```\n\n</details>\n", Duel::Summary.note("🔻", "couldn't compare", "building failed:\nmake: *** no\n")
-    assert_equal "### ⬜ Duel: x\n\ny\n", Duel::Summary.note("⬜", "x", "y\n"), "a line, ended"
-  end
 end
 
 # What a run keeps for its summary: each version's Ruby, the seconds it

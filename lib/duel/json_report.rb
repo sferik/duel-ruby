@@ -3,6 +3,7 @@
 require "json"
 require_relative "runner"
 require_relative "summary"
+require_relative "report"
 require_relative "version"
 
 module Duel
@@ -13,23 +14,16 @@ module Duel
   # isn't a new key.
   # @api private
   class JSONReport
-    SCHEMA = 2
+    # (See Report::SCHEMA.)
+    SCHEMA = Report::SCHEMA
 
     # A run that didn't compare: +status+ ("nothing_to_compare", or
     # "error"), its +exit+ status, and +message+, what it said.
     def self.note(status, exit, message, settings)
       none = [] #: Array[value]
       nothing = {} #: report
-      head(status, exit, nil, message, settings).merge("seconds" => nil, "baseline" => nil, "candidate" => nil, "plugins" => none,
+      Report.head(status, exit, settings, message:).merge("seconds" => nil, "baseline" => nil, "candidate" => nil, "plugins" => none,
         "benchmarks" => none, "across" => nothing, "cut_short" => nil)
-    end
-
-    # What every report starts with.
-    def self.head(status, exit, passed_anyway, message, settings)
-      {"schema" => SCHEMA, "duel_version" => VERSION, "status" => status, "exit" => exit, "passed_anyway" => passed_anyway,
-       "message" => message, "settings" => {"confidence" => settings.confidence, "limit" => settings.limit, "filter" => settings.filter.source,
-                                            "jobs" => settings.jobs, "processes" => settings.processes, "timeout" => settings.timeout,
-                                            "time_limit" => settings.time_limit, "warm" => settings.warm, "force" => settings.force}}
     end
 
     # +runner+ ran, and made +results+, comparing +baseline+ with
@@ -51,7 +45,7 @@ module Duel
 
     def to_h
       rubies = @runner.rubies
-      JSONReport.head(@passed ? "passed" : "failed", @exit, @passed_anyway, nil, @settings).merge(
+      Report.head(@passed ? "passed" : "failed", @exit, @settings, passed_anyway: @passed_anyway).merge(
         "seconds" => @runner.seconds,
         **@versions.to_h { |side, version| [side, version.merge("ruby" => rubies.fetch(side))] },
         "plugins" => @runner.plugins.map(&:to_s),

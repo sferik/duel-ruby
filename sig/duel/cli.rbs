@@ -22,9 +22,6 @@ module Duel
 
     USAGE: String
 
-    # Where GitHub Actions has a step add to its job's summary.
-    STEP_SUMMARY: String
-
     # Where GitHub Actions has a step set its outputs.
     STEP_OUTPUT: String
 
@@ -188,9 +185,6 @@ module Duel
     # Sets the outputs of a run whose +status+ is the JSON report's, for
     # the jobs that comment (`duel rank` sets none).
     def outputs: (String status) -> void
-
-    # Writes +text+ to +path+, in a directory made for it.
-    def write: (String path, String text) -> void
 
     # The baseline, in Markdown.
     def described_baseline: (Config config, Settings settings, Baseline baseline) -> String

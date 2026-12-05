@@ -9,6 +9,7 @@ require_relative "baseline"
 require_relative "lock"
 require_relative "summary"
 require_relative "json_report"
+require_relative "report"
 require_relative "init"
 require_relative "comment"
 require_relative "mark_passed"
@@ -42,9 +43,6 @@ module Duel
       "(duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare\n" \
       "with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,\n" \
       "and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n\n"
-
-    # Where GitHub Actions has a step add to its job's summary.
-    STEP_SUMMARY = "GITHUB_STEP_SUMMARY"
 
     # Where GitHub Actions has a step set its outputs.
     STEP_OUTPUT = "GITHUB_OUTPUT"
@@ -151,7 +149,7 @@ module Duel
       Lock.hold(config.state) { perform(config, settings) }
     rescue Error => e
       @err.puts "duel: #{e}"
-      unfinished(Summary::FAILED_MARK, "couldn't #{verb}", "error", e.to_s, 2)
+      unfinished(Report::FAILED_MARK, "couldn't #{verb}", "error", e.to_s, 2)
     rescue OptionParser::ParseError => e
       @err.puts "duel: #{e}"
       2
@@ -320,7 +318,7 @@ module Duel
         label = config.accept_label #: String
         @accepted = true
         @passed_anyway = "accept_label"
-        return passing("accepted with the #{label} label", "Accepted with the #{Summary.code(label)} label.")
+        return passing("accepted with the #{label} label", "Accepted with the #{Report.code(label)} label.")
       end
       return 1 unless pull_requests_only?(config) && outside_pull_request?
 
@@ -328,7 +326,7 @@ module Duel
       run = event #: String
       @passed_anyway = "fail_on"
       passing("only a pull request fails (c.fail_on), so this #{run} passes",
-        "Only a pull request fails (#{Summary.code("c.fail_on")}), so this #{run} passes.", gitlab? ? WARNED : 0)
+        "Only a pull request fails (#{Report.code("c.fail_on")}), so this #{run} passes.", gitlab? ? WARNED : 0)
     end
 
     # Passes a run that was slower (or on GitLab CI, warns: +exit+), as
@@ -429,7 +427,7 @@ module Duel
     # and passes.
     def nothing(title, why)
       @out.puts "duel: #{why}"
-      unfinished(Summary::NEUTRAL_MARK, title, "nothing_to_compare", why, 0)
+      unfinished(Report::NEUTRAL_MARK, title, "nothing_to_compare", why, 0)
     end
 
     # Reports a run that didn't compare (+mark+ and +title+ say so in
@@ -438,7 +436,7 @@ module Duel
       # (Parsed, so set: see #run.)
       settings = @settings #: Settings
       outputs(status)
-      publish(-> { Summary.note(mark, title, why) }, -> { note(status, exit, "duel: #{why}", settings) })
+      publish(-> { Report.note(mark, title, why) }, -> { note(status, exit, "duel: #{why}", settings) })
       exit
     end
 
@@ -464,18 +462,9 @@ module Duel
     # Writes a run's reports where they're asked for: the JSON +json+
     # makes to the file --json names, and the Markdown +markdown+ makes
     # to the file --markdown names, and added to the job's summary on
-    # GitHub Actions (STEP_SUMMARY). Each is only made if it's written.
-    def publish(markdown, json)
-      path = @json
-      write(path, "#{JSON.pretty_generate(json.call)}\n") if path
-      path = @markdown
-      summary = variable(STEP_SUMMARY)
-      return unless path || summary
-
-      text = markdown.call
-      write(path, text) if path
-      File.write(summary, text, mode: "a") if summary
-    end
+    # GitHub Actions (see Report.publish). Each is only made if it's
+    # written.
+    def publish(markdown, json) = Report.publish(markdown, json, markdown_path: @markdown, json_path: @json, env: @env)
 
     # Sets the outputs of a run whose +status+ is the JSON report's, for
     # the jobs that comment: the step's on GitHub Actions (STEP_OUTPUT),
@@ -495,12 +484,6 @@ module Duel
       File.write(output, text.gsub(/^\w+=/) { |name| "DUEL_#{name.upcase}" }, mode: "a") if output
     end
 
-    # Writes +text+ to +path+, in a directory made for it.
-    def write(path, text)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, text)
-    end
-
     # The baseline, in Markdown: its directory, or its commit, bare (so
     # GitHub links it) and followed by a space, never punctuation, and
     # what chose it: the main branch, the push (the commit before it, or
@@ -508,19 +491,19 @@ module Duel
     # release, or --base.
     def described_baseline(config, settings, baseline)
       dir = settings.base_dir
-      return Summary.code(dir) if dir
+      return Report.code(dir) if dir
 
       # (There's one: #compare checked.)
       ref = baseline.ref #: String
       commit = git(config.root, "rev-parse", "--short", "#{ref}^{commit}").first.chomp
       chosen = case settings.base
-      when nil then "where HEAD left #{Summary.code(baseline.main_branch)}"
+      when nil then "where HEAD left #{Report.code(baseline.main_branch)}"
       when Baseline::LAST_RELEASE then last_release(config, baseline)
       else
         if ref == baseline.passed then "the last commit Duel passed"
         # (The event's: a push's, or a merge queue's, as a schedule's is the last release.)
         elsif from_event?(settings) then pushed? ? "the commit before the push" : "the merge queue's base"
-        elsif !ref.match?(/\A\h+\z/) then Summary.code(ref)
+        elsif !ref.match?(/\A\h+\z/) then Report.code(ref)
         else "from --base"
         end
       end
@@ -531,10 +514,10 @@ module Duel
     # since it that was accepted with the label (Settings#accepted).
     def last_release(config, baseline)
       release = baseline.release #: String
-      return "the last release, #{Summary.code(release)}" if baseline.ref == release
+      return "the last release, #{Report.code(release)}" if baseline.ref == release
 
       label = config.accept_label #: String
-      "the last change accepted with the #{Summary.code(label)} label, since the last release, #{Summary.code(release)}"
+      "the last change accepted with the #{Report.code(label)} label, since the last release, #{Report.code(release)}"
     end
 
     # The candidate, in Markdown: its directory, or its commit, bare (see
@@ -543,7 +526,7 @@ module Duel
     def described_candidate(config, settings, baseline)
       dir = settings.candidate_dir || config.root
       head, found = git(dir, "rev-parse", "--short", "HEAD")
-      return Summary.code(dir) unless found.success?
+      return Report.code(dir) unless found.success?
 
       return "#{head.chomp} (with changes not committed)" if uncommitted?(dir, baseline)
 
@@ -560,7 +543,7 @@ module Duel
       sha, branch = pull.dig("head", "sha"), pull.dig("base", "ref")
       return unless branch.instance_of?(String) && git(dir, "rev-parse", "HEAD^2").first.chomp == sha
 
-      "#{git(dir, "rev-parse", "--short", sha).first.chomp} (merged with #{Summary.code(branch)})"
+      "#{git(dir, "rev-parse", "--short", sha).first.chomp} (merged with #{Report.code(branch)})"
     end
 
     # A GitLab merge request's merged results pipeline's head and the

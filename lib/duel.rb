@@ -500,7 +500,7 @@ module Duel
     # worker can send (see Duel.record). The runner learns it, as the
     # benchmark's "meta".
     #
-    #   duel(name, mode: :check, meta: {"check" => {"budget" => 0.5}}) { ... }
+    #   duel(name, mode: :check, meta: {"check" => {"limit" => 1.1}}) { ... }
     def duel(name, judge: JUDGE, mode: :duel, meta: {}, **hooks, &body)
       if mode == :rank
         raise ArgumentError, "duel #{name.inspect}: mode: :rank: a rank's pairs are duel_rank's, which gives each its rank: call duel_rank"

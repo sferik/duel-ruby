@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the baseline can't set up is new. A kind of run that judges in its
   own way subclasses it, as `duel rank` does.
   See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
+- `Duel::Report` is what Duel's reports build on, for a gem's command
+  to report as Duel does: Markdown's marks, code, escaping and notes,
+  the head that every JSON report starts with (with its own `kind`),
+  and `publish`, which writes the reports where they're asked for and
+  to GitHub Actions' job summary.
+  See [Add a command](docs/plugins.md#add-a-command).
 - `Duel::Testing.with_fake_workers` fakes every worker that Duel starts
   during its block (`Duel::Testing::FakeWorkers`, which Duel's own
   tests use), to test a plugin's kind of run or command without
