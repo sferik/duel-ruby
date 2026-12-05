@@ -11,7 +11,7 @@ class RankingTest < DuelTest
 
   def root = File.join(tmpdir, "tree")
 
-  def rank(**rank) = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}.merge(rank.transform_keys(&:to_s))
+  def rank(**rank) = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread", "cases" => nil}.merge(rank.transform_keys(&:to_s))
 
   # A pair of +rank+, whose earlier entry takes +earlier+ ns an
   # iteration, and its later 100 µs.
@@ -195,21 +195,33 @@ class RankingTest < DuelTest
     assert_empty ranking.send(:long, [Duel::Result.new("s")]), "not timed"
   end
 
-  # A pair with cases is long by what a sample spent, every case's, not
-  # by a case's geometric mean.
-  def test_long_by_what_a_sample_of_cases_spent
+  # A pair with cases is long by its slowest case (see
+  # Worker.mean_of), not by a case's geometric mean, nor by every case's
+  # together. Out of order, it's explained by its geometric mean, which
+  # its ratio is of.
+  def test_long_by_the_slowest_case
     ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
     result = Duel::Result.new("r").tap do |r|
       r.n = 1
-      r.timed["cpu"] = {"baseline" => 50_000_000, "candidate" => 40_000_000, "spent" => {"baseline" => 200_000_000, "candidate" => 160_000_000}}
+      r.timed["cpu"] = {"baseline" => 50_000_000, "candidate" => 40_000_000, "longest" => {"baseline" => 200_000_000, "candidate" => 160_000_000}}
     end
 
     assert_equal [[result, 200_000_000.0]], ranking.send(:long, [result])
-    ranking.instance_variable_set(:@benchmarks, {"r" => {"rank" => rank}})
+    ranking.instance_variable_set(:@benchmarks, {"r" => {"rank" => rank(cases: %w[a b])}})
     result.timed["cpu"].merge!("median" => 1.25, "unit" => "ns")
     result.define_singleton_method(:regressed) { ["cpu"] }
 
-    assert_equal ["cpu: x 160ms, y 200ms an iteration (1.25x)"], ranking.send(:explanation, result), "every case's"
+    assert_equal ["cpu: x 40ms, y 50ms an iteration (a case's geometric mean) (1.25x)"], ranking.send(:explanation, result)
+  end
+
+  # A rank judges its pairs on CPU time: with it skipped, there's no
+  # ranking at all, where every pair would pass unjudged.
+  def test_cpu_skipped
+    config = Duel::Config.new(root)
+    config.measure("cpu", skip: true)
+    error = assert_raises(Duel::Error) { Duel::Ranking.new(config, settings, out: StringIO.new).send(:compare_all) }
+
+    assert_equal "duel rank judges each pair on its CPU time, which c.measure(\"cpu\", skip: true) leaves out", error.message
   end
 
   # With no pair, the run's limit.
@@ -282,9 +294,12 @@ class RankingTest < DuelTest
     result.timed["cpu"] = {"verdict" => "slower"}
 
     assert_equal "out of order", Duel::Ranking.verdict(result)
-    result.confirm(Duel::Result.new("r").tap { |again| again.timed["cpu"] = {"verdict" => "same"} })
+    again = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "same"} }
+    result.confirm(again)
 
     assert_equal "in order", Duel::Ranking.verdict(result)
+    assert Duel::Ranking.cleared?(result)
+    assert_same again, Duel::Ranking.shown(result), "the measurement that cleared it"
     result.timed["cpu"] = {"verdict" => "faster"}
 
     assert_equal "in order", Duel::Ranking.verdict(result)
@@ -295,6 +310,45 @@ class RankingTest < DuelTest
 
     assert_equal "error", Duel::Ranking.verdict(result)
     assert_equal({"slower" => "out of order", "unsettled" => "too close to call"}, Duel::Ranking::VERDICTS)
+  end
+
+  # The measurement a pair cleared shows is the one that cleared it, the
+  # last: one that confirmed it first doesn't. And one too close to call
+  # once the close calls are used up clears it, too close to call.
+  def test_cleared_by_a_later_measurement
+    result = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
+    confirmed = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
+    result.confirm(confirmed)
+
+    refute Duel::Ranking.cleared?(result), "confirmed so far"
+    assert_same result, Duel::Ranking.shown(result)
+    again = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "faster"} }
+    result.confirm(again)
+
+    assert Duel::Ranking.cleared?(result)
+    assert_same again, Duel::Ranking.shown(result)
+    close = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
+
+    Duel::Runner::CONFIRM.times do
+      assert close.confirm(Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "unsettled"} }), "a close call"
+    end
+    unsettled = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "unsettled"} }
+    close.confirm(unsettled)
+
+    assert_same unsettled, Duel::Ranking.shown(close)
+    assert_equal "too close to call", Duel::Ranking.verdict(close), "where the first measurement was slower"
+  end
+
+  # Only a pair that looked out of order, and isn't, nor failed, is
+  # cleared.
+  def test_not_cleared
+    result = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
+
+    refute Duel::Ranking.cleared?(result), "measured once"
+    result.error = "oops"
+
+    refute Duel::Ranking.cleared?(result), "failed"
+    refute Duel::Ranking.cleared?(Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "same"} }), "not worse"
   end
 
   # --candidate's tree, where it's given, expanded.

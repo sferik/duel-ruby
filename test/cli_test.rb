@@ -587,13 +587,13 @@ class CLITest < DuelTest
       assert_match(/\ARanking 1 pair, 1 at a time, in /, @out.string)
       assert_equal ["rank", "passed", 0], JSON.parse(File.read(json)).values_at("kind", "status", "exit")
       assert_equal "### 🟢 Duel: no pair out of order\n", File.read(markdown).lines.first
-      assert_includes File.read(outputs), "status=passed\n"
+      refute_path_exists outputs, "a rank comments on nothing"
       workers.fail("head-1", "setup", "r: x before y")
       status, = rank_with(workers, "--json", json, env: {"GITHUB_OUTPUT" => outputs})
 
       assert_equal 1, status
       assert_equal ["failed", 1, "error"], JSON.parse(File.read(json)).then { |report| [*report.values_at("status", "exit"), report.fetch("pairs").first.fetch("verdict")] }
-      assert_includes File.read(outputs), "status=failed\n"
+      refute_path_exists outputs
     end
   end
 
@@ -651,15 +651,19 @@ class CLITest < DuelTest
   def test_rank_builds_the_tree
     with_fake_workers do |workers|
       rank_pair(workers)
+      # (Ruby builds it, not a shell's commands: cmd.exe takes ; for text.)
+      builds = %(#{RbConfig.ruby} -e "File.write('built', '')")
 
-      assert_equal 0, rank_with(workers, config: "Duel.configure { |c| c.build = 'touch built' }\n").first
+      assert_equal 0, rank_with(workers, config: "Duel.configure { |c| c.build = #{builds.inspect} }\n").first
       assert_path_exists File.join(tmpdir, "ranked", "built")
       candidate = FileUtils.mkdir_p(File.join(tmpdir, "candidate")).first
 
-      assert_equal 0, rank_with(workers, "--candidate", candidate, config: "Duel.configure { |c| c.build = 'touch built' }\n").first
+      assert_equal 0, rank_with(workers, "--candidate", candidate, config: "Duel.configure { |c| c.build = #{builds.inspect} }\n").first
       assert_path_exists File.join(candidate, "built"), "--candidate's"
-      assert_equal 2, rank_with(workers, config: "Duel.configure { |c| c.build = 'echo nope; exit 1' }\n").first
-      assert_equal "duel: building the tree (echo nope; exit 1) failed:\nnope\n", @err.string
+      failing = %(#{RbConfig.ruby} -e "puts 'nope'; exit 1")
+
+      assert_equal 2, rank_with(workers, config: "Duel.configure { |c| c.build = #{failing.inspect} }\n").first
+      assert_equal "duel: building the tree (#{failing}) failed:\nnope\n", @err.string
     end
   end
 
@@ -667,9 +671,12 @@ class CLITest < DuelTest
   def test_a_rank_that_couldnt_run
     json = File.join(tmpdir, "rank.json")
     markdown = File.join(tmpdir, "rank.md")
+    outputs = File.join(tmpdir, "outputs")
     status = stub(Duel::Lock, :hold, ->(_) { raise Duel::Error, "another duel run (pid 1) is using it" }) do
-      Dir.chdir(tmpdir) { cli("rank", "--json", json, "--markdown", markdown).run }
+      Dir.chdir(tmpdir) { cli("rank", "--json", json, "--markdown", markdown, env: {"GITHUB_OUTPUT" => outputs}).run }
     end
+
+    refute_path_exists outputs, "a rank comments on nothing"
 
     assert_equal [2, "duel: another duel run (pid 1) is using it\n"], [status, @err.string]
     assert_equal "### 🔻 Duel: couldn't rank\n", File.read(markdown).lines.first

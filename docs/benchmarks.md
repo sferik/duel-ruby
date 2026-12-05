@@ -422,13 +422,17 @@ as many times as it's larger.
 
 The cases take turns in every sample, so they share the block's `once`,
 which runs for the first case alone. Prepare what differs between cases
-in `cases:` itself, not in `once`. An iteration's CPU time, which `LONG`
-and the report give, is every case's together.
+in `cases:` itself, not in `once`. Duel sizes a sample so that its
+quickest case alone takes the time a sample takes, so each case is
+timed long enough to measure, and a sample takes as long as that
+times the number of cases, or more. The report gives each entry's
+CPU time for an iteration as its cases' geometric mean, which the
+ratio is of, and `LONG` goes by the slowest case.
 
 ### Keep an iteration short
 
-Duel sizes a sample to take about 10 ms of CPU time, and an iteration
-can't be split: one that takes a second makes every sample take a
+Duel sizes a sample to take about 10 ms of CPU time (each case's, for
+a rank with `cases:`), and an iteration can't be split: one that takes a second makes every sample take a
 second, and a pair takes a hundred times longer than it needs to, to
 settle no more surely. `duel rank` says which pairs have an iteration
 over 0.1 s (`LONG parse: backends: ox before rexml: an iteration takes
@@ -481,9 +485,9 @@ to do, as a `duel` block with a parameter is. The hooks are `duel`'s,
 and run for every entry. A rank's pairs are benchmarks, so `--filter`
 picks them by name.
 
-A ranking changes when a Ruby, or a release of one of the entries, does
-more often than when your code does, so a good time to run it is on a
-schedule, on each Ruby that you support:
+A ranking changes when a Ruby does more often than when your code does,
+so a good time to run it is on a schedule, on each Ruby that you support
+(setup-ruby takes "4.0" for its latest release):
 
 ```yaml
 # .github/workflows/rank.yml
@@ -513,8 +517,10 @@ more there than `duel` does: it has no baseline, so it never skips a run
 where nothing changed, and it measures every pair each time. Where a
 change of your own can reorder the entries (one edits the order, or a
 backend that your gem ships itself), run it on the pull requests that
-change those files as well, with a paths filter. The schedule still
-catches a new Ruby, or a new release of an entry:
+change those files as well, with a paths filter. A new release of an
+entry reaches the ranking only once Gemfile.lock takes it (the schedule
+runs what it locks), so its pull request, Dependabot's, say, is one of
+them. The schedule still catches a new Ruby:
 
 ```yaml
 on:

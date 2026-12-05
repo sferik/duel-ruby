@@ -566,47 +566,60 @@ class LaneTest < DuelTest
     end
   end
 
-  # A sample of a rank's cases is sized by its own time, every case's
-  # (what it "spent": see Worker.mean_of), not by a case's mean.
-  def test_cases_sized_by_what_a_sample_spent
+  # A sample of a rank's cases is sized by its quickest case (see
+  # Worker.mean_of), so each case's own time reaches the target, not by
+  # a case's mean.
+  def test_cases_sized_by_their_quickest_case
     with_fake_workers do |workers|
-      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "spent" => {"cpu" => n * 400_000}, "counted" => {}, "heap" => 0} }
+      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
 
-      assert_equal 3, compare(workers).first.n, "four cases of 100 µs an iteration: 3 make 1.2 ms"
+      assert_equal 12, compare(workers).first.n, "the quickest case's 100 µs an iteration: 12 make 1.2 ms"
     end
   end
 
-  # A pair with cases is above its floors by what its samples spent,
-  # every case's, not by a case's mean, which can be below them where
-  # the cases differ a lot: it's judged, and each entry's median of what
-  # it spent is kept.
-  def test_cases_above_their_floors_by_what_a_sample_spent
+  # A pair with cases is above its floors by its quickest case, not by a
+  # case's mean, which can be above them where a case is below.
+  def test_cases_below_their_floors_by_their_quickest_case
+    with_fake_workers do |workers|
+      # (Each iteration allocates the cap: one iteration a sample.)
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP}
+      end
+      result, = compare(workers)
+
+      assert_equal 1, result.n
+      assert_empty result.timed, "below its floor in its quickest case"
+    end
+  end
+
+  # A pair with cases keeps each entry's median of its slowest case.
+  def test_cases_keep_their_slowest_case
     with_fake_workers do |workers|
       workers.benchmark("b") do |side, n, _|
-        cpu = (side == "candidate") ? 200 : 100
-        {"timed" => {"cpu" => n * cpu}, "spent" => {"cpu" => n * cpu * 4000}, "counted" => {}, "heap" => 0}
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "least" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
       end
       result, = compare(workers)
       timed = result.timed.fetch("cpu")
 
       assert_equal "slower", timed.fetch("verdict")
-      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("spent"))
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
     end
   end
 
   # Judged by process too, a pair with cases keeps each entry's median of
-  # what it spent, every case's: the median of each worker's medians.
-  def test_cases_spent_judged_by_process
+  # its slowest case: the median of each worker's medians.
+  def test_cases_slowest_judged_by_process
     with_fake_workers do |workers|
       workers.benchmark("b") do |side, n, _|
         cpu = (side == "candidate") ? 200_000 : 100_000
-        {"timed" => {"cpu" => n * cpu}, "spent" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+        {"timed" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
       end
       result, = compare(workers, processes: 5)
       timed = result.timed.fetch("cpu")
 
       assert_equal 5, timed.fetch("processes")
-      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("spent"))
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
     end
   end
 

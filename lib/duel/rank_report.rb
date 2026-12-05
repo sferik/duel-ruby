@@ -74,13 +74,14 @@ module Duel
     def ruby = @ranking.rubies.fetch("candidate")
 
     # A pair's row: its rank's name and its entries, its verdict (one that
-    # fails, in bold), and its CPU time's ratio, interval and limit, or its
-    # error's first line.
+    # fails, in bold), and its CPU time's ratio, interval and limit (see
+    # Ranking.shown), or its error's first line.
     def row(result)
       rank = @ranks.fetch(result.name)
       verdict = @verdicts.fetch(result)
       shown = %w[error out\ of\ order].include?(verdict) ? "**#{verdict}**" : verdict
-      timed = result.timed["cpu"]
+      shown += " (measured again)" if Ranking.cleared?(result)
+      timed = Ranking.shown(result).timed["cpu"]
       measured = if result.error then Summary.escape(result.error.lines.first.chomp)
       elsif timed
         low, high = timed.fetch("interval")
@@ -94,21 +95,23 @@ module Duel
       rank = @ranks.fetch(result.name)
       {"name" => result.name, "rank" => rank.fetch("name"), "earlier" => rank.fetch("earlier"), "later" => rank.fetch("later"),
        "clock" => rank.fetch("cpu"), "verdict" => VERDICTS.fetch(@verdicts.fetch(result)), "passed" => result.passed?,
-       "iterations" => result.n, "seconds" => result.seconds, "confirmations" => result.confirmations.size, "cpu" => cpu(result), "error" => result.error}
+       "iterations" => Ranking.shown(result).n, "seconds" => result.seconds, "confirmations" => result.confirmations.size, "cpu" => cpu(result), "error" => result.error}
     end
 
-    # Its CPU time: the earlier entry's over the later's (the ratio's
-    # median, interval and limit), and each one's an iteration, or nil
-    # where it wasn't judged on it.
+    # Its CPU time (see Ranking.shown): the earlier entry's over the
+    # later's (the ratio's median, interval and limit), and each one's an
+    # iteration (for a pair with cases, a case's geometric mean, which
+    # the ratio is of: see Worker.mean_of), or nil where it wasn't judged
+    # on it.
     def cpu(result)
-      timed = result.timed["cpu"] or return
+      shown = Ranking.shown(result)
+      timed = shown.timed["cpu"] or return
 
       # (Timed, so measured, with an n.)
-      n = result.n #: Integer
-      each = Ranking.spent(timed)
+      n = shown.n #: Integer
       {"ratio" => timed.fetch("median"), "interval" => timed.fetch("interval"), "limit" => timed.fetch("limit"), "pairs" => timed.fetch("pairs"),
-       "processes" => timed["processes"], "verdict" => timed.fetch("verdict"), "earlier" => each.fetch("candidate").fdiv(n),
-       "later" => each.fetch("baseline").fdiv(n), "unit" => timed.fetch("unit")}
+       "processes" => timed["processes"], "verdict" => timed.fetch("verdict"), "earlier" => timed.fetch("candidate").fdiv(n),
+       "later" => timed.fetch("baseline").fdiv(n), "unit" => timed.fetch("unit")}
     end
   end
 end

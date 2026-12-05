@@ -16,7 +16,7 @@ class RankReportTest < DuelTest
   def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [], left_out: [])
     Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
       benchmarks = ranks.to_h do |pair, (rank, earlier, later, clock)|
-        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread"}}]
+        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread", "cases" => nil}}]
       end
       r.instance_variable_set(:@benchmarks, benchmarks.merge("plain" => {"rank" => nil}))
       r.instance_variable_set(:@rubies, {"baseline" => ruby, "candidate" => ruby})
@@ -121,14 +121,32 @@ class RankReportTest < DuelTest
   end
 
   # A run that didn't rank.
-  # A pair with cases gives each entry's CPU time for an iteration of
-  # every case, what it spent, not a case's geometric mean.
-  def test_cpu_of_cases_by_what_was_spent
+  # A pair with cases gives each entry's CPU time for an iteration of a
+  # case, the cases' geometric mean, which the ratio is of, not the
+  # slowest case's.
+  def test_cpu_of_cases_by_their_geometric_mean
     result = result("r: a before b")
-    result.timed["cpu"]["spent"] = {"baseline" => 12_000, "candidate" => 13_200}
+    result.timed["cpu"]["longest"] = {"baseline" => 12_000, "candidate" => 13_200}
     report = Duel::RankReport.new(ranking(RANKS), [result], settings: settings, exit: 0)
 
-    assert_equal [3300.0, 3000.0], report.send(:cpu, result).values_at("earlier", "later")
+    assert_equal [1100.0, 1000.0], report.send(:cpu, result).values_at("earlier", "later")
+  end
+
+  # A pair that looked out of order, and was cleared when measured
+  # again, shows the measurement that cleared it, and says so.
+  def test_cleared
+    result = result("r: a before b", "slower")
+    again = result("r: a before b", "same").tap do |r|
+      r.n = 8
+      r.timed["cpu"].merge!("median" => 1.0, "interval" => [0.98, 1.01], "baseline" => 8000, "candidate" => 8000)
+    end
+    result.confirm(again)
+    report = Duel::RankReport.new(ranking(RANKS), [result], settings: settings, exit: 0)
+
+    assert_includes report.markdown, "| `r`: `a` before `b` | in order (measured again) | 1.000 [0.980, 1.010], limit 1.02 |"
+    pair = report.to_h.fetch("pairs").first
+
+    assert_equal [8, 1.0, 1000.0, "same"], [pair.fetch("iterations"), *pair.fetch("cpu").values_at("ratio", "earlier", "verdict")]
   end
 
   def test_note

@@ -326,8 +326,8 @@ Each pair in `pairs`:
 | `clock` | Whose CPU time it was judged on: `"thread"` (the benchmark thread's) or `"process"`. |
 | `verdict` | `"out_of_order"` (the later entry was faster, in every measurement), `"error"`, `"unsettled"` (too close to its limit to settle, which passes), `"in_order"`, or `"not_timed"` (too little CPU time to judge). |
 | `passed` | Whether it wasn't out of order, and didn't fail. |
-| `iterations`, `seconds`, `confirmations`, `error` | As a benchmark's. |
-| `cpu` | Its CPU time: `ratio`, `interval`, `limit`, `pairs`, `processes`, `verdict` and `unit`, as a timing's, with the earlier entry's for the candidate's and the later's for the baseline's (so a ratio above 1 is the earlier entry slower), and `earlier` and `later`, each entry's median for one iteration. `null` where it wasn't judged. |
+| `iterations`, `seconds`, `confirmations`, `error` | As a benchmark's. For a pair that looked out of order and was cleared when it was measured again, `iterations` is that measurement's, as `cpu` is. |
+| `cpu` | Its CPU time: `ratio`, `interval`, `limit`, `pairs`, `processes`, `verdict` and `unit`, as a timing's, with the earlier entry's for the candidate's and the later's for the baseline's (so a ratio above 1 is the earlier entry slower), and `earlier` and `later`, each entry's median for one iteration (for a pair with `cases:`, a case's geometric mean, which `ratio` is of). For a pair that looked out of order and was cleared when it was measured again, it's the measurement that cleared it. `null` where it wasn't judged. |
 
 ### Across the board
 

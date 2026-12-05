@@ -10,6 +10,14 @@ module Duel
     # A pair's verdict, from every measurement of it.
     def self.verdict: (Result result) -> String
 
+    # The measurement of a pair that its report shows: the first, or the
+    # one that cleared it.
+    def self.shown: (Result result) -> Result
+
+    # Whether a pair looked out of order, and another measurement
+    # cleared it.
+    def self.cleared?: (Result result) -> bool
+
     def initialize: (Config config, Settings settings, out: _Output) -> void
 
     # The tree it ranks.
@@ -17,6 +25,8 @@ module Duel
 
     # Each pair's rank, by the pair's name.
     def ranks: () -> Hash[String, Definition::rank]
+
+    @ranks: Hash[String, Definition::rank]?
 
     # An entry a rank left out, and why.
     type left = { "rank" => String, "entry" => String, "reason" => String }
@@ -48,10 +58,6 @@ module Duel
     def suspected: (Integer count) -> String
 
     def kind: () -> String
-
-    # Each entry's median of +timed+, for the whole of its samples (see
-    # Ranking.spent).
-    def self.spent: (Result::timed timed) -> { "baseline" => Metric::value, "candidate" => Metric::value }
 
     # The pairs whose iterations are long, each with its slower entry's
     # CPU time an iteration, in nanoseconds.

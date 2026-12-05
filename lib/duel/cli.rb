@@ -203,7 +203,7 @@ module Duel
 
       status = ranking.passed?(results) ? 0 : 1
       report = RankReport.new(ranking, results, settings: settings, exit: status)
-      publish(report.passed? ? "passed" : "failed", -> { report.markdown }, -> { report.to_h })
+      publish(-> { report.markdown }, -> { report.to_h })
       status
     end
 
@@ -275,8 +275,8 @@ module Duel
       @faster = runner.faster?(results)
       status = passed ? 0 : slower(config)
       @passed = (baseline.passed_branch if (passed || accepted?(config)) && marks_passed?(config, settings))
+      outputs(passed ? "passed" : "failed")
       publish(
-        passed ? "passed" : "failed",
         -> {
           Summary.new(runner, results, settings: settings, baseline: described_baseline(config, settings, baseline),
             candidate: described_candidate(config, settings, baseline), note: @note, accepted: @accepted).markdown
@@ -418,7 +418,9 @@ module Duel
       # (Parsed, so set: see #run.)
       settings = @settings #: Settings
       report = @rank ? RankReport : JSONReport
-      publish(status, -> { Summary.note(mark, title, why) }, -> { report.note(status, exit, "duel: #{why}", settings) })
+      # (A rank comments on nothing: see #outputs.)
+      outputs(status) unless @rank
+      publish(-> { Summary.note(mark, title, why) }, -> { report.note(status, exit, "duel: #{why}", settings) })
       exit
     end
 
@@ -441,25 +443,11 @@ module Duel
       CLI.comment(config.comment, status)
     end
 
-    # Writes the reports of a run whose +status+ is the JSON report's
-    # where they're asked for: the JSON +json+ makes to the file --json
-    # names, and the Markdown +markdown+ makes to the file --markdown
-    # names, and added to the job's summary on GitHub Actions
-    # (STEP_SUMMARY). Each is only made if it's written. On GitHub
-    # Actions, it also sets the step's outputs (STEP_OUTPUT) for the jobs
-    # that comment: +comment+, +status+ as the comment's marker has it
-    # (MARKED), and "faster", true where the run passed with a benchmark
-    # faster (which the marker says instead of passed), and for the job
-    # that marks a push passed, "passed", the branch that marks it (see
-    # #marks_passed?). Where DUEL_OUTPUT names a file (OUTPUT), it writes
-    # them there too, as variables.
-    def publish(status, markdown, json)
-      comment = commenting(status)
-      outputs = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
-      step_output = variable(STEP_OUTPUT)
-      File.write(step_output, outputs, mode: "a") if step_output
-      output = variable(OUTPUT)
-      File.write(output, outputs.gsub(/^\w+=/) { |name| "DUEL_#{name.upcase}" }, mode: "a") if output
+    # Writes a run's reports where they're asked for: the JSON +json+
+    # makes to the file --json names, and the Markdown +markdown+ makes
+    # to the file --markdown names, and added to the job's summary on
+    # GitHub Actions (STEP_SUMMARY). Each is only made if it's written.
+    def publish(markdown, json)
       path = @json
       write(path, "#{JSON.pretty_generate(json.call)}\n") if path
       path = @markdown
@@ -469,6 +457,24 @@ module Duel
       text = markdown.call
       write(path, text) if path
       File.write(summary, text, mode: "a") if summary
+    end
+
+    # Sets the outputs of a run whose +status+ is the JSON report's, for
+    # the jobs that comment: the step's on GitHub Actions (STEP_OUTPUT),
+    # and the dotenv file's on GitLab CI (OUTPUT). They are +comment+,
+    # +status+ as the comment's marker has it (MARKED), and "faster",
+    # true where the run passed with a benchmark faster (which the marker
+    # says instead of passed), and for the job that marks a push passed,
+    # "passed", the branch that marks it (see #marks_passed?). `duel rank`
+    # sets none: it comments on nothing, and would overwrite the outputs
+    # of a `duel` run in the same job.
+    def outputs(status)
+      comment = commenting(status)
+      text = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
+      step_output = variable(STEP_OUTPUT)
+      File.write(step_output, text, mode: "a") if step_output
+      output = variable(OUTPUT)
+      File.write(output, text.gsub(/^\w+=/) { |name| "DUEL_#{name.upcase}" }, mode: "a") if output
     end
 
     # Writes +text+ to +path+, in a directory made for it.

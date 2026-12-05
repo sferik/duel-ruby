@@ -21,10 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loads, and it loads no others. `skip:` leaves out an entry that this
   Ruby can't run, and says why, once. `cases:` runs every case in each
   sample and judges an entry by the geometric mean of the cases' CPU
-  times, so that each case counts the same. `duel rank` says which pairs
+  times, so that each case counts the same, with each sample sized so
+  that its quickest case alone takes long enough to measure. `duel rank` says which pairs
   have an iteration so long that they take much longer than they need
   to. It writes its report with `--markdown` and `--json` (with
-  `"kind": "rank"`), and to the job's summary on GitHub Actions.
+  `"kind": "rank"`), and to the job's summary on GitHub Actions, but
+  sets no step outputs, so it comments on nothing and leaves a `duel`
+  run's outputs in the same job alone.
   See [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
 - `c.comment = :changes` comments on a pull request when a benchmark
   failed, Duel couldn't compare, or the run passed with a benchmark

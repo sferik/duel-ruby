@@ -217,18 +217,23 @@ module Duel
     # One sample of a rank's pair with cases (see DSL#duel_rank), of
     # +each+ case's: each timed metric's geometric mean (of each at least
     # 1), so each case counts as much as another, however long it takes,
-    # and the counts and heap of them all. What it "spent" is each timed
-    # metric's sum: the sample's own time, which sizes samples (see
-    # Lane#calibrate), as the mean, a case's, doesn't.
+    # and the counts and heap of them all. Each timed metric's "least"
+    # and "longest" are its quickest case's and its slowest's: samples
+    # are sized, and judged above their floors, by the quickest (see
+    # Lane#calibrate), so every case's own time is long enough to
+    # measure, and an iteration is long by the slowest (see
+    # Ranking#long).
     def self.mean_of(each)
       first = each.first
       timed = first.fetch("timed").to_h do |metric, _|
         logs = each.sum { |sample| Math.log([sample.fetch("timed").fetch(metric), 1].max) }
         [metric, Math.exp(logs / each.size).round]
       end
-      spent = first.fetch("timed").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("timed").fetch(metric) }] }
+      cases = first.fetch("timed").to_h { |metric, _| [metric, each.map { |sample| sample.fetch("timed").fetch(metric) }] }
+      least = cases.transform_values(&:min)
+      longest = cases.transform_values(&:max)
       counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
-      {"timed" => timed, "spent" => spent, "counted" => counted, "heap" => each.sum { |sample| sample.fetch("heap") },
+      {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.sum { |sample| sample.fetch("heap") },
        "details" => each.last.fetch("details")}
     end
 

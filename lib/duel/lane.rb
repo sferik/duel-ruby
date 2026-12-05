@@ -502,10 +502,9 @@ module Duel
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]
       raw = judged.to_h { |spec| [spec.fetch("name"), []] }
-      # (What each sample of cases spent, every case's: see
-      # Worker.mean_of.)
-      # @type var spent: Hash[String, Array[[Metric::value, Metric::value]]]
-      spent = judged.to_h { |spec| [spec.fetch("name"), []] }
+      # (Each sample of cases' slowest case: see Worker.mean_of.)
+      # @type var longest: Hash[String, Array[[Metric::value, Metric::value]]]
+      longest = judged.to_h { |spec| [spec.fetch("name"), []] }
       pending = judged.dup
       every = process_of(name)
       (0...MAX_PAIRS).each do |i|
@@ -514,8 +513,8 @@ module Duel
         base, candidate = pair(name, n, i)
         result.note(base, candidate)
         raw.each { |metric, pairs| pairs << [base.fetch("timed").fetch(metric), candidate.fetch("timed").fetch(metric)] }
-        if base.key?("spent")
-          spent.each { |metric, pairs| pairs << [base.fetch("spent").fetch(metric), candidate.fetch("spent").fetch(metric)] }
+        if base.key?("longest")
+          longest.each { |metric, pairs| pairs << [base.fetch("longest").fetch(metric), candidate.fetch("longest").fetch(metric)] }
         end
         round = ((i + 1) % STEP).zero?
         next unless round || every
@@ -530,11 +529,11 @@ module Duel
                                             "interval" => Stats.median_interval(list, @settings.confidence),
                                             "pairs" => list.size, "verdict" => verdict(list, spec).to_s,
                                             "baseline" => medians.fetch(0), "candidate" => medians.fetch(1)}
-        each = spent.fetch(spec.fetch("name"))
+        each = longest.fetch(spec.fetch("name"))
         next if each.empty?
 
-        spent_medians = each.transpose.map { |values| Stats.median(values) }
-        result.timed.fetch(spec.fetch("name"))["spent"] = {"baseline" => spent_medians.fetch(0), "candidate" => spent_medians.fetch(1)}
+        longest_medians = each.transpose.map { |values| Stats.median(values) }
+        result.timed.fetch(spec.fetch("name"))["longest"] = {"baseline" => longest_medians.fetch(0), "candidate" => longest_medians.fetch(1)}
       end
     end
 
@@ -565,10 +564,9 @@ module Duel
       k = @bases.size
       # @type var values: Hash[String, Hash[String, Array[Array[Metric::value]]]]
       values = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
-      # (What each sample of cases spent, every case's: see
-      # Worker.mean_of.)
-      # @type var spent: Hash[String, Hash[String, Array[Array[Metric::value]]]]
-      spent = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
+      # (Each sample of cases' slowest case: see Worker.mean_of.)
+      # @type var longest: Hash[String, Hash[String, Array[Array[Metric::value]]]]
+      longest = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
       pending = judged.dup
       pairs = 0
       rounds(k).times do |round|
@@ -580,10 +578,10 @@ module Duel
             sides.fetch("baseline").fetch(i) << base.fetch("timed").fetch(metric)
             sides.fetch("candidate").fetch(j) << candidate.fetch("timed").fetch(metric)
           end
-          if base.key?("spent")
-            spent.each do |metric, sides|
-              sides.fetch("baseline").fetch(i) << base.fetch("spent").fetch(metric)
-              sides.fetch("candidate").fetch(j) << candidate.fetch("spent").fetch(metric)
+          if base.key?("longest")
+            longest.each do |metric, sides|
+              sides.fetch("baseline").fetch(i) << base.fetch("longest").fetch(metric)
+              sides.fetch("candidate").fetch(j) << candidate.fetch("longest").fetch(metric)
             end
           end
           pairs += 1
@@ -602,12 +600,12 @@ module Duel
                                 "pairs" => pairs, "processes" => k, "verdict" => process_verdict(each, spec).to_s,
                                 "baseline" => Stats.median(each.fetch("baseline")), "candidate" => Stats.median(each.fetch("candidate"))}
         result.processes[metric] = {"lane" => @id, "baseline" => each.fetch("baseline"), "candidate" => each.fetch("candidate")}
-        sides = spent.fetch(metric)
+        sides = longest.fetch(metric)
         next if sides.fetch("baseline").flatten.empty?
 
-        spent_medians = medians(sides)
-        result.timed.fetch(metric)["spent"] = {"baseline" => Stats.median(spent_medians.fetch("baseline")),
-                                               "candidate" => Stats.median(spent_medians.fetch("candidate"))}
+        longest_medians = medians(sides)
+        result.timed.fetch(metric)["longest"] = {"baseline" => Stats.median(longest_medians.fetch("baseline")),
+                                                 "candidate" => Stats.median(longest_medians.fetch("candidate"))}
       end
     end
 
@@ -641,9 +639,9 @@ module Duel
     # CPU time.
     def above_floors?(floors, spec)
       floors.transpose.any? do |side|
-        # (A sample of cases by its own time, every case's, not a case's
-        # mean: see Worker.mean_of.)
-        samples = side.map { |sample| sample["spent"] || sample.fetch("timed") }
+        # (A sample of cases by its quickest case, so that each is above
+        # them: see Worker.mean_of.)
+        samples = side.map { |sample| sample["least"] || sample.fetch("timed") }
         values = samples.map { |sample| sample.fetch(spec.fetch("name")) }
         cpu = samples.map { |sample| sample.fetch("cpu") }
         median = Stats.median(values)
@@ -677,9 +675,10 @@ module Duel
       until reached == 2
         sample = pair(name, n, 0, runs: 3).last
         # (CPU time sizes samples, and is always measured. A sample of
-        # cases is sized by its own time, every case's: see
+        # cases is sized by its quickest case, so that each case's own
+        # time, which its geometric mean is of, reaches +target+: see
         # Worker.mean_of.)
-        timed = sample["spent"] || sample.fetch("timed")
+        timed = sample["least"] || sample.fetch("timed")
         work = units.filter_map { |metric, unit| timed[metric]&.*(unit) }.max #: Metric::value
         most = most_iterations(n, sample.fetch("heap"))
         if most <= n

@@ -28,17 +28,21 @@ module Duel
       return "out of order" if result.regressed.any?
 
       # (One that looked out of order, but wasn't in another measurement,
-      # is in order.)
-      timed = result.timed["cpu"] or return "not timed"
+      # is in order: see .shown.)
+      timed = shown(result).timed["cpu"] or return "not timed"
       (timed.fetch("verdict") == "unsettled") ? "too close to call" : "in order"
     end
 
-    # Each entry's median of +timed+ (a Result's timed metric), for the
-    # whole of its samples: for a pair with cases, what it spent, every
-    # case's (see Worker.mean_of), not a case's geometric mean, which its
-    # ratio is of.
-    # @api private
-    def self.spent(timed) = timed["spent"] || {"baseline" => timed.fetch("baseline"), "candidate" => timed.fetch("candidate")}
+    # The measurement of +result+ that its report shows: the first, but
+    # where it looked out of order and another measurement cleared it,
+    # that one (see .cleared?). That's its last: a pair is judged on CPU
+    # time alone, so the first measurement not worse clears it, and it's
+    # measured no more.
+    def self.shown(result) = (result.confirmations.last if cleared?(result)) || result
+
+    # Whether +result+ looked out of order, and another measurement of it
+    # cleared it.
+    def self.cleared?(result) = !result.error && result.regressed.empty? && result.worse.any?
 
     # Ranks the tree at Settings#candidate_dir, or the project's.
     def initialize(config, settings, out:)
@@ -53,7 +57,7 @@ module Duel
     # (Every benchmark it loads is a rank's pair: `duel rank` loads only
     # the ranks' files, where `duel` raises.)
     def ranks
-      @benchmarks.transform_values do |benchmark|
+      @ranks ||= @benchmarks.transform_values do |benchmark|
         benchmark.fetch("rank") #: Definition::rank
       end
     end
@@ -78,6 +82,9 @@ module Duel
     # What #run does: measures every pair, and confirms what looked out of
     # order (see Runner#confirm).
     def compare_all
+      # (A pair is judged on its CPU time alone: see Lane#ranked.)
+      raise Error, "duel rank judges each pair on its CPU time, which c.measure(\"cpu\", skip: true) leaves out" if @config.skip?("cpu")
+
       @sides = prepare
       fit
       @across = {}
@@ -134,13 +141,14 @@ module Duel
 
     # The pairs of +results+ whose iterations are long (see
     # LONG_ITERATION_NS), each with its slower entry's CPU time an
-    # iteration, in nanoseconds.
+    # iteration, in nanoseconds: for a pair with cases, its slowest
+    # case's (see Worker.mean_of).
     def long(results)
       results.filter_map do |result|
         timed = result.timed["cpu"] or next
         # (Timed, so measured, with an n.)
         n = result.n #: Integer
-        each = Ranking.spent(timed)
+        each = timed["longest"] || timed
         ns = [each.fetch("baseline"), each.fetch("candidate")].max.fdiv(n)
         [result, ns] if ns > LONG_ITERATION_NS
       end
@@ -179,16 +187,18 @@ module Duel
     end
 
     # What a pair out of order measured: each entry's CPU time, an
-    # iteration, and how many times the later entry's the earlier's is.
+    # iteration (for a pair with cases, a case's geometric mean, which
+    # its ratio is of: see Worker.mean_of), and how many times the later
+    # entry's the earlier's is.
     def explanation(result)
       rank = ranks.fetch(result.name)
       # (Measured, so with an n, since it's out of order.)
       n = result.n #: Integer
+      each = " (a case's geometric mean)" if rank.fetch("cases")
       result.regressed.map do |metric|
         timed = result.timed.fetch(metric)
-        each = Ranking.spent(timed)
-        format("%s: %s %s, %s %s an iteration (%.2fx)", metric, rank.fetch("earlier"), amount(each.fetch("candidate"), n, timed),
-          rank.fetch("later"), amount(each.fetch("baseline"), n, timed), timed.fetch("median"))
+        format("%s: %s %s, %s %s an iteration%s (%.2fx)", metric, rank.fetch("earlier"), amount(timed.fetch("candidate"), n, timed),
+          rank.fetch("later"), amount(timed.fetch("baseline"), n, timed), each, timed.fetch("median"))
       end
     end
   end

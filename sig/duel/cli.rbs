@@ -170,8 +170,12 @@ module Duel
     def commenting: (String status) -> String
 
     # Writes the reports where they're asked for, each made only if it's
-    # written, and on GitHub Actions, the step's outputs.
-    def publish: (String status, ^() -> String markdown, ^() -> JSONReport::report json) -> void
+    # written.
+    def publish: (^() -> String markdown, ^() -> JSONReport::report json) -> void
+
+    # Sets the outputs of a run whose +status+ is the JSON report's, for
+    # the jobs that comment (`duel rank` sets none).
+    def outputs: (String status) -> void
 
     # Writes +text+ to +path+, in a directory made for it.
     def write: (String path, String text) -> void

@@ -239,9 +239,12 @@ class WorkerTest < DuelTest
     assert_equal 200, reply.fetch("timed").fetch("fake"), "the geometric mean of 100 and 400"
     assert_equal 4, reply.fetch("counted").fetch("calls"), "of every case"
     assert_equal 1, worker.handle("op" => "sample", "name" => "r: a before b", "n" => 1).fetch("timed").fetch("fake"), "0 as 1"
-    assert_equal({"timed" => {"t" => 3}, "spent" => {"t" => 7}, "counted" => {"c" => 5}, "heap" => 7, "details" => {"d" => "2"}},
+    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "counted" => {"c" => 5}, "heap" => 7, "details" => {"d" => "2"}},
       Duel::Worker.mean_of([{"timed" => {"t" => 2}, "counted" => {"c" => 2}, "heap" => 3, "details" => {"d" => "1"}},
         {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 4, "details" => {"d" => "2"}}]))
+    assert_equal([{"t" => 2}, {"t" => 5}], Duel::Worker.mean_of([{"timed" => {"t" => 5}, "counted" => {}, "heap" => 0, "details" => {}},
+      {"timed" => {"t" => 2}, "counted" => {}, "heap" => 0, "details" => {}}]).values_at("least", "longest"),
+      "the quickest case and the slowest, wherever they are")
   end
 
   def test_errors_are_answered
