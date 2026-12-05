@@ -262,6 +262,59 @@ runs as `duel` does, with its options, `.duel.rb`, the project's lock
 and its reports, by building on Duel's own command line, which isn't
 yet an interface for a gem to build on.
 
+## Add a kind of run
+
+`duel` and `duel rank` are two kinds of run, each with files of its
+own: `duel` loads the files of benchmarks, and `duel rank` the files
+of ranks, and neither loads the other's. A kind of run is named by its
+mode, a Symbol: `:duel` and `:rank` are Duel's. A plugin declares its
+own in `configure`, with the files its workers load by default, which
+`.duel.rb` can change with `c.files`, before or after `c.use`:
+
+```ruby
+def self.configure(config)
+  config.mode(:check, files: "duel/**/*_check.rb")
+end
+
+# .duel.rb
+Duel.configure do |c|
+  c.use :check
+  c.files(:check, "perf/*_check.rb")
+end
+```
+
+`duel` loads the files of benchmarks but for any file that another kind
+of run's files take, so a glob as broad as `duel/**/*.rb` leaves each
+kind of run its own. A file that two other kinds of run both match
+fails, saying so, and so does one that a glob of benchmarks matches
+where that glob isn't the broader: where it has no wildcard, or leaves
+out some of the other kind of run's files in its own directory. Duel
+can't tell such a glob from one of the other kind of run's that would
+take every benchmark from `duel` without a word. Where the glob of
+benchmarks is the broader, a file it leaves to your kind of run that
+defines a benchmark of `duel`'s fails, saying so: one that calls
+`duel_process`, or `duel` with no `mode:` (or `mode: :duel`). A `duel`
+with your `mode:`, as your DSL method calls it, is your kind's.
+
+Each worker knows its kind of run, `Duel.mode`, and its side,
+`Duel.side`: `"head"` for the candidate, and `"base"` for the
+baseline. Outside a worker, as in a plugin's tests, the mode is
+`:duel` and the side is `nil`. A kind of run that measures one tree
+uses the side to run something else on each: `duel rank` runs each
+pair's earlier entry on the head's side and its later entry on the
+base's. A DSL method for a kind of run calls `Duel::DSL.only_in`
+first, so that a definition in another kind's files fails, saying
+where it goes:
+
+```ruby
+module DSL
+  def duel_check(name, &body)
+    Duel::DSL.only_in(:check, "duel_check", name)
+    # ...
+  end
+end
+```
+
 ## Run code around every benchmark
 
 A plugin can give hooks for every benchmark that runs in a worker,

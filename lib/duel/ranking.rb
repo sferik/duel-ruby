@@ -9,7 +9,7 @@ module Duel
   # candidate. A pair whose earlier entry is slower, as surely as `duel`
   # finds a regression, and as surely again in fresh processes, is out of
   # order. Both versions are the same tree, and each worker learns which
-  # entry it runs from its environment (RANK_SIDE). What `duel` does
+  # entry it runs from its side (Duel.side). What `duel` does
   # besides (across the board, profiles, improvements) is about two
   # versions of the code, so a rank does none of it.
   # @api private
@@ -96,9 +96,9 @@ module Duel
 
     private
 
-    # Each version, prepared as Runner#prepare does, and told its side
-    # (see RANK_SIDE).
-    def prepare = super.each_value { |side| side.env = side.env.merge(RANK_SIDE => side.label) }
+    # The kind of run it is (see Duel.mode), whose files its workers load
+    # (Config#ranks).
+    def mode = :rank
 
     # What #run does: measures every pair, and confirms what looked out of
     # order (see Runner#confirm).

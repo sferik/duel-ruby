@@ -539,9 +539,12 @@ class RunnerTest < DuelTest
         [File.join(run, "base-2"), Duel::Rubies.environment(ruby).merge(first.call(File.join(tmpdir, "base")))],
         ["head", candidate, RbConfig.ruby, File.join(run, "head-1"), {}], [File.join(run, "head-2"), first.call(candidate)]], given
       assert_equal %w[head base], stopped, "last first, once the run's done"
-      assert_equal({env: Duel::Rubies.environment(ruby).merge(bundle.call(File.join(tmpdir, "base"))), ruby: ruby},
+      # (Each told it's a worker of `duel`, and its side: see Duel.mode.)
+      told = ->(side) { {"DUEL_MODE" => "duel", "DUEL_SIDE" => side} }
+
+      assert_equal({env: Duel::Rubies.environment(ruby).merge(bundle.call(File.join(tmpdir, "base")), told.call("base")), ruby: ruby},
         workers.made.assoc("base-1").last.slice(:env, :ruby))
-      assert_equal({env: bundle.call(candidate), ruby: RbConfig.ruby}, workers.made.assoc("head-1").last.slice(:env, :ruby))
+      assert_equal({env: bundle.call(candidate).merge(told.call("head")), ruby: RbConfig.ruby}, workers.made.assoc("head-1").last.slice(:env, :ruby))
       refute Dir.exist?(File.join(tmpdir, "lanes", "1")), "its directory removed"
     end
   end

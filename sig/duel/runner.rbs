@@ -214,6 +214,9 @@ module Duel
     # Each version, prepared once for the run.
     def prepare: () -> Hash[String, Side]
 
+    # The kind of run it is, whose files its workers load.
+    def mode: () -> Symbol
+
     # What a benchmark's interval is over: the workers, or the pairs.
     def interval_over: () -> String
 

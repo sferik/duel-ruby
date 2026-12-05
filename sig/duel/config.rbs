@@ -24,8 +24,10 @@ module Duel
     type push_base = :before | :last_passed
 
     @root: String
-    @benchmarks: String | Array[String]
-    @ranks: String | Array[String]
+    # The files of each kind of run, by its mode.
+    @files: Hash[Symbol, String | Array[String]]
+    # The kinds of run whose files .duel.rb set.
+    @files_set: Array[Symbol]
     @watch: String | Array[String]
     @library: library | :conventional
     @build: String | :conventional | nil
@@ -64,13 +66,21 @@ module Duel
     # A glob, from the root, of the files defining benchmarks, or a list
     # of them. Each setter fails, saying what to give, on a value it
     # doesn't take.
-    attr_reader benchmarks: String | Array[String]
+    def benchmarks: () -> (String | Array[String])
     def benchmarks=: (String | Array[String] globs) -> (String | Array[String])
 
     # A glob, from the root, of the files defining ranks, or a list of
     # them: `duel rank` loads these alone, and `duel` never does.
-    attr_reader ranks: String | Array[String]
+    def ranks: () -> (String | Array[String])
     def ranks=: (String | Array[String] globs) -> (String | Array[String])
+
+    # The files of a kind of run: a glob, from the root, or a list of
+    # them. Given globs, sets them.
+    def files: (Symbol mode, ?(String | Array[String])? globs) -> (String | Array[String])
+
+    # Declares a plugin's kind of run, whose workers load the files given,
+    # unless .duel.rb set its own. Returns the mode.
+    def mode: (Symbol mode, files: String | Array[String]) -> Symbol
 
     # A path, from the root, of the code whose changes a comparison is
     # about (with what decides how it's measured), or a list of them.
@@ -163,7 +173,7 @@ module Duel
     # +value+ for the setting +name+d, if the block says it's one it takes,
     # or fails saying to +give+ one.
     # @api private
-    def self.given: [T < _Inspect] (Symbol name, T value, String give) { () -> boolish } -> T
+    def self.given: [T < _Inspect] (Symbol | String name, T value, String give) { () -> boolish } -> T
 
     # What a value that's said wrong needs, to say how.
     interface _Inspect
@@ -320,25 +330,64 @@ module Duel
     # Whether a measure is skipped (see #measure).
     def skip?: (String name) -> bool
 
-    # The files that define benchmarks, in order.
+    # The files a worker of a kind of run loads, in order.
     # @api private
-    def benchmark_files: () -> Array[String]
-
-    # The files that define ranks, in order.
-    # @api private
-    def rank_files: () -> Array[String]
+    def files_of: (Symbol mode) -> Array[String]
 
     # The files +globs+ match, from the root, in order.
     # @api private
-    def files: (String | Array[String] globs) -> Array[String]
+    def matching: (String | Array[String] globs) -> Array[String]
+
+    # The DSL method the file at +path+ calls to define one of `duel`'s
+    # benchmarks, or nil (see #unduelled).
+    # @api private
+    def self.duel_call: (String path) -> Symbol?
+
+    self.@prism: bool?
+
+    # Whether Prism loads.
+    # @api private
+    def self.prism?: () -> bool
+
+    DUEL_LINE: Regexp
+
+    PLUGINS_OPTIONS: Regexp
+
+    # The DSL method a file's text calls to define one of `duel`'s
+    # benchmarks, or nil, where Prism won't load.
+    # @api private
+    def self.duel_call_in_text: (String text) -> Symbol?
+
+    # The DSL method a Prism node, or one in it, calls to define one of
+    # `duel`'s benchmarks, or nil.
+    # @api private
+    def self.duel_call_in: (untyped node) -> Symbol?
+
+    # Whether a Prism::CallNode defines one of `duel`'s benchmarks.
+    # @api private
+    def self.duels?: (untyped call) -> bool
 
     # A setting that takes one or a list, as a list.
     # @api private
     def self.list: (String | Array[String] given) -> Array[String]
 
+    # The directory a glob looks in, from the root.
+    # @api private
+    def self.base: (String glob) -> String
+
     private
 
     def add_hook: (Symbol name, Proc? block) -> void
+
+    # Fails where files two kinds of run match aren't none.
+    def clash: (Symbol? one, Symbol? other, Array[String] both) -> void
+
+    # Fails where a file a glob of `duel`'s leaves to another kind of run
+    # defines one of `duel`'s benchmarks.
+    def unduelled: (Symbol other, Array[String] files) -> void
+
+    # Sets a kind of run's files, as the setting named says.
+    def set_files: (Symbol mode, String | Array[String] globs, Symbol | String name) -> (String | Array[String])
   end
 
   # Silences warnings about redefined constants, while loading a version

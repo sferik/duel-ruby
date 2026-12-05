@@ -47,24 +47,57 @@ module Duel
     def cache = File.join(state, "cache")
 
     # A glob, from the root, of the files defining benchmarks, or a list
-    # of them:
+    # of them (#files of :duel):
     #
     #   c.benchmarks = %w[perf/**/*_duel.rb test/perf/**/*_duel.rb]
-    attr_reader :benchmarks
+    def benchmarks = files(:duel)
 
     def benchmarks=(globs)
-      @benchmarks = Config.given(:benchmarks, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      set_files(:duel, globs, :benchmarks)
     end
 
     # A glob, from the root, of the files defining ranks (see
-    # DSL#duel_rank), or a list of them: `duel rank` loads these, and no
-    # others, and `duel` never does.
+    # DSL#duel_rank), or a list of them (#files of :rank): `duel rank`
+    # loads these, and no others, and `duel` never does.
     #
     #   c.ranks = "perf/**/*_rank.rb"
-    attr_reader :ranks
+    def ranks = files(:rank)
 
     def ranks=(globs)
-      @ranks = Config.given(:ranks, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      set_files(:rank, globs, :ranks)
+    end
+
+    # The files of a kind of run, its +mode+ (see Duel.mode: :duel,
+    # `duel`'s, :rank, `duel rank`'s, or a plugin's: see #mode): a glob,
+    # from the root, or a list of them. Each of its workers loads these,
+    # and no others. Given +globs+, sets them, and returns them.
+    #
+    #   c.files(:rank, "perf/**/*_rank.rb")
+    def files(mode, globs = nil)
+      unless globs
+        return @files.fetch(mode) { raise Error, "c.files(#{mode.inspect}): no such kind of run (#{@files.keys.map(&:inspect).join(", ")})" }
+      end
+
+      set_files(mode, globs, "files(#{mode.inspect})")
+    end
+
+    # Declares a plugin's kind of run, +mode+ (a Symbol: see Duel.mode),
+    # whose workers load the files +files+ matches (a glob, from the root,
+    # or a list of them), unless .duel.rb set its own (#files), before or
+    # after. Returns +mode+.
+    #
+    #   config.mode(:check, files: "duel/**/*_check.rb")
+    def mode(mode, files:)
+      unless mode.instance_of?(Symbol) && mode.match?(/\A[a-z][a-z0-9_]*\z/)
+        raise Error, "config.mode(#{mode.inspect}): give a Symbol of lowercase letters, digits and underscores"
+      end
+      if %i[duel rank].include?(mode)
+        raise Error, "config.mode(#{mode.inspect}): is Duel's own kind of run, whose files .duel.rb sets (c.#{(mode == :duel) ? "benchmarks" : "ranks"})"
+      end
+      return mode if @files_set.include?(mode)
+
+      @files[mode] = Config.given("mode(#{mode.inspect}, files:)", files, "a glob, or a list of them") { Config.strings?(files) }
+      mode
     end
 
     # A path, from the root, of the code whose changes a comparison is
@@ -404,8 +437,8 @@ module Duel
     # plugin's tests make one to use it in).
     def initialize(root = Dir.pwd)
       @root = root
-      @benchmarks = "duel/**/*_duel.rb"
-      @ranks = "duel/**/*_rank.rb"
+      @files = {duel: "duel/**/*_duel.rb", rank: "duel/**/*_rank.rb"} #: Hash[Symbol, String | Array[String]]
+      @files_set = [] #: Array[Symbol]
       @watch = %w[lib ext]
       @library = :conventional
       @build = :conventional
@@ -661,36 +694,183 @@ module Duel
     # to set up nothing for it.
     def skip?(name) = @measures.key?(name) && @measures.fetch(name).fetch(:skip, false)
 
-    # The files that define benchmarks, in order: those c.benchmarks
-    # matches, but for the ranks' (#rank_files), so a glob as broad as
+    # The files a worker of +mode+ loads (see #files), in order: those its
+    # globs match, but for `duel`'s (:duel), the files of every other
+    # kind of run, which are theirs, so a glob of benchmarks as broad as
     # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
-    # that c.benchmarks names (with no wildcard) and c.ranks matches is an
-    # Error: it would be left out of `duel` without a word.
+    # that two other kinds of run match is an Error: it can't be both's.
+    # So is one that a glob of `duel`'s and another kind of run's match
+    # where `duel`'s isn't the broader (it names the file, with no
+    # wildcard, or leaves out some of the other's files in its own
+    # directory): a ranks' glob as broad as "duel/**/*.rb" would take
+    # every benchmark from `duel` without a word, and `duel` would pass,
+    # comparing none. (In its own directory alone, so that "duel/**/*.rb"
+    # and "perf/**/*.rb" can each be broader than ranks of
+    # "{duel,perf}/**/*_rank.rb" where they look.) A glob of `duel`'s
+    # that matches nothing but ranks is the broader too, so that a
+    # project can add its ranks before its first benchmark: where another
+    # kind of run's glob is as broad as `duel`'s, the benchmarks it takes
+    # are files of its that define `duel`'s (see #unduelled), which fail.
     # @api private
-    def benchmark_files
-      ranks = rank_files
-      named = files(Config.list(benchmarks).reject { |glob| glob.match?(/[*?\[{]/) }) & ranks
-      raise Error, "#{named.first} is a file of benchmarks (c.benchmarks) and of ranks (c.ranks): give it one or the other" unless named.empty?
-
-      files(benchmarks) - ranks
+    def files_of(mode)
+      files(mode)
+      matched = @files.transform_values { |globs| matching(globs) }
+      others = matched.except(:duel)
+      others.keys.combination(2).each { |one, other| clash(one, other, matched.fetch(one) & matched.fetch(other)) }
+      Config.list(@files.fetch(:duel)).each do |glob|
+        own = matching(glob)
+        under = File.join(root, Config.base(glob), "")
+        others.each do |other, theirs|
+          broader = glob.match?(/[*?\[{]/) &&
+            theirs.none? { |file| file.start_with?(under) && !own.include?(file) }
+          clash(:duel, other, own & theirs) unless broader
+        end
+      end
+      ours = matching(@files.fetch(:duel))
+      others.each { |other, theirs| unduelled(other, ours & theirs) }
+      own = matched.fetch(mode)
+      (mode == :duel) ? own - others.values.flatten : own
     end
 
-    # The files that define ranks, in order.
+    # The DSL method that the file at +path+ calls to define one of
+    # `duel`'s benchmarks (see #unduelled), or nil where it calls none: by
+    # Prism, or where Prism won't load, by its text (see
+    # .duel_call_in_text).
     # @api private
-    def rank_files = files(ranks)
+    def self.duel_call(path)
+      return Config.duel_call_in(Prism.parse_file(path).value) if Config.prism?
+
+      Config.duel_call_in_text(File.read(path, encoding: Encoding::UTF_8))
+    end
+
+    # Whether Prism loads. (It loads prism, a gem, here and not as Duel
+    # loads, as a worker gets here once it has loaded the version: in
+    # prism's own repository, a worker would load the bundle's prism
+    # before the version's own. On JRuby on Windows, prism has no library
+    # of its own, and JRuby's lacks what prism needs: it won't load.)
+    # @api private
+    def self.prism?
+      loaded = @prism
+      return loaded unless loaded.nil?
+
+      @prism = begin
+        require "prism"
+        true
+      rescue LoadError
+        false
+      end
+    end
+
+    # A line that calls a DSL method that defines one of `duel`'s
+    # benchmarks (see .duel_call_in), first thing, on no receiver but
+    # self, and its name.
+    DUEL_LINE = /\A\s*(?:self\.)?(?<name>duel_process|duel|⚔️|⚔)(?![\p{Word}?!])/
+
+    # Options of a duel that make it a plugin's (see .duels?): a mode: but
+    # :duel, or options splatted.
+    PLUGINS_OPTIONS = /\bmode:\s*+(?!:duel\b)|\*\*/
+
+    # The DSL method that +text+, a file's, calls to define one of
+    # `duel`'s benchmarks, as .duel_call_in finds it, or nil, where Prism
+    # won't load: by a line that starts with the call (see DUEL_LINE),
+    # outside a =begin comment, where its options, on that line, aren't a
+    # plugin's. (Text in a string or a heredoc can look like one.)
+    # @api private
+    def self.duel_call_in_text(text)
+      commented = false
+      text.each_line do |line|
+        commented = line.start_with?("=begin") || (commented && !line.start_with?("=end"))
+        next if commented
+
+        name = line[DUEL_LINE, :name] or next
+        return name.to_sym if name == "duel_process" || !line.match?(PLUGINS_OPTIONS)
+      end
+      nil
+    end
+
+    # The DSL method that +node+, a Prism node, or one in it, calls to
+    # define one of `duel`'s benchmarks, or nil: duel_process, or duel
+    # (or ⚔️, or ⚔) with no mode: but :duel (a plugin's DSL method gives
+    # its own, and one that isn't a Symbol, a constant, say, or options
+    # splatted, which may hold one, are taken to be its), called on no
+    # receiver but self, as a file's DSL methods are (game.duel, say,
+    # isn't one).
+    # @api private
+    def self.duel_call_in(node)
+      return node.name if node.is_a?(Prism::CallNode) && Config.duels?(node)
+
+      node.compact_child_nodes.each do |child|
+        name = Config.duel_call_in(child) and return name
+      end
+      nil
+    end
+
+    # Whether +call+, a Prism::CallNode, defines one of `duel`'s
+    # benchmarks (see .duel_call_in).
+    # @api private
+    def self.duels?(call)
+      return false unless call.receiver.nil? || call.receiver.is_a?(Prism::SelfNode)
+      return true if call.name == :duel_process
+      return false unless %i[duel ⚔️ ⚔].include?(call.name)
+
+      options = (call.arguments&.arguments || []).grep(Prism::KeywordHashNode).flat_map(&:elements)
+      return false if options.any?(Prism::AssocSplatNode)
+
+      mode = options.find { |option| option.key.is_a?(Prism::SymbolNode) && option.key.unescaped == "mode" }
+      mode.nil? || (mode.value.is_a?(Prism::SymbolNode) && mode.value.unescaped == "duel")
+    end
 
     # The files +globs+ match, from the root, in order.
     # @api private
-    def files(globs) = Config.list(globs).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
+    def matching(globs) = Config.list(globs).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
 
     # A setting that takes one or a list (c.benchmarks, c.watch,
     # c.release_tags), as a list.
     # @api private
     def self.list(given) = given.instance_of?(String) ? [given] : given
 
+    # The directory a +glob+ looks in, from the root: its parts before the
+    # first with a wildcard ("duel" for "duel/**/*.rb", "" for "*.rb").
+    # @api private
+    def self.base(glob)
+      parts = glob.split("/")
+      File.join(*parts.first(parts.size - 1).take_while { |part| !part.match?(/[*?\[{]/) })
+    end
+
     private
 
     def add_hook(name, block) = @hooks.fetch(name) << Duel.hook(name, block)
+
+    # Fails where +both+, files that kinds of run +one+ and +other+ match,
+    # aren't none (see #files_of).
+    def clash(one, other, both)
+      raise Error, "#{both.first} is a file of #{one.inspect} and of #{other.inspect}: give it one kind of run's files (c.files)" unless both.empty?
+    end
+
+    # Fails where one of +files+, which a glob of `duel`'s leaves to
+    # +other+'s kind of run (see #files_of), defines one of `duel`'s
+    # benchmarks (see .duel_call_in): it holds them (a page_rank.rb, say,
+    # that the default c.ranks matches), and `duel` would leave them out
+    # without a word, and pass. (It looks for a call, not the name: one in
+    # a comment or a string isn't one. And it looks for duel's, not
+    # duel_rank's or a plugin's, so that a file of ranks can define them
+    # through a helper of its own.)
+    def unduelled(other, files)
+      files.each do |file|
+        method = Config.duel_call(file) or next
+        setting = (other == :rank) ? "c.ranks" : "c.files(#{other.inspect})"
+        raise Error, "#{file} is a file of #{other.inspect} (#{setting}: #{Config.list(@files.fetch(other)).join(", ")}), but calls #{method}, " \
+          "so `duel` would leave out its benchmarks: give #{setting} a glob that doesn't match it"
+      end
+    end
+
+    # Sets +mode+'s files (see #files) to +globs+, as the setting +name+d
+    # (c.benchmarks, say) says, and returns them.
+    def set_files(mode, globs, name)
+      @files[mode] = Config.given(name, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      @files_set |= [mode]
+      globs
+    end
   end
 
   # Silences warnings about redefined constants, while loading a version

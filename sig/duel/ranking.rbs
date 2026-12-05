@@ -63,7 +63,8 @@ module Duel
     # name --filter matches.
     def left_out_of: (Hash[String, Duel::ranked] left, Array[String] names) -> Array[left]
 
-    def prepare: () -> Hash[String, Side]
+    # The kind of run it is.
+    def mode: () -> Symbol
 
     def compare_all: () -> Array[Result]
 

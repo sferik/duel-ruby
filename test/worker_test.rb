@@ -487,7 +487,7 @@ class WorkerHooksTest < DuelTest
   def test_main_loads_the_files_of_its_kind
     root = project(File.join(tmpdir, "ranked"))
     File.write(File.join(root, "duel", "clash_rank.rb"), "def untimed = :mine\n")
-    error = with_env(Duel::RANK_SIDE => "base") { assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) } }
+    error = with_env(Duel::MODE => "rank") { assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) } }
 
     assert_match(/clash_rank\.rb:1: a helper can't be named untimed/, error.message)
     assert_empty Duel.benchmarks, "not the benchmarks' file"

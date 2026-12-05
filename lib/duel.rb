@@ -107,12 +107,15 @@ module Duel
   # @api private
   RANK_JUDGE = %i[timed].freeze #: Array[judged]
 
-  # The variable that tells a worker of `duel rank` its side (see
-  # Ranking): "head", the candidate's, runs the earlier entry of each of
-  # a rank's pairs, and "base", the baseline's, the later. (Side::LABELS,
+  # The variable that tells a worker the kind of run it's of (see
+  # Duel.mode).
+  # @api private
+  MODE = "DUEL_MODE"
+
+  # The variable that tells a worker its side (see Duel.side). (Side::LABELS,
   # as long as each other, as every worker's environment must be.)
   # @api private
-  RANK_SIDE = "DUEL_RANK_SIDE"
+  SIDE = "DUEL_SIDE"
 
   # What a worker's blocks (Config#in_worker) are given: blocks to run
   # when the worker ends, last first.
@@ -211,10 +214,18 @@ module Duel
     # @api private
     def ranks = @ranks ||= {}
 
-    # Whether this is a worker of `duel rank` (see RANK_SIDE), which loads
-    # the files of ranks (Config#ranks), and no others.
-    # @api private
-    def ranking? = ENV.key?(RANK_SIDE)
+    # The kind of run this worker is of, which loads its files alone
+    # (see Config#files): :duel, `duel`'s (and outside a worker, as in a
+    # plugin's tests), :rank, `duel rank`'s, or a plugin's (see
+    # Config#mode). A plugin's DSL method checks it with DSL.only_in.
+    def mode = ENV.fetch(MODE, "duel").to_sym
+
+    # This worker's side: "head", the candidate's, or "base", the
+    # baseline's, or nil outside a worker. A kind of run that measures one
+    # tree runs something else on each side: `duel rank` runs the earlier
+    # entry of each of a rank's pairs on the head's side, and the later
+    # on the base's.
+    def side = ENV.fetch(SIDE, nil)
 
     # Each file's hooks (see DSL#setup, say), by its path, then by name.
     # @api private
@@ -465,7 +476,7 @@ module Duel
     #   duel "redis: PING", judge: :counted do ... end
     #   duel "server: 10 workers", judge: %i[timed peak_memory] do ... end
     def duel(name, judge: JUDGE, **hooks, &body)
-      DSL.benchmark_file("duel", name)
+      DSL.only_in(:duel, "duel", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
 
       Duel.benchmarks[name] = Definition.new(name, DSL.judged(name, judge), Duel.defining_file || body.source_location.first, body,
@@ -531,7 +542,7 @@ module Duel
     # Nor do #duel's options: given one (around_iteration:, say), it
     # fails.
     def duel_process(name, *command, code: nil, runs: nil, **options)
-      DSL.benchmark_file("duel_process", name)
+      DSL.only_in(:duel, "duel_process", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
       if options.key?(:ruby)
         raise ArgumentError, "duel_process #{name.inspect}: give the code to run as code:, not ruby: (the Ruby it runs on is c.ruby's)"
@@ -593,12 +604,9 @@ module Duel
     # script's mean over its inputs does. The hooks are #duel's, and run
     # for each entry.
     def duel_rank(name, order:, skip: nil, cases: nil, limit: nil, cpu: :thread, **hooks, &body)
+      DSL.only_in(:rank, "duel_rank", name)
       DSL.check_rank(name, order, skip, cases, limit, cpu, body)
       DSL.hooks(name, hooks, body, batch: cases ? 3 : 2, method: "duel_rank", options: "order, skip, cases, limit, cpu")
-      unless Duel.ranking?
-        raise ArgumentError, "duel_rank #{name.inspect}: ranks go in files of their own (c.ranks: duel/**/*_rank.rb, by default), " \
-          "which `duel rank` loads, and `duel` doesn't"
-      end
       raise ArgumentError, "duplicate rank #{name.inspect}" if Duel.ranks.key?(name)
 
       file = Duel.defining_file || body.source_location.first
@@ -609,8 +617,8 @@ module Duel
       end
       inputs = cases.is_a?(Hash) ? cases.values : cases
       # (A worker of `duel rank` runs the earlier entry on the head's side,
-      # the later on the base's: see RANK_SIDE.)
-      head = ENV.fetch(RANK_SIDE) == "head"
+      # the later on the base's: see Duel.side.)
+      head = Duel.side == "head"
       pairs = DSL.rank_pairs(name, kept)
       taken = pairs.each_key.find { |pair| Duel.benchmarks.key?(pair) }
       raise ArgumentError, "duplicate benchmark #{taken.inspect}" if taken
@@ -647,15 +655,30 @@ module Duel
     # @api private
     def self.case_names(cases) = cases.is_a?(Hash) ? cases.keys.map(&:to_s) : (1..cases.size).map(&:to_s)
 
-    # Fails in a worker of `duel rank` (see Duel.ranking?): a benchmark
-    # (+method+, +name+d) goes in a file of benchmarks, not ranks.
-    # @api private
-    def self.benchmark_file(method, name)
-      return unless Duel.ranking?
+    # Fails unless this is a worker of +mode+'s, the kind of run (see
+    # Duel.mode) whose files a definition of a DSL method +method+, +name+d,
+    # goes in, saying which they are, as a plugin's DSL method for its own
+    # kind of run checks first:
+    #
+    #   def duel_check(name, &body)
+    #     Duel::DSL.only_in(:check, "duel_check", name)
+    #     ...
+    def self.only_in(mode, method, name)
+      return if Duel.mode == mode
 
-      raise ArgumentError, "#{method} #{name.inspect}: benchmarks go in files of their own (c.benchmarks: duel/**/*_duel.rb, " \
-        "by default), which `duel` loads, and `duel rank` doesn't"
+      globs = begin
+        " (c.files(#{mode.inspect}): #{Config.list(Duel.config.files(mode)).join(", ")})"
+      rescue Error
+        # (A kind of run that this run doesn't declare, which has no files:
+        # see Config#mode.)
+      end
+      raise ArgumentError, "#{method} #{name.inspect}: goes in a file of #{DSL.run_of(mode)}#{globs}, " \
+        "which #{DSL.run_of(mode)} loads, and #{DSL.run_of(Duel.mode)} doesn't"
     end
+
+    # The command a kind of run is (see Duel.mode), as an error says it.
+    # @api private
+    def self.run_of(mode) = (mode == :duel) ? "`duel`" : "`duel #{mode}`"
 
     # Fails unless a rank +name+d has an +order+ (an Array, of entries
     # whose names differ), a +skip+ (nil, or what responds to #call),

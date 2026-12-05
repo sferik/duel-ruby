@@ -373,8 +373,22 @@ in your rank's matrix can't load (one that sets up a backend that's
 CRuby's alone, say) doesn't stop the rank. A rank in a file of
 benchmarks fails, saying so, and so does a benchmark in a file of ranks.
 A helper that both kinds of file require is loaded by both. A file that
-both `c.benchmarks` and `c.ranks` match is a file of ranks, so a glob of
-benchmarks as broad as `duel/**/*.rb` leaves your ranks to `duel rank`.
+both `c.benchmarks` and `c.ranks` match is a file of ranks where the
+glob of benchmarks is the broader: it has a wildcard and matches every
+rank in its own directory. So `duel/**/*.rb` leaves your ranks to `duel
+rank`, even before there's a benchmark beside them, but `duel/*.rb`
+fails, saying so, where there are ranks in `duel/sub/` too. It doesn't
+work the other way about: a glob of ranks that's as broad as the
+benchmarks', or broader (`duel/**/*.rb`, with the default
+`duel/**/*_duel.rb`), fails, saying so, since it would take every
+benchmark from `duel`, and `duel` would pass, comparing none.
+And a file that the glob of benchmarks leaves to `duel rank`, but that
+calls `duel` or `duel_process`, fails, saying so: it holds benchmarks (a
+`page_rank.rb`, say, that the default `c.ranks` matches), which `duel`
+would otherwise leave out without a word. A file of ranks can call
+`duel_rank` through a helper of its own, and a method of another
+object's named `duel` (`game.duel`, say): it's a call to the DSL's
+`duel` that it can't make.
 
 Every worker of `duel rank` loads the rank's file, and must within
 `--timeout`, on a runner as busy as the rank makes it, so keep what it

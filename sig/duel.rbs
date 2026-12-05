@@ -131,10 +131,13 @@ module Duel
   # @api private
   RANK_JUDGE: Array[judged]
 
-  # The variable that tells a worker of `duel rank` its side: "head" runs
-  # each pair's earlier entry, and "base" its later.
+  # The variable that tells a worker the kind of run it's of.
   # @api private
-  RANK_SIDE: String
+  MODE: String
+
+  # The variable that tells a worker its side.
+  # @api private
+  SIDE: String
 
   # The hooks, by name, in the order a benchmark's life runs them.
   HOOKS: Array[Symbol]
@@ -251,9 +254,11 @@ module Duel
   # @api private
   def self.ranks: () -> Hash[String, ranked]
 
-  # Whether this is a worker of `duel rank`.
-  # @api private
-  def self.ranking?: () -> bool
+  # The kind of run this worker is of: :duel, :rank, or a plugin's.
+  def self.mode: () -> Symbol
+
+  # This worker's side: "head" or "base", or nil outside a worker.
+  def self.side: () -> String?
 
   # Each file's hooks, by its path, then by name.
   # @api private
@@ -381,10 +386,13 @@ module Duel
     # @api private
     def self.case_names: (Hash[untyped, untyped] | Array[untyped] cases) -> Array[String]
 
-    # Fails in a worker of `duel rank`: a benchmark goes in a file of
-    # benchmarks.
+    # Fails unless this is a worker of a kind of run, whose files a
+    # definition goes in.
+    def self.only_in: (Symbol mode, String method, String name) -> void
+
+    # The command a kind of run is, as an error says it.
     # @api private
-    def self.benchmark_file: (String method, String name) -> void
+    def self.run_of: (Symbol mode) -> String
 
     # Fails unless a rank's order, skip, cases, limit, CPU time and block
     # are ones it takes.
