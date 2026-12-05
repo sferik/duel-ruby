@@ -65,6 +65,10 @@ module Duel
 
     def report: (Array[Result] results, Float seconds) -> void
 
+    # The measurements a pair out of order was slower in: every one, or
+    # every one so far, where the run reached its time limit first.
+    def every: (Result result) -> String
+
     def line: (Result result) -> String
 
     def explanation: (Result result) -> Array[String]

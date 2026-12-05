@@ -117,6 +117,24 @@ class RankingTest < DuelTest
     end
   end
 
+  # A pair out of order that the run reached its time limit before it
+  # measured again says it was slower in every measurement so far, and
+  # in how many: it fails, as a regression cut short does.
+  def test_a_pair_out_of_order_cut_short
+    with_fake_workers do |workers|
+      pair(workers, "r: x before y", 110_000)
+      results, out, ranking = ranked(confirm_gap: 1e9)
+
+      assert_includes out, "\nOUT OF ORDER r: x before y: y is faster than x, in every measurement so far " \
+        "(1 measurement: the run reached its time limit)\n  cpu: x 110µs, y 100µs an iteration (1.10x)\n"
+      refute ranking.passed?(results)
+      assert_equal ["r: x before y"], ranking.cut_short.fetch("unconfirmed")
+      results.first.confirmations << Duel::Result.new("r: x before y")
+
+      assert_equal "in every measurement so far (2 measurements: the run reached its time limit)", ranking.send(:every, results.first)
+    end
+  end
+
   # A rank's own limit is the one its pairs are judged against, and the
   # run says it: the one they share, or each rank's.
   def test_a_ranks_limit

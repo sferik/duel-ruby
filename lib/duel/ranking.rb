@@ -162,7 +162,7 @@ module Duel
       cut_short_note&.then { |note| @out.puts "TIME LIMIT: #{note}" }
       out_of_order.each do |r|
         rank = ranks.fetch(r.name)
-        @out.puts "OUT OF ORDER #{r.name}: #{rank.fetch("later")} is faster than #{rank.fetch("earlier")}, in every measurement"
+        @out.puts "OUT OF ORDER #{r.name}: #{rank.fetch("later")} is faster than #{rank.fetch("earlier")}, #{every(r)}"
         explanation(r).each { |line| @out.puts "  #{line}" }
       end
       long(results).each do |r, ns|
@@ -173,6 +173,16 @@ module Duel
       unsettled = results.count(&:unsettled?)
       @out.puts format("%s in %.0fs: %d out of order, %s, %d too close to the limit to settle", Runner.count(results.size, "pair"), seconds,
         out_of_order.size, Runner.count(errors.size, "error"), unsettled)
+    end
+
+    # The measurements a pair out of order was slower in: every one, or,
+    # where the run reached its time limit before it measured the pair
+    # again as often as it usually does (see Runner#unconfirmed), every
+    # one so far, and how many that was.
+    def every(result)
+      return "in every measurement" unless @unconfirmed.include?(result.name)
+
+      "in every measurement so far (#{Runner.count(result.confirmations.size + 1, "measurement")}: the run reached its time limit)"
     end
 
     # A measurement of a pair, as Runner#line has a benchmark's, but its
