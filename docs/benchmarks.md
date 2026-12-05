@@ -372,7 +372,9 @@ down the workers of `duel`, and a benchmark's file that one of the Rubies
 in your rank's matrix can't load (one that sets up a backend that's
 CRuby's alone, say) doesn't stop the rank. A rank in a file of
 benchmarks fails, saying so, and so does a benchmark in a file of ranks.
-A helper that both kinds of file require is loaded by both.
+A helper that both kinds of file require is loaded by both. A file that
+both `c.benchmarks` and `c.ranks` match is a file of ranks, so a glob of
+benchmarks as broad as `duel/**/*.rb` leaves your ranks to `duel rank`.
 
 Every worker of `duel rank` loads the rank's file, and must within
 `--timeout`, on a runner as busy as the rank makes it, so keep what it

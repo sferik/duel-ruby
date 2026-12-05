@@ -661,9 +661,19 @@ module Duel
     # to set up nothing for it.
     def skip?(name) = @measures.key?(name) && @measures.fetch(name).fetch(:skip, false)
 
-    # The files that define benchmarks, in order.
+    # The files that define benchmarks, in order: those c.benchmarks
+    # matches, but for the ranks' (#rank_files), so a glob as broad as
+    # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
+    # that c.benchmarks names (with no wildcard) and c.ranks matches is an
+    # Error: it would be left out of `duel` without a word.
     # @api private
-    def benchmark_files = files(benchmarks)
+    def benchmark_files
+      ranks = rank_files
+      named = files(Config.list(benchmarks).reject { |glob| glob.match?(/[*?\[{]/) }) & ranks
+      raise Error, "#{named.first} is a file of benchmarks (c.benchmarks) and of ranks (c.ranks): give it one or the other" unless named.empty?
+
+      files(benchmarks) - ranks
+    end
 
     # The files that define ranks, in order.
     # @api private

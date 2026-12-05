@@ -646,6 +646,14 @@ class ConfigTest < DuelTest
     config.ranks = %w[duel/parse_rank.rb duel/*_rank.rb]
 
     assert_equal %w[duel/parse_rank.rb duel/a_rank.rb].map { |f| File.join(root, f) }, config.rank_files
+    config.benchmarks = "duel/**/*.rb"
+
+    assert_equal [File.join(root, "duel", "sample_duel.rb")], config.benchmark_files, "a file both match is a file of ranks"
+    config.benchmarks = %w[duel/**/*_duel.rb duel/a_rank.rb]
+    error = assert_raises(Duel::Error) { config.benchmark_files }
+
+    assert_equal "#{File.join(root, "duel", "a_rank.rb")} is a file of benchmarks (c.benchmarks) and of ranks (c.ranks): give it one or the other",
+      error.message, "a file of benchmarks named, with no wildcard, isn't left out without a word"
   end
 end
 
