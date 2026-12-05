@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that were still loading running. Now that benchmark is an error, the
   next one tries again, and a worker that's stopped before it says
   hello is killed.
+- A benchmark's name longer than 48 characters no longer pushes its
+  line's columns out of line with the others.
 
 ## [0.3.2] - 2026-12-02
 

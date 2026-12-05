@@ -248,7 +248,7 @@ module Duel
       fit
       names, results = with_lanes do |lanes|
         first = lanes.first #: Lane
-        found = first.benchmarks.keys.grep(@settings.filter)
+        found = fit_names(first.benchmarks.keys.grep(@settings.filter))
         @benchmarks = first.benchmarks
         @out.puts "Comparing #{Runner.count(found.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
           "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
@@ -280,6 +280,16 @@ module Duel
       least = (1..PROCESSES_CHECKED).find { |k| Lane.by_process?(k, @settings.confidence) }
       "over pairs: #{workers} of each version are too few for an interval over them" + (least ? ", which takes #{least}" : "")
     end
+
+    # The least width of a line's name (see #width).
+    NAME_WIDTH = 48
+
+    # The width of each line's name: NAME_WIDTH, or the longest name the
+    # run measures (a rank's pair's, say), so the lines' columns line up.
+    def width = @width || NAME_WIDTH
+
+    # Makes #width fit +names+, and returns them.
+    def fit_names(names) = names.tap { @width = [NAME_WIDTH, *names.map(&:size)].max }
 
     # The most workers of each version #interval_over looks at, for how
     # many it takes (more would take long to check, and longer to run).
@@ -542,7 +552,7 @@ module Duel
     # run reached its time limit. Returns nil: it's measured no more.
     def unconfirmed(result)
       @unconfirmed << result.name
-      @out.puts format("  %-48s judged on %s: the run reached its time limit (%s)", result.name,
+      @out.puts format("  %-*s judged on %s: the run reached its time limit (%s)", width, result.name,
         Runner.count(result.confirmations.size + 1, "measurement"), limit_text)
     end
 
@@ -662,8 +672,8 @@ module Duel
     end
 
     def line(result)
-      return format("  %-48s skipped: %s", result.name, result.skipped) if result.skipped
-      return format("  %-48s error", result.name) if result.error
+      return format("  %-*s skipped: %s", width, result.name, result.skipped) if result.skipped
+      return format("  %-*s error", width, result.name) if result.error
 
       timed = result.timed.map do |metric, t|
         low, high = t.fetch("interval")
@@ -678,7 +688,7 @@ module Duel
           (unit(candidate, c) unless named)].compact.join(" ")
       end
       memory = result.memory&.then { |m| ["peak_memory #{Runner.mb(m.fetch("baseline"))}→#{Runner.mb(m.fetch("candidate"))}"] }
-      format("%s %-48s %5.1fs n=%-6d %s", result.worse.empty? ? " " : "!", result.name, result.seconds, result.n,
+      format("%s %-*s %5.1fs n=%-6d %s", result.worse.empty? ? " " : "!", width, result.name, result.seconds, result.n,
         (timed + counted + memory.to_a).join("  "))
     end
 
