@@ -111,8 +111,11 @@ module Duel
     def label = LABELS.fetch(name)
   end
 
-  # Measures every benchmark, confirms what looks worse, and reports.
-  # @api private
+  # Measures every benchmark, confirms what looks worse, and reports. A
+  # kind of run (see Config#mode) subclasses it, as `duel rank` does
+  # (see Ranking): made with .new, run with #run, and judged with
+  # #passed?, it overrides #mode, #sides, #judging and #measuring, where
+  # it does them its own way. The rest is @api private.
   class Runner
     # Measurements again, from scratch, of each benchmark that looked
     # worse, before it fails, and of each that looked faster, before it

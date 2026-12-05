@@ -53,6 +53,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `publish`, which writes the reports where they're asked for and
   to GitHub Actions' job summary.
   See [Add a command](docs/plugins.md#add-a-command).
+- A kind of run's runner, a `Duel::Runner` of its own, gives its own
+  sides (`sides`: each side's tree, and its own Ruby and environment,
+  where it gives them) and its own `Duel::Measuring` (`measuring`: how
+  long each sample is, the most pairs it takes, and whether it stops
+  once it's sure). A benchmark keeps what it learns of each sample with
+  `sample_meta`, under its plugin's key, and its Result's `meta` has
+  each version's.
+  See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `Duel::Testing.with_fake_workers` fakes every worker that Duel starts
   during its block (`Duel::Testing::FakeWorkers`, which Duel's own
   tests use), to test a plugin's kind of run or command without
