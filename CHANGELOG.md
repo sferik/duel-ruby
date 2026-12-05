@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kind of run, with what that kind needs to know of it, and
   `Duel.record` keeps what a DSL method learns as it loads, for the
   runner. See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
+- `Duel::Judging` judges a benchmark once both versions have measured
+  it: on which timed metrics, against what limit, and whether one that
+  the baseline can't set up is new. A kind of run that judges in its
+  own way subclasses it, as `duel rank` does.
+  See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `Duel::Testing.with_fake_workers` fakes every worker that Duel starts
   during its block (`Duel::Testing::FakeWorkers`, which Duel's own
   tests use), to test a plugin's kind of run or command without

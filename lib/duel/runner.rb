@@ -461,9 +461,10 @@ module Duel
 
     def open_lane = Lane.new(@config, @settings, @sides, deadline:, judging:)
 
-    # How its lanes judge a benchmark (see Lane::Judging): `duel`'s way,
-    # where a kind of run has none of its own (see Ranking#judging).
-    def judging = Lane::COMPARING
+    # How its lanes judge a benchmark (see Judging): `duel`'s way. A kind
+    # of run that judges in its own way gives its own (see
+    # Ranking#judging).
+    def judging = Judging::DUEL
 
     # Measures +names+, each lane taking the next in turn. A benchmark
     # that fails is an error, and its lane's workers may be gone, so the
