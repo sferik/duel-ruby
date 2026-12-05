@@ -215,6 +215,53 @@ information, see
 Reopening `Duel::DSL` instead isn't supported: a method that you define
 that way can silently replace Duel's or another plugin's.
 
+## Add a command
+
+A gem can add a command to `duel`, such as `duel hello`. For `duel
+NAME`, Duel requires `duel/command/NAME` from the load path, as `c.use`
+requires a plugin, so the gem's file is `lib/duel/command/hello.rb`. It
+registers the command with `Duel.command`, under the name that you
+type. Duel makes the command with the arguments after its name, the
+environment, and where to print, and returns what `run` returns as
+the exit status:
+
+```ruby
+# lib/duel/command/hello.rb
+require "duel"
+
+module Duel
+  module Command
+    class Hello
+      Duel.command("hello", self)
+
+      def initialize(argv, env:, out:, err:)
+        @argv = argv
+        @out = out
+      end
+
+      def run
+        @out.puts "hello, #{@argv.first}"
+        0
+      end
+    end
+  end
+end
+```
+
+A command's name is lowercase letters, digits and hyphens, starting
+with a letter. Name it after the gem, as you would a DSL method, so it
+doesn't take another gem's. Duel's own commands that aren't registered
+this way (`init`, `comment`, `mark-passed`, `badge`, `clean` and
+`base`) are never looked up, so a command can't replace one. Where no
+file is there to require, `duel NAME` fails as an argument that `duel`
+doesn't take. A file that's there but registers no command `NAME`
+fails, saying so.
+
+`duel rank` is a command registered this way, in the `duel` gem. It
+runs as `duel` does, with its options, `.duel.rb`, the project's lock
+and its reports, by building on Duel's own command line, which isn't
+yet an interface for a gem to build on.
+
 ## Run code around every benchmark
 
 A plugin can give hooks for every benchmark that runs in a worker,

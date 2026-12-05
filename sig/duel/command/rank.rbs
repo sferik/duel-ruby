@@ -1,0 +1,32 @@
+module Duel
+  # The commands of `duel` registered with Duel.command.
+  module Command
+    # `duel rank`: ranks the pairs of every rank in one tree.
+    # @api private
+    class Rank < CLI
+      def run: () -> Integer
+
+      private
+
+      # The settings of `duel rank`: no baseline, nor --force.
+      def settle: (Settings settings) -> Settings
+
+      # DUEL_BASE and DUEL_FORCE, unchecked.
+      def left_out_variables: () -> Array[String]
+
+      # Builds the tree, and ranks it.
+      def perform: (Config config, Settings settings) -> Integer
+
+      # Says there's nothing to rank, and why, and what the ranks left out,
+      # and passes.
+      def nothing_to_rank: (Ranking ranking, Settings settings) -> Integer
+
+      def verb: () -> String
+
+      def note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
+
+      # None: a rank comments on nothing.
+      def outputs: (String _status) -> nil
+    end
+  end
+end

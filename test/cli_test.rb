@@ -2,9 +2,13 @@
 
 require_relative "test_helper"
 require_relative "support/fake_workers"
+require "duel/command/rank"
 
 class CLITest < DuelTest
   cover "Duel::CLI*"
+  cover "Duel::Command*"
+  cover "Duel.command"
+  cover "Duel.commands"
 
   def cli(*argv, env: {}) = Duel::CLI.new(argv, env: env, out: (@out = StringIO.new), err: (@err = StringIO.new))
 
@@ -172,6 +176,58 @@ class CLITest < DuelTest
   def test_a_needless_argument
     assert_equal 2, cli("--base", "v1", "v2", "v3").run
     assert_equal "duel: needless argument: v2\n", @err.string
+    assert_equal 2, cli("nope").run
+    assert_equal "duel: needless argument: nope\n", @err.string, "no command nope (no duel/command/nope)"
+  end
+
+  # A command registered (Duel.command) is required from
+  # duel/command/NAME, as a gem's is, and given the arguments after its
+  # name, the environment, and where to print. A file that registers
+  # none fails, saying so, and one that fails to load raises.
+  def test_a_command_from_a_gem
+    lib = File.join(tmpdir, "lib")
+    FileUtils.mkdir_p(File.join(lib, "duel", "command"))
+    File.write(File.join(lib, "duel", "command", "fake-hello.rb"), <<~RUBY)
+      class FakeHello
+        Duel.command("fake-hello", self)
+
+        def initialize(argv, env:, out:, err:) = (@argv, @env, @out, @err = argv, env, out, err)
+
+        def run = @out.puts("hello, \#{@argv.join(" ")} \#{@env.fetch("WHO")}") || @err.puts("ok") || 7
+      end
+    RUBY
+    File.write(File.join(lib, "duel", "command", "fake-nothing.rb"), "")
+    File.write(File.join(lib, "duel", "command", "fake-broken.rb"), "require \"no_such_library_anywhere\"\n")
+    $LOAD_PATH.unshift(lib)
+
+    assert_equal 7, cli("fake-hello", "a", "b", env: {"WHO" => "c"}).run
+    assert_equal ["hello, a b c\n", "ok\n"], [@out.string, @err.string]
+    assert_same Duel.commands.fetch("fake-hello"), Duel::CLI.command("fake-hello"), "registered once, as it's required"
+    assert_equal 2, cli("fake-nothing").run
+    assert_equal "duel: duel/command/fake-nothing registers no command \"fake-nothing\" (Duel.command)\n", @err.string
+    error = assert_raises(LoadError) { cli("fake-broken").run }
+
+    assert_equal "no_such_library_anywhere", error.path
+    assert_nil Duel::CLI.command("--fake-hello"), "an option"
+    assert_nil Duel::CLI.command("Fake-hello"), "no command's name"
+    assert_nil Duel::CLI.command(nil)
+    # (Names that would find a file outside duel/command, if they were
+    # taken: duel/version, which registers no command.)
+    assert_equal [nil, nil], %w[../version x/../../version].map { |name| Duel::CLI.command(name) }, "no command's name"
+    assert_equal "rank", Duel.command("rank", Duel::Command::Rank), "Duel's own, as it registers itself"
+    assert_same Duel::Command::Rank, Duel::CLI.command("rank")
+    Duel.command("z", Duel::Command::Rank)
+
+    assert_same Duel::Command::Rank, Duel::CLI.command("z"), "registered, with no file of its own, and one letter long"
+    registered = Duel.remove_instance_variable(:@commands)
+
+    assert_equal({}, Duel.commands, "none yet")
+    Duel.instance_variable_set(:@commands, registered)
+  ensure
+    $LOAD_PATH.delete(lib)
+    $LOADED_FEATURES.reject! { |feature| feature.start_with?(lib) }
+    Duel.commands.delete("fake-hello")
+    Duel.commands.delete("z")
   end
 
   # Each version's Ruby: its version file's (version-file, or
@@ -649,17 +705,21 @@ class CLITest < DuelTest
       assert_equal 2, cli("rank", *argv, env:).run
       assert_equal "duel: invalid option: #{said} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string, said
     end
+    assert_equal 2, cli("rank", "base").run
+    assert_equal "duel: needless argument: base\n", @err.string, "duel's own commands are none of duel rank's"
     assert_equal 0, cli("rank", "--version").run
     assert_equal "duel #{Duel::VERSION}\n", @out.string
   end
 
   # A baseline, or --force, that the environment sets (DUEL_BASE,
-  # DUEL_FORCE) is left out of a rank: a job that runs duel too may set
-  # them.
+  # DUEL_FORCE) is left out of a rank, unchecked: a job that runs duel
+  # too may set them, and one that duel would refuse is none of the
+  # rank's.
   def test_rank_leaves_out_the_environments_baseline
     with_fake_workers do |workers|
       rank_pair(workers)
-      [{"DUEL_BASE" => "main"}, {"DUEL_BASE" => tmpdir}, {"DUEL_FORCE" => "1"}, {"DUEL_BASE" => "v1", "DUEL_FORCE" => "true"}].each do |env|
+      [{"DUEL_BASE" => "main"}, {"DUEL_BASE" => tmpdir}, {"DUEL_FORCE" => "1"}, {"DUEL_BASE" => "v1", "DUEL_FORCE" => "true"},
+        {"DUEL_FORCE" => "yes"}].each do |env|
         status, ranking = rank_with(workers, env:)
         settings = ranking.instance_variable_get(:@settings)
 
@@ -702,7 +762,7 @@ class CLITest < DuelTest
 
     assert_equal [2, "duel: another duel run (pid 1) is using it\n"], [status, @err.string]
     assert_equal "### 🔻 Duel: couldn't rank\n", File.read(markdown).lines.first
-    assert_equal ["rank", "error", "duel: another duel run (pid 1) is using it"], JSON.parse(File.read(json)).values_at("kind", "status", "message")
+    assert_equal ["rank", "error", 2, "duel: another duel run (pid 1) is using it"], JSON.parse(File.read(json)).values_at("kind", "status", "exit", "message")
   end
 
   def test_errors_are_reported

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "support/end_to_end"
+require "duel/ranking"
 
 # Ranking one tree (`duel rank`): entries that do the same work are in
 # order either way, one that does four times the work, ranked before the

@@ -125,7 +125,7 @@ module Duel
       confirm(results.select { |r| r.worse.any? })
       @seconds = monotonic - @started
       # (With no pair, `duel rank` says there was nothing to rank: see
-      # CLI#nothing_to_rank.)
+      # Command::Rank#nothing_to_rank.)
       report(results, @seconds) unless results.empty?
       results
     end

@@ -296,6 +296,42 @@ module Duel
     # @api private
     def plugins = @plugins ||= {} #: Hash[Symbol, Module & _Plugin]
 
+    # Registers a command of `duel`, +name+d as it's typed (`duel NAME`),
+    # and returns its name. `duel NAME` requires duel/command/NAME (from
+    # the load path, as Config#use requires a plugin), and runs what that
+    # registered: +command+.new(argv, env:, out:, err:).run, with the
+    # arguments after NAME, the environment, and where to print, which
+    # returns the exit status. So a gem adds a command with a file of its
+    # own:
+    #
+    #   # lib/duel/command/hello.rb
+    #   module Duel
+    #     module Command
+    #       class Hello
+    #         Duel.command("hello", self)
+    #
+    #         def initialize(argv, env:, out:, err:) = (@argv, @out = argv, out)
+    #
+    #         def run = @out.puts("hello, #{@argv.first}") || 0
+    #       end
+    #     end
+    #   end
+    #
+    # Duel's own `duel rank` is registered so too, and runs as `duel` does
+    # (with its options, .duel.rb, the project's lock and its reports), as
+    # a subclass of CLI (see Command::Rank). CLI's hooks for that are
+    # Duel's own for now, not for a gem. Duel's commands that aren't
+    # registered (init, comment, mark-passed, badge, clean and base) are
+    # never looked up, so a command can't take one's name.
+    def command(name, command)
+      commands[name] = command
+      name
+    end
+
+    # Every command registered (see Duel.command), by name.
+    # @api private
+    def commands = @commands ||= {} #: Hash[String, _Command]
+
     # Whether Duel runs on Windows: for a plugin to do what it does
     # differently there (start its server another way, say). For a
     # plugin's default:

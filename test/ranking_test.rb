@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require_relative "support/fake_workers"
+require "duel/ranking"
 
 # Whole `duel rank` runs, with their worker processes faked (see
 # FakeWorkers): each pair's earlier entry is the candidate's, and its

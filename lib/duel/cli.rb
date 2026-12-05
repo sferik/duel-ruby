@@ -9,8 +9,6 @@ require_relative "baseline"
 require_relative "lock"
 require_relative "summary"
 require_relative "json_report"
-require_relative "ranking"
-require_relative "rank_report"
 require_relative "init"
 require_relative "comment"
 require_relative "mark_passed"
@@ -18,9 +16,12 @@ require_relative "badge"
 require_relative "spawn"
 
 module Duel
-  # The `duel` command (and `duel rank`, see Ranking, and `duel init`,
-  # `duel comment`, `duel mark-passed` and `duel badge`: see Init,
-  # Comment, MarkPassed and Badge). What a run behind a rake task or a CI expression can't pass
+  # The `duel` command (and `duel init`, `duel comment`, `duel
+  # mark-passed` and `duel badge`: see Init, Comment, MarkPassed and
+  # Badge, and the commands registered, such as `duel rank`: see
+  # Duel.command and Command::Rank). A command that runs as `duel` does
+  # subclasses it, and overrides #settle, #perform, #verb, #note and
+  # #outputs. What a run behind a rake task or a CI expression can't pass
   # as an option can be set in the environment (DUEL_BASE, DUEL_FILTER,
   # DUEL_FORCE...: see ENV_OPTIONS), and options win. On CI, the baseline
   # is what the run's event says (see #event_base), unless one of them
@@ -107,16 +108,50 @@ module Duel
       return clean(@argv.drop(1)) if @argv.first == "clean"
       return show_base(@argv.drop(1)) if @argv.first == "base"
 
-      @rank = @argv.first == "rank"
-      @argv = @argv.drop(1) if @rank
+      begin
+        command = CLI.command(@argv.first)
+      rescue Error => e
+        @err.puts "duel: #{e}"
+        return 2
+      end
+      return command.new(@argv.drop(1), env: @env, out: @out, err: @err).run if command
+
+      execute
+    end
+
+    # The command registered as +name+ (see Duel.command), required from
+    # duel/command/+name+ where it isn't yet, or nil for an option, or a
+    # name with no such file (which `duel` takes as an argument it
+    # doesn't take). A file that registers no command +name+d is an
+    # Error, and one that fails to load raises as it does.
+    def self.command(name)
+      return unless name&.match?(/\A[a-z][a-z0-9-]*\z/)
+
+      Duel.commands.fetch(name) do
+        file = "duel/command/#{name}"
+        begin
+          require file
+        rescue LoadError => e
+          raise unless e.path == file
+
+          return
+        end
+        Duel.commands.fetch(name) { raise Error, "#{file} registers no command #{name.inspect} (Duel.command)" }
+      end
+    end
+
+    # What #run does for `duel`, and for a command that subclasses it:
+    # parses the options, loads .duel.rb, and #perform's the run, holding
+    # the project's lock (see Lock).
+    def execute
       settings = @settings = catch(:version) { parse } or return 0
       config = @config = settings.config_path ? Duel.load_config(settings.config_path) : Config.new
       # (.duel.rb's, but where an option says: c.limit, unless --limit.)
       config.run_settings.each { |name, value| set(settings, name, value) unless @given.include?(name) }
-      Lock.hold(config.state) { @rank ? rank(config, settings) : compare(config, settings) }
+      Lock.hold(config.state) { perform(config, settings) }
     rescue Error => e
       @err.puts "duel: #{e}"
-      unfinished(Summary::FAILED_MARK, @rank ? "couldn't rank" : "couldn't compare", "error", e.to_s, 2)
+      unfinished(Summary::FAILED_MARK, "couldn't #{verb}", "error", e.to_s, 2)
     rescue OptionParser::ParseError => e
       @err.puts "duel: #{e}"
       2
@@ -150,8 +185,16 @@ module Duel
       settings.fit = %i[jobs processes]
       rest = parser(settings).parse(env_options + @argv)
       raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
-      return ranked(settings) if @rank
 
+      configured(settle(settings))
+    end
+
+    private
+
+    # +settings+, parsed, as the command takes them: for `duel`, with the
+    # baseline the run's event says, and what CI says of the run (a
+    # command that subclasses CLI overrides it: see Command::Rank).
+    def settle(settings)
       # (A base given that's the event's is the event's too: the workflows
       # duel init wrote before give DUEL_BASE as the event says.)
       settings.base = event_base unless settings.base || settings.base_dir
@@ -162,26 +205,19 @@ module Duel
       # (Where Duel finds what a label accepted since the last release, on
       # a schedule: see Baseline#merged_accepted.)
       settings.repository = variable("GITHUB_REPOSITORY") if event == "schedule" && !gitlab?
-      configured(settings)
+      settings
     end
 
-    private
+    # What the run does (see #execute), holding the project's lock: for
+    # `duel`, compares (see #compare).
+    def perform(config, settings) = compare(config, settings)
 
-    # The settings of `duel rank` (see #parse), which ranks one tree,
-    # whatever the run's event: no baseline, nor --force, which are
-    # `duel`'s. Given as options, they're a mistake. Set by the
-    # environment (DUEL_BASE, DUEL_FORCE), they're left out: a job that
-    # runs `duel` too may set them (duel init's GitLab job sets
-    # DUEL_FORCE for a run started by hand, say).
-    def ranked(settings)
-      options = Settings.defaults.tap { |argv| parser(argv).parse(@argv) }
-      given = [("--base" if options.base || options.base_dir), ("--force" if options.force)].compact
-      raise OptionParser::InvalidOption, "#{given.join(", ")} (duel rank ranks one tree: --candidate's, or this one)" unless given.empty?
+    # What the run does, as its report says it couldn't: "compare".
+    def verb = "compare"
 
-      settings.base = settings.base_dir = nil
-      settings.force = false
-      configured(settings)
-    end
+    # The JSON report of a run that didn't #perform (see #unfinished):
+    # +status+, its +exit+ status, and +message+, what it said.
+    def note(status, exit, message, settings) = JSONReport.note(status, exit, message, settings)
 
     # +settings+, with the config file's path: --config's, or the
     # project's (ConfigFile.find), expanded.
@@ -189,35 +225,6 @@ module Duel
       settings.config_path ||= ConfigFile.find&.path
       settings.config_path &&= File.expand_path(settings.config_path)
       settings
-    end
-
-    # What #run does for `duel rank`, holding the project's lock (see
-    # Lock): builds the tree, and ranks it (see Ranking), and passes where every pair is
-    # in order, or there's none to rank.
-    def rank(config, settings)
-      # (Built as `duel` builds the candidate: see Baseline#build.)
-      Baseline.build(config, settings.candidate_dir || config.root, "the tree")
-      ranking = Ranking.new(config, settings, out: @out)
-      results = ranking.run
-      return nothing_to_rank(ranking, settings) if results.empty?
-
-      status = ranking.passed?(results) ? 0 : 1
-      report = RankReport.new(ranking, results, settings: settings, exit: status)
-      publish(-> { report.markdown }, -> { report.to_h })
-      status
-    end
-
-    # Says there's nothing to rank, and why, and what +ranking+'s ranks
-    # left out (a rank whose skip: left one entry has no pair), and
-    # passes. (A rank comments on nothing: see #outputs.)
-    def nothing_to_rank(ranking, settings)
-      why = "no rank (duel_rank) has a pair to rank#{" that matches --filter" unless settings.filter.source.empty?}"
-      @out.puts "duel: #{why}"
-      left_out = ranking.left_out
-      items = RankReport.left_out(left_out)
-      publish(-> { Summary.note(Summary::NEUTRAL_MARK, "nothing to rank", why) + items.join + ("\n" unless items.empty?).to_s },
-        -> { RankReport.note("nothing_to_compare", 0, "duel: #{why}", settings, left_out) })
-      0
     end
 
     # `duel base`: prints the commit a run given +argv+ (a run's options:
@@ -430,10 +437,8 @@ module Duel
     def unfinished(mark, title, status, why, exit)
       # (Parsed, so set: see #run.)
       settings = @settings #: Settings
-      report = @rank ? RankReport : JSONReport
-      # (A rank comments on nothing: see #outputs.)
-      outputs(status) unless @rank
-      publish(-> { Summary.note(mark, title, why) }, -> { report.note(status, exit, "duel: #{why}", settings) })
+      outputs(status)
+      publish(-> { Summary.note(mark, title, why) }, -> { note(status, exit, "duel: #{why}", settings) })
       exit
     end
 
@@ -479,8 +484,8 @@ module Duel
     # true where the run passed with a benchmark faster (which the marker
     # says instead of passed), and for the job that marks a push passed,
     # "passed", the branch that marks it (see #marks_passed?). `duel rank`
-    # sets none: it comments on nothing, and would overwrite the outputs
-    # of a `duel` run in the same job.
+    # sets none (see Command::Rank#outputs): it comments on nothing, and
+    # would overwrite the outputs of a `duel` run in the same job.
     def outputs(status)
       comment = commenting(status)
       text = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
@@ -631,10 +636,11 @@ module Duel
     end
 
     # The DUEL_* variables set, as options (empty is as good as unset,
-    # which CI expressions find handy).
+    # which CI expressions find handy), but those the command leaves out
+    # (see #left_out_variables).
     def env_options
       set = variables
-      force = variable("DUEL_FORCE")
+      force = set["DUEL_FORCE"]
       if force && !FORCE.key?(force.downcase)
         raise OptionParser::InvalidArgument, "DUEL_FORCE=#{force} (give 1 or true, or 0 or false)"
       end
@@ -642,8 +648,14 @@ module Duel
       ENV_OPTIONS.flat_map { |name, option| set.key?(name) ? [option, set.fetch(name)] : [] } + (FORCE[force.to_s.downcase] ? ["--force"] : [])
     end
 
-    # The environment's variables that are set (not empty).
-    def variables = @env.reject { |_, value| value.empty? }
+    # The environment's variables that are set (not empty), but those the
+    # command leaves out.
+    def variables = @env.reject { |name, value| value.empty? || left_out_variables.include?(name) }
+
+    # The DUEL_* variables the command leaves out, unchecked: none of
+    # `duel`'s (a command that subclasses CLI overrides it: see
+    # Command::Rank).
+    def left_out_variables = []
 
     # Sets +settings+' +name+d setting (one of Config::RUN_SETTINGS) to
     # +value+, an option's, over .duel.rb's: one it doesn't take is an

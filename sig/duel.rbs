@@ -181,6 +181,18 @@ module Duel
   self.@ranks: Hash[String, ranked]?
   self.@file_hooks: Hash[String, Hash[Symbol, Array[hook]]]?
   self.@plugins: Hash[Symbol, Module & _Plugin]?
+  self.@commands: Hash[String, _Command]?
+
+  # A command of `duel` (see Duel.command): what makes one, given the
+  # arguments after its name, the environment, and where to print.
+  interface _Command
+    def new: (Array[String] argv, env: CLI::_Env, out: _Output, err: _Output) -> _Runs
+  end
+
+  # A command, made: what runs it, and returns the exit status.
+  interface _Runs
+    def run: () -> Integer
+  end
 
   # A plugin (see Duel.plugin): what configures Duel for it, given the
   # configuration and the options it's used with.
@@ -264,6 +276,15 @@ module Duel
   # Every plugin registered, by name.
   # @api private
   def self.plugins: () -> Hash[Symbol, Module & _Plugin]
+
+  # Registers a command of `duel`, +name+d as it's typed: `duel NAME`
+  # requires duel/command/NAME, and runs what it registered. Returns its
+  # name.
+  def self.command: (String name, _Command command) -> String
+
+  # Every command registered, by name.
+  # @api private
+  def self.commands: () -> Hash[String, _Command]
 
   # Whether a server that a plugin starts for a worker can listen on a
   # Unix socket that a worker can reach: not on Windows, nor where Ruby

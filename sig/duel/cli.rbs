@@ -16,6 +16,8 @@ module Duel
       def key?: (String name) -> bool
 
       def fetch: (String name) -> String
+
+      def []: (String name) -> String?
     end
 
     USAGE: String
@@ -67,14 +69,19 @@ module Duel
     @accepted: bool?
     # Why a run that failed passed anyway, for the JSON report.
     @passed_anyway: String?
-    # Whether it's `duel rank`.
-    @rank: bool
 
     def initialize: (Array[String] argv, ?env: _Env, ?out: _Output, ?err: _Output) -> void
 
     # Runs, and returns the exit status: 0 not slower (or nothing to compare),
     # 1 slower (or a benchmark failed), 2 couldn't compare.
     def run: () -> Integer
+
+    # The command registered as a name, required where it isn't yet, or
+    # nil.
+    def self.command: (String? name) -> _Command?
+
+    # What #run does for `duel`, and for a command that subclasses it.
+    def execute: () -> Integer
 
     # The settings, from the environment and then the options.
     # +source+ as a Regexp, or an option's invalid argument.
@@ -95,22 +102,23 @@ module Duel
     # duel clean: removes what Duel keeps, and the baseline's worktree.
     def clean: (Array[String] argv) -> Integer
 
+    # The settings, parsed, as the command takes them.
+    def settle: (Settings settings) -> Settings
+
+    # What the run does, holding the project's lock.
+    def perform: (Config config, Settings settings) -> Integer
+
+    # What the run does, as its report says it couldn't.
+    def verb: () -> String
+
+    # The JSON report of a run that didn't perform.
+    def note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
+
     # What #run does, holding the project's lock.
     def compare: (Config config, Settings settings) -> Integer
 
-    # The settings of `duel rank`: no baseline, nor --force (the
-    # environment's left out).
-    def ranked: (Settings settings) -> Settings
-
     # The settings, with the config file's path.
     def configured: (Settings settings) -> Settings
-
-    # What #run does for `duel rank`.
-    def rank: (Config config, Settings settings) -> Integer
-
-    # Says there's nothing to rank, and why, and what the ranks left out,
-    # and passes.
-    def nothing_to_rank: (Ranking ranking, Settings settings) -> Integer
 
     # The exit status of a run that was slower: 1, or 0 where only a pull
     # request fails, outside one.
@@ -220,8 +228,12 @@ module Duel
     # The DUEL_* variables set, as options.
     def env_options: () -> Array[String]
 
-    # The environment's variables that are set.
+    # The environment's variables that are set, but those the command
+    # leaves out.
     def variables: () -> _Variables
+
+    # The DUEL_* variables the command leaves out, unchecked.
+    def left_out_variables: () -> Array[String]
 
     # Sets a Config::RUN_SETTINGS setting to an option's +value+.
     def given: (Settings settings, Symbol name, Float | Integer value) -> void

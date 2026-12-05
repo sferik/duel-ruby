@@ -474,8 +474,8 @@ they compute, not how long they take.
 
 ### Run it
 
-`duel rank` takes `duel`'s options, but `--base` and
-`--force` (it leaves out `DUEL_BASE` and `DUEL_FORCE`, which a job that
+`duel rank` takes `duel`'s options, but `--base` and `--force` (it
+leaves out `DUEL_BASE` and `DUEL_FORCE`, unchecked, which a job that
 runs `duel` too may set), and writes its report with `--markdown` and
 `--json` (see [A rank's report](json.md#a-ranks-report)), and on GitHub
 Actions, to the job's summary. It builds the tree first, as `duel`
