@@ -6,6 +6,7 @@ require "tmpdir"
 require_relative "../duel"
 require_relative "runner"
 require_relative "worker"
+require_relative "testing/fake_workers"
 
 module Duel
   # What a plugin's tests need: its prepare blocks run as a worker's
@@ -22,7 +23,8 @@ module Duel
   #   end
   #
   # And stand-ins for what Duel gives a metric (#sample, #reading), to test
-  # or benchmark what it says of a sample (#details).
+  # or benchmark what it says of a sample (#details), and for its worker
+  # processes (#with_fake_workers), to test a kind of run of a plugin's.
   module Testing
     # What Testing.compare found: a Result for each benchmark (#passed?,
     # #regressed, #timed, #counted), what the run printed, and whether it
@@ -269,6 +271,23 @@ module Duel
         Comparison.new(results, out.string, runner.passed?(results))
       ensure
         Duel.config = saved
+      end
+    end
+
+    # Yields FakeWorkers, which stand in for every worker process that
+    # Duel starts during the block (WorkerProcess.new), in this process.
+    def with_fake_workers
+      workers = FakeWorkers.new
+      made = WorkerProcess.public_method(:new)
+      WorkerProcess.define_singleton_method(:new) { |*args, **options| workers.make(*args, **options) } # steep:ignore
+      begin
+        yield workers
+      ensure
+        if made.owner == WorkerProcess.singleton_class
+          WorkerProcess.define_singleton_method(:new, made)
+        else
+          WorkerProcess.singleton_class.remove_method(:new)
+        end
       end
     end
 

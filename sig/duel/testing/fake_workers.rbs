@@ -1,0 +1,135 @@
+module Duel
+  module Testing
+    # Yields FakeWorkers, which stand in for every worker process that Duel
+    # starts during the block.
+    def with_fake_workers: [T] () { (FakeWorkers workers) -> T } -> T
+
+    # Worker processes faked, in this process: each answers a sample with
+    # measures worked out from its version and the iterations.
+    class FakeWorkers
+      # A version's measures of a benchmark, given the version, the
+      # iterations and the worker's label: {"timed" =>, "counted" =>,
+      # "heap" =>}, and for a process benchmark's run, "peak".
+      type measures = ^(String side, Integer iterations, String label) -> Hash[String, untyped]
+
+      # A request logged: [label, op, name, args].
+      type logged = Array[untyped]
+
+      # CPU time's spec, as a worker's hello has it.
+      CPU: Hash[String, untyped]
+
+      # Allocations' spec, as a worker's hello has it.
+      ALLOCATIONS: Hash[String, untyped]
+
+      @lock: Thread::Mutex
+      @benchmarks: Hash[String, Definition::summary]
+      @measures: Hash[String, measures]
+      @failures: Hash[[String, String, String?], Exception]
+      @peaks: Hash[String, Array[Integer]]
+      @profiles: Hash[String, untyped]
+
+      # Every request, and each worker's arguments when it was made.
+      attr_reader log: Array[logged]
+      attr_reader made: Array[[String, String, String, String, Hash[Symbol, untyped]]]
+
+      # What every worker says it has.
+      attr_accessor metrics: Array[Hash[String, untyped]]
+      attr_accessor memory: bool
+      attr_accessor profiler: bool
+      attr_accessor jit: String | Hash[String, String?] | nil
+
+      # What the DSL methods recorded, by key.
+      attr_accessor records: Hash[String, Duel::record]
+
+      # Each version's Ruby, native extensions, those loaded twice and
+      # directories gems are installed in, by version.
+      attr_reader rubies: Hash[String, String]
+      attr_reader extensions: Hash[String, Hash[String, String]]
+      attr_reader twice: Hash[String, Hash[String, Array[String]]]
+      attr_reader gem_dirs: Hash[String, Array[String]]
+
+      # Each version's CPU time per iteration, in nanoseconds.
+      attr_reader per_iteration: Hash[String, Integer]
+
+      def initialize: () -> void
+
+      # A benchmark, whose measures are the block's, or by default CPU
+      # time per_iteration, two allocations and 1 KB per iteration.
+      def benchmark: (String name, ?judge: Array[String], ?process: Definition::process?, ?meta: Definition::meta) ?{ (String side, Integer iterations, String label) -> Hash[String, untyped] } -> measures
+
+      def benchmarks: () -> Hash[String, Definition::summary]
+
+      # Makes a worker's op of a benchmark (nil: any) raise.
+      def fail: (String label, String op, ?String? name, ?error: Exception) -> Exception
+
+      # Each fresh worker's peak memory, in turn, by version.
+      def peaks: (String side, *Integer bytes) -> Array[Integer]
+
+      def profile: (String side, untyped profile) -> untyped
+
+      def record: (logged entry) -> Array[logged]
+
+      # The requests logged of an op, as [label, name, args].
+      def requests: (String op) -> Array[[untyped, untyped, untyped]]
+
+      # A worker, faked.
+      # @api private
+      def make: (String label, String root, String candidate_root, String dir, **untyped options) -> Worker
+
+      # What a worker answers.
+      # @api private
+      def answer: (Worker worker, String op, String? name, Hash[Symbol, untyped] args) -> untyped
+
+      private
+
+      # Keeps a worker's arguments as it's made.
+      def keep: ([String, String, String, String, Hash[Symbol, untyped]] made) -> void
+
+      # The next fresh worker's peak memory, of a version's.
+      def next_peak: (String side) -> Integer?
+
+      public
+
+      # A worker process, faked.
+      class Worker
+        @workers: FakeWorkers
+        @stopped: bool
+
+        attr_reader label: String
+
+        def initialize: (FakeWorkers workers, String label) -> void
+
+        def side: () -> String
+
+        def benchmarks: () -> Hash[String, Definition::summary]
+
+        def records: () -> Hash[String, Duel::record]
+
+        def metrics: () -> Array[Hash[String, untyped]]
+
+        def memory: () -> bool
+
+        def profiler: () -> bool
+
+        def jit: () -> String?
+
+        def request: (String op, String? name, **untyped args) -> untyped
+
+        def sample: (String name, Integer n, ?runs: Integer, ?count: bool) -> untyped
+
+        def description: () -> String
+
+        def extensions: () -> Hash[String, String]
+
+        def twice: () -> Hash[String, Array[String]]
+
+        def gem_dirs: () -> Array[String]
+
+        # A run of a process benchmark.
+        def run: (Definition::process process) -> untyped
+
+        def stop: () -> Array[logged]
+      end
+    end
+  end
+end

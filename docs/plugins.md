@@ -598,3 +598,31 @@ printed), and its `results`, one for each benchmark.
 - Its iterations a sample (`n`), and its `seconds`.
 - Why it was `skipped` (the baseline couldn't run it), or its `error`.
 - Its `confirmations`: the measurements that confirmed it was worse.
+
+To test a kind of run of your own (see
+[Add a kind of run](#add-a-kind-of-run)), or a command, without
+starting a worker, fake the workers. `with_fake_workers` yields
+`Duel::Testing::FakeWorkers`, and every worker that Duel starts during
+the block is one of its fakes, in your test's process. A fake worker
+answers a sample with measures that its block works out from the
+version (`"baseline"` or `"candidate"`), the iterations and the
+worker's label, so every ratio is exact:
+
+```ruby
+Duel::Testing.with_fake_workers do |workers|
+  workers.benchmark("parse", meta: {"check" => {"budget" => 0.5}}) do |side, n, _label|
+    {"timed" => {"cpu" => n * (side == "candidate" ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
+  end
+  workers.records = {"checks" => {"slow" => {"skipped" => "no"}}}
+  # ... run your kind of run, then check what it asked of the workers:
+  workers.requests("sample") # => [["base-1", "parse", {n: ..., runs: ..., count: ...}], ...]
+end
+```
+
+A benchmark without a block takes `per_iteration` CPU time (100 µs
+unless set for a version), two allocations and 1 KB an iteration.
+`workers.fail(label, op, name)` makes a worker's request raise, and
+`fail(label, "new")` makes starting it raise. `metrics`, `memory`,
+`profiler`, `jit`, `records`, `rubies`, `extensions` and `gem_dirs` are
+what every worker, or each version's, says it has. `log` is every
+request, and `made` is each worker's arguments when it was started.
