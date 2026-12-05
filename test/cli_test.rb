@@ -625,7 +625,7 @@ class CLITest < DuelTest
 
   def rank_pair(workers, name = "r: x before y")
     rank = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}
-    workers.benchmark(name, rank:) { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
+    workers.benchmark(name, judge: %w[timed], meta: {"rank" => rank}) { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
   end
 
   def test_rank
@@ -676,7 +676,7 @@ class CLITest < DuelTest
     json = File.join(tmpdir, "rank.json")
     markdown = File.join(tmpdir, "rank.md")
     with_fake_workers do |workers|
-      workers.ranks = {"r" => {"order" => %w[x y z], "left_out" => {"y" => "it doesn't load here", "z" => "no"}}}
+      workers.records = {"ranks" => {"r" => {"order" => %w[x y z], "left_out" => {"y" => "it doesn't load here", "z" => "no"}}}}
 
       assert_equal 0, rank_with(workers, "--json", json, "--markdown", markdown).first
       assert_includes @out.string, "  r leaves y out: it doesn't load here\n"
@@ -685,7 +685,7 @@ class CLITest < DuelTest
       assert_equal [0, "duel: no rank (duel_rank) has a pair to rank",
         [{"rank" => "r", "entry" => "y", "reason" => "it doesn't load here"}, {"rank" => "r", "entry" => "z", "reason" => "no"}]],
         JSON.parse(File.read(json)).values_at("exit", "message", "left_out")
-      workers.ranks = {}
+      workers.records = {}
 
       assert_equal 0, rank_with(workers, "--markdown", markdown).first
       assert_equal "### ⬜ Duel: nothing to rank\n\nno rank (duel\\_rank) has a pair to rank\n", File.read(markdown), "no list"

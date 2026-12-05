@@ -104,12 +104,12 @@ module Duel
       [made, made.flat_map { |metric| metric.class.specs(measures) }.reject { |spec| skipped.include?(spec.fetch("name")) }]
     end
 
-    # What the runner learns first: the benchmarks (and the ranks, with
-    # what each left out: see Duel.ranks), the metrics, whether peak
+    # What the runner learns first: the benchmarks (and what the DSL
+    # methods recorded besides: see Duel.record), the metrics, whether peak
     # memory and profiles can be measured here, and which of CRuby's JITs
     # is on.
     def hello
-      {"benchmarks" => @benchmarks.values.map(&:to_h), "ranks" => Duel.ranks, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
+      {"benchmarks" => @benchmarks.values.map(&:to_h), "records" => Duel.records, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
        "memory" => !Native::Memory.used.nil?, "profiler" => Worker.profiler?, "jit" => Worker.jit,
        "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "gem_dirs" => Worker.gem_dirs}
     end
@@ -286,7 +286,8 @@ module Duel
         sampled(harness, n, count, runs)
       end
       # (Only a rank's pair has cases, and their names: see DSL#duel_rank.)
-      rank = harness.definition.rank #: Definition::rank
+      meta = harness.definition.meta #: Definition::meta
+      rank = meta.fetch("rank") #: Definition::rank
       names = rank.fetch("cases") #: Array[String]
       Worker.mean_of(each, names)
     end

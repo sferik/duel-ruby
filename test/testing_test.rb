@@ -300,7 +300,7 @@ class TestingTest < DuelTest
       end
 
       assert_equal({"rows" => 3 * 6}, measured, "costly: #{costly}")
-      assert_equal({"name" => "test", "judge" => %w[timed], "process" => nil, "rank" => nil, "n" => 3}, benchmarks.last)
+      assert_equal({"name" => "test", "judge" => %w[timed], "process" => nil, "meta" => {}, "n" => 3}, benchmarks.last)
       assert_equal [[Duel::Context, [TestingTest, true]]] * 3, seen.last(3)
       assert_equal :before, seen[-4]
     end

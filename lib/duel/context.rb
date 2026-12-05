@@ -82,8 +82,10 @@ module Duel
       body = definition.body
       @body = bound(body)
       # (A rank's pair gives its body the entry first, and then its case's
-      # input, where it has cases: see DSL#duel_rank.)
-      @ranked = !definition.rank.nil?
+      # input, where it has cases: see DSL#duel_rank. Only a rank's pair
+      # has a clock of its own: a plugin's benchmark may have "rank" in
+      # its meta.)
+      @ranked = !definition.clock.nil?
       @entry = definition.entry
       @cases = definition.cases
       @input = @cases&.first

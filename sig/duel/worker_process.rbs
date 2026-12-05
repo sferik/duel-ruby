@@ -36,8 +36,8 @@ module Duel
 
     attr_reader benchmarks: Hash[String, Definition::summary]
 
-    # The ranks (see Duel.ranks), by name.
-    attr_reader ranks: Hash[String, Duel::ranked]
+    # What the DSL methods recorded as it loaded its files, by key.
+    attr_reader records: Hash[String, Duel::record]
 
     attr_reader metrics: Array[Metric::spec]
 

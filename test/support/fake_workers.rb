@@ -17,8 +17,9 @@ class FakeWorkers
   # What every worker says it has.
   attr_accessor :metrics, :memory, :profiler, :jit
 
-  # The ranks (as a worker's hello has them: see Duel.ranks), by name.
-  attr_accessor :ranks
+  # What the DSL methods recorded (as a worker's hello has it: see
+  # Duel.record), by key.
+  attr_accessor :records
 
   # Each version's Ruby (RUBY_DESCRIPTION), native extensions
   # ({feature => path}), those loaded twice ({feature => paths}) and
@@ -37,7 +38,7 @@ class FakeWorkers
     @profiler = true
     @jit = nil
     @benchmarks = {}
-    @ranks = {}
+    @records = {}
     @measures = {}
     @failures = {}
     @per_iteration = {"baseline" => 100_000, "candidate" => 100_000}
@@ -54,10 +55,10 @@ class FakeWorkers
   # or by default CPU time per_iteration, two allocations and 1 KB per
   # iteration. A +process+ benchmark's runs (see Worker#run) are the
   # block's too (of one iteration), with a "peak" of their own (by
-  # default, 1 MB). A +rank+'s pair (see DSL#duel_rank) is judged on its
-  # timings alone.
-  def benchmark(name, judge: %w[timed counted], process: nil, rank: nil, &measures)
-    @benchmarks[name] = {"name" => name, "judge" => rank ? %w[timed] : judge, "process" => process, "rank" => rank}
+  # default, 1 MB). Its +meta+ is what its kind of run knows of it (see
+  # DSL#duel's meta:).
+  def benchmark(name, judge: %w[timed counted], process: nil, meta: {}, &measures)
+    @benchmarks[name] = {"name" => name, "judge" => judge, "process" => process, "meta" => meta}
     @measures[name] = measures || lambda do |side, iterations, _label|
       {"timed" => {"cpu" => iterations * per_iteration.fetch(side)}, "counted" => {"allocations" => iterations * 2},
        "heap" => iterations * 1024}
@@ -119,7 +120,7 @@ class FakeWorkers
 
     def benchmarks = @workers.benchmarks
 
-    def ranks = @workers.ranks
+    def records = @workers.records
 
     def metrics = @workers.metrics
 

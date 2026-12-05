@@ -49,7 +49,11 @@ module Duel
 
     # What the runner learns of it (see #to_h).
     # @api private
-    type summary = { "name" => String, "judge" => Array[String], "process" => process?, "rank" => rank? }
+    type summary = { "name" => String, "judge" => Array[String], "process" => process?, "meta" => meta }
+
+    # What its kind of run knows of it, under each plugin's key: what a
+    # worker can send.
+    type meta = Hash[String, untyped]
 
     # Its name, as DSL#duel was given it.
     attr_reader name: String
@@ -87,9 +91,10 @@ module Duel
     # @api private
     attr_accessor process: process?
 
-    # The rank it's a pair of, for a rank's pair.
+    # What its kind of run knows of it ({"rank" => rank}, for a rank's
+    # pair), or nil for none.
     # @api private
-    attr_accessor rank: rank?
+    attr_accessor meta: meta?
 
     # The entry its body is given, for a rank's pair: this worker's side's.
     # @api private
@@ -100,11 +105,16 @@ module Duel
     # @api private
     attr_accessor cases: Array[untyped]?
 
+    # Whose CPU time it takes, where it says (a rank's pair), or nil.
     # @api private
-    def self.new: (String name, Array[judged] judge, String file, body? body, ?hooks? hooks, ?process? process, ?rank? rank,
-                   ?untyped entry, ?Array[untyped]? cases) -> instance
+    attr_accessor clock: (:thread | :process)?
 
-    # Whose CPU time it takes: the benchmark thread's, or the process's.
+    # @api private
+    def self.new: (String name, Array[judged] judge, String file, body? body, ?hooks? hooks, ?process? process, ?meta? meta,
+                   ?untyped entry, ?Array[untyped]? cases, ?(:thread | :process)? clock) -> instance
+
+    # Whose CPU time it takes: its clock's, or the benchmark thread's, or
+    # the process's.
     # @api private
     def cpu: () -> (:thread | :process)
 
@@ -181,7 +191,7 @@ module Duel
 
   self.@config: Config?
   self.@benchmarks: Hash[String, Definition]?
-  self.@ranks: Hash[String, ranked]?
+  self.@records: Hash[String, record]?
   self.@file_hooks: Hash[String, Hash[Symbol, Array[hook]]]?
   self.@plugins: Hash[Symbol, Module & _Plugin]?
   self.@commands: Hash[String, _Command]?
@@ -245,14 +255,22 @@ module Duel
   # @api private
   def self.benchmarks: () -> Hash[String, Definition]
 
-  # A rank, as Duel.ranks has it: its entries' names, in order, and why
-  # each one left out was.
+  # A rank, as `duel rank` records it (Duel.record("ranks")): its
+  # entries' names, in order, and why each one left out was.
   # @api private
   type ranked = { "order" => Array[String], "left_out" => Hash[String, String] }
 
-  # Every rank defined, by name.
+  # What a plugin's DSL methods recorded under one key: what a worker
+  # can send.
+  type record = Hash[untyped, untyped]
+
+  # What a plugin's DSL methods recorded as the worker loaded its files,
+  # under its own key, made the first time.
+  def self.record: (String key) -> record
+
+  # Everything recorded, by key.
   # @api private
-  def self.ranks: () -> Hash[String, ranked]
+  def self.records: () -> Hash[String, record]
 
   # The kind of run this worker is of: :duel, :rank, or a plugin's.
   def self.mode: () -> Symbol
@@ -342,7 +360,7 @@ module Duel
     # iterations to do. Its own hooks (see HOOKS) run after its file's:
     # an around_iteration one runs around each iteration, given it to
     # run, and only the iteration is measured.
-    def duel: (String name, ?judge: judged | Array[judged], **hook hooks) { (?Integer n) [self: Context] -> void } -> void
+    def duel: (String name, ?judge: judged | Array[judged], ?mode: Symbol, ?meta: Definition::meta, **hook hooks) { (?Integer n) [self: Context] -> void } -> void
 
     # What a benchmark is judged on, given judge:, checked.
     # @api private

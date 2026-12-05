@@ -28,6 +28,9 @@ module Duel
 
     @ranks: Hash[String, Definition::rank]?
 
+    # The rank a benchmark is a pair of, from its meta.
+    def self.rank_of: (Definition::summary benchmark) -> Definition::rank
+
     # An entry a rank left out, and why.
     type left = { "rank" => String, "entry" => String, "reason" => String }
 

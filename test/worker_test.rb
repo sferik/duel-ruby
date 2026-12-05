@@ -33,7 +33,7 @@ class WorkerTest < DuelTest
     duel("a", judge: :counted) { 1 }
     hello = Duel::Worker.new([Calls, Unavailable]).hello
 
-    assert_equal [{"name" => "a", "judge" => %w[counted], "process" => nil, "rank" => nil}], hello.fetch("benchmarks")
+    assert_equal [{"name" => "a", "judge" => %w[counted], "process" => nil, "meta" => {}}], hello.fetch("benchmarks")
     # (On JRuby on Windows, its bytes innermost: see Worker::BUILT_IN.)
     innermost = Duel::Platform::JRUBY_ON_WINDOWS ? %w[cpu] + ALLOCATION_COUNTS : ALLOCATION_COUNTS + %w[cpu]
     names = %w[calls] + (INSTRUCTIONS ? %w[instructions] : []) + innermost
@@ -230,7 +230,7 @@ class WorkerTest < DuelTest
     inputs = []
     rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => %w[small large]}
     Duel.benchmarks["r: a before b"] = Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, __FILE__, proc { |_, input| (inputs << input) && (Calls.calls += 1) }, {},
-      nil, rank, :a, %w[x y])
+      nil, {"rank" => rank}, :a, %w[x y], :thread)
     worker = Duel::Worker.new([fake, Calls])
     worker.handle("op" => "setup", "name" => "r: a before b")
     inputs.clear
@@ -314,7 +314,7 @@ class WorkerTest < DuelTest
     hello = Duel::Message.read(ready(server, worker))
 
     assert_equal ["work"], hello.fetch("benchmarks").map { |b| b.fetch("name") }
-    assert_equal({}, hello.fetch("ranks"))
+    assert_equal({}, hello.fetch("records"))
     Duel::Message.write(server, {"op" => "setup", "name" => "work"})
 
     assert_equal({"ok" => true}, Duel::Message.read(server))

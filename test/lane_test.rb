@@ -50,7 +50,7 @@ class LaneTest < DuelTest
       l.stop
 
       assert_equal "the run reached its time limit", error.message
-      assert_same workers.ranks, l.ranks
+      assert_same workers.records, l.records
       l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
       l.define_singleton_method(:monotonic) { 1011 }
 

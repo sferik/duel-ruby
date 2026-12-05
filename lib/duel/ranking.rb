@@ -56,10 +56,12 @@ module Duel
     # "cases"}: see DSL#duel_rank), by the pair's name. Set by #run.
     # (Every benchmark it loads is a rank's pair: `duel rank` loads only
     # the ranks' files, where `duel` raises.)
-    def ranks
-      @ranks ||= @benchmarks.transform_values do |benchmark|
-        benchmark.fetch("rank") #: Definition::rank
-      end
+    def ranks = @ranks ||= @benchmarks.transform_values { |benchmark| Ranking.rank_of(benchmark) }
+
+    # The rank +benchmark+ (as a worker describes it: see
+    # Definition#to_h) is a pair of, from its meta (see DSL#duel_rank).
+    def self.rank_of(benchmark)
+      benchmark.fetch("meta").fetch("rank") #: Definition::rank
     end
 
     # The entries the ranks it ranked left out (their skip: said why: see
@@ -82,7 +84,7 @@ module Duel
       def metrics(benchmark, measured)
         cpu = measured.select { |spec| spec.fetch("name") == "cpu" }
         # (A worker of `duel rank` has ranks' pairs alone: see Config#ranks.)
-        rank = benchmark.fetch("rank") #: Definition::rank
+        rank = Ranking.rank_of(benchmark)
         limit = rank.fetch("limit") or return cpu
 
         cpu.map { |spec| spec.dup.tap { |limited| limited["limit"] = limit } }
@@ -114,7 +116,8 @@ module Duel
         benchmarks = @benchmarks = first.benchmarks
         # (A worker of `duel rank` loads ranks alone: see Config#ranks.)
         names = fit_names(benchmarks.keys.grep(@settings.filter))
-        @left_out = left_out_of(first.ranks, names)
+        none = {} #: Hash[String, ranked]
+        @left_out = left_out_of(first.records.fetch("ranks", none), names)
         @out.puts "Ranking #{Runner.count(names.size, "pair")}, #{@settings.jobs} at a time, in #{root} (out of order: a " \
           "#{(@settings.confidence * 100).round(1)}% interval for the earlier entry's CPU time over the later's above " \
           "#{limits(names)}, #{interval_over})"
@@ -146,7 +149,7 @@ module Duel
       "its rank's limit (#{each.map { |rank, limit| format("%s: %g", rank, limit) }.join(", ")})"
     end
 
-    # What the ranks (+ranks+, by name: see Duel.ranks) left out, of those
+    # What the ranks (+left+, by name: see DSL#duel_rank) left out, of those
     # with a pair +name+d, or whose own name --filter matches (with none
     # left, they have none: see #left_out).
     # (A pair's rank is its own: a rank's name may start another's, as

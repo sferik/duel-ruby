@@ -17,7 +17,7 @@ class RankingTest < DuelTest
   # A pair of +rank+, whose earlier entry takes +earlier+ ns an
   # iteration, and its later 100 µs.
   def pair(workers, name, earlier, **rank)
-    workers.benchmark(name, rank: rank(**rank)) do |side, n, _|
+    workers.benchmark(name, judge: %w[timed], meta: {"rank" => rank(**rank)}) do |side, n, _|
       {"timed" => {"cpu" => n * ((side == "candidate") ? earlier : 100_000)}, "counted" => {}, "heap" => 0}
     end
   end
@@ -39,8 +39,8 @@ class RankingTest < DuelTest
       pair(workers, "r: x before y", 90_000)
       pair(workers, "r: y before z", 102_000, earlier: "y", later: "z")
       pair(workers, "s: a before b", 100_000, name: "s", earlier: "a", later: "b")
-      workers.ranks = {"r" => {"order" => %w[x w y z], "left_out" => {"w" => "it doesn't load here"}},
-                       "s" => {"order" => %w[a b c], "left_out" => {"c" => "no"}}, "t" => {"order" => %w[d e], "left_out" => {"e" => "no"}}}
+      workers.records = {"ranks" => {"r" => {"order" => %w[x w y z], "left_out" => {"w" => "it doesn't load here"}},
+                                     "s" => {"order" => %w[a b c], "left_out" => {"c" => "no"}}, "t" => {"order" => %w[d e], "left_out" => {"e" => "no"}}}}
       results, out, ranking = ranked(filter: /\Ar:/)
 
       assert_equal ["r: x before y", "r: y before z"], results.map(&:name)
@@ -164,7 +164,7 @@ class RankingTest < DuelTest
     with_fake_workers do |workers|
       long = "a rank with a long name: an entry before another one"
       pair(workers, long, 90_000, name: "a rank with a long name", earlier: "an entry", later: "another one")
-      workers.ranks = {"a rank with a long name" => {"order" => %w[x y], "left_out" => {"z" => "no"}}}
+      workers.records = {"ranks" => {"a rank with a long name" => {"order" => %w[x y], "left_out" => {"z" => "no"}}}}
       _, out, = ranked(filter: /an entry before/)
 
       assert_equal "  a rank with a long name leaves z out: no", out.lines[1].chomp
@@ -186,8 +186,8 @@ class RankingTest < DuelTest
     with_fake_workers do |workers|
       pair(workers, "parse: json: a before b", 90_000, name: "parse: json", earlier: "a", later: "b")
       pair(workers, "parse: c before d", 90_000, name: "parse", earlier: "c", later: "d")
-      workers.ranks = {"parse" => {"order" => %w[c d], "left_out" => {"z" => "no"}},
-                       "parse: json" => {"order" => %w[a b], "left_out" => {"y" => "nor"}}}
+      workers.records = {"ranks" => {"parse" => {"order" => %w[c d], "left_out" => {"z" => "no"}},
+                                     "parse: json" => {"order" => %w[a b], "left_out" => {"y" => "nor"}}}}
       out = ranked(filter: /json: a before/)[1]
 
       assert_equal "  parse: json leaves y out: nor", out.lines[1].chomp
@@ -230,7 +230,7 @@ class RankingTest < DuelTest
     end
 
     assert_equal [[result, 200_000_000.0]], ranking.send(:long, [result])
-    ranking.instance_variable_set(:@benchmarks, {"r" => {"rank" => rank(cases: %w[a b])}})
+    ranking.instance_variable_set(:@benchmarks, {"r" => {"meta" => {"rank" => rank(cases: %w[a b])}}})
     result.timed["cpu"].merge!("median" => 1.25, "unit" => "ns")
     result.define_singleton_method(:regressed) { ["cpu"] }
 
@@ -250,7 +250,7 @@ class RankingTest < DuelTest
   # With no pair, the run's limit.
   def test_no_pair
     with_fake_workers do |workers|
-      workers.ranks = {"r" => {"order" => %w[x y], "left_out" => {"y" => "no"}}}
+      workers.records = {"ranks" => {"r" => {"order" => %w[x y], "left_out" => {"y" => "no"}}}}
       results, out, ranking = ranked(filter: /\Ar/)
 
       assert_empty results
@@ -268,7 +268,7 @@ class RankingTest < DuelTest
     with_fake_workers do |workers|
       pair(workers, "r: x before y", 150_000_000)
       pair(workers, "r: y before z", 100_000_000, earlier: "y", later: "z")
-      workers.benchmark("r: y before z", rank: rank(earlier: "y", later: "z")) do |_, n, _|
+      workers.benchmark("r: y before z", judge: %w[timed], meta: {"rank" => rank(earlier: "y", later: "z")}) do |_, n, _|
         {"timed" => {"cpu" => n * 100_000_001}, "counted" => {}, "heap" => 0}
       end
       _, out, = ranked
@@ -333,11 +333,11 @@ class RankingTest < DuelTest
     instructions = FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)
     measured = [FakeWorkers::CPU.merge("limit" => 1.1), instructions]
 
-    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1)], judging.metrics({"rank" => rank}, measured)
-    assert_equal [FakeWorkers::CPU.merge("limit" => 1.2)], judging.metrics({"rank" => rank(limit: 1.2)}, measured)
+    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1)], judging.metrics({"meta" => {"rank" => rank}}, measured)
+    assert_equal [FakeWorkers::CPU.merge("limit" => 1.2)], judging.metrics({"meta" => {"rank" => rank(limit: 1.2)}}, measured)
     assert_equal [FakeWorkers::CPU.merge("limit" => 1.1), instructions], measured, "the metrics as they were"
-    assert_empty judging.metrics({"rank" => rank}, [instructions])
-    assert_same false, judging.new_on_baseline?({"rank" => rank}), "as its signature says: false, not nil"
+    assert_empty judging.metrics({"meta" => {"rank" => rank}}, [instructions])
+    assert_same false, judging.new_on_baseline?({"meta" => {"rank" => rank}}), "as its signature says: false, not nil"
     assert_same judging, Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).send(:judging)
   end
 

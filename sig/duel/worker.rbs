@@ -3,7 +3,7 @@ module Duel
   # benchmarks, and answers the runner's requests (see Message).
   # @api private
   class Worker
-    type hello = { "benchmarks" => Array[Definition::summary], "ranks" => Hash[String, Duel::ranked], "metrics" => Array[Metric::spec], "ruby" => String,
+    type hello = { "benchmarks" => Array[Definition::summary], "records" => Hash[String, Duel::record], "metrics" => Array[Metric::spec], "ruby" => String,
                    "memory" => bool, "profiler" => bool, "jit" => String?, "extensions" => Hash[String, String],
                    "twice" => Hash[String, Array[String]], "gem_dirs" => Array[String] }
 

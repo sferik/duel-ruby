@@ -169,8 +169,9 @@ module Duel
 
     def benchmarks = @candidates.first.benchmarks
 
-    # The ranks, by name, with what each left out (see Duel.ranks).
-    def ranks = @candidates.first.ranks
+    # What the DSL methods recorded as the workers loaded their files
+    # (see Duel.record), by key.
+    def records = @candidates.first.records
 
     # The Ruby each version runs on (RUBY_DESCRIPTION), by version.
     def rubies = firsts.transform_values(&:description)

@@ -315,6 +315,30 @@ module DSL
 end
 ```
 
+A DSL method defines a benchmark of its kind of run with `duel`'s
+`mode:`, and gives it `meta:`, what its kind of run needs to know of
+it, under your plugin's own key. The runner learns it as the
+benchmark's `"meta"`. What a method learns as it loads, beside its
+benchmarks, such as what it left out and why, it records with
+`Duel.record`, under the same key, and the runner learns that too. A
+worker sends both to the runner, so give them only strings, numbers,
+`true`, `false`, `nil`, and arrays and hashes of them:
+
+```ruby
+module DSL
+  def duel_check(name, budget:, skip: nil, &body)
+    Duel::DSL.only_in(:check, "duel_check", name)
+    return Duel.record("checks")[name] = {"skipped" => skip} if skip
+
+    duel(name, mode: :check, meta: {"check" => {"budget" => budget}}, &body)
+  end
+end
+```
+
+`duel_rank` works this way: each of its pairs has the rank it's a pair
+of in its `meta`, under `"rank"`, and it records each rank, with what
+its `skip:` left out, under `"ranks"`.
+
 ## Run code around every benchmark
 
 A plugin can give hooks for every benchmark that runs in a worker,

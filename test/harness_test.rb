@@ -43,7 +43,7 @@ class HarnessTest < DuelTest
   # +hooks+, whose side runs +entry+.
   def ranked(entry, cases: nil, **hooks, &body)
     rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => nil}
-    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_rank.rb", body, hooks, nil, rank, entry, cases)
+    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_rank.rb", body, hooks, nil, {"rank" => rank}, entry, cases, :thread)
   end
 
   # The configuration's hooks: +hooks+, by name, and none of the rest.
@@ -150,7 +150,7 @@ class HarnessTest < DuelTest
         sample.counted.fetch("allocations")
       end
 
-      kind = if benchmark.rank then "ranked"
+      kind = if benchmark.meta then "ranked"
       elsif benchmark.hooks.empty? then "plain"
       else "around"
       end
