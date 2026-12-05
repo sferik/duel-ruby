@@ -158,11 +158,11 @@ class DuelTest < Minitest::Test
     # starts with TestDirs's.)
     @saved_ceiling = ENV.fetch("GIT_CEILING_DIRECTORIES", nil)
     @saved_benchmarks = Duel.benchmarks.dup
-    @saved_ranks = Duel.ranks.dup
+    @saved_records = Duel.records.dup
     @saved_hooks = Duel.file_hooks.to_h { |file, hooks| [file, hooks.transform_values(&:dup)] }
     @saved_plugins = Duel.plugins.dup
     @saved_dsl = Duel::DSL::DEFINED.dup
-    [Duel.benchmarks, Duel.ranks, Duel.file_hooks].each(&:clear)
+    [Duel.benchmarks, Duel.records, Duel.file_hooks].each(&:clear)
     # A thread's error is raised where it's joined, as Duel expects (mutant
     # would have it raised at once, in the main thread, wherever that is).
     @saved_abort = Thread.abort_on_exception
@@ -176,7 +176,7 @@ class DuelTest < Minitest::Test
     Thread.abort_on_exception = @saved_abort
     Duel.config = @saved_config
     Duel.benchmarks.replace(@saved_benchmarks)
-    Duel.ranks.replace(@saved_ranks)
+    Duel.records.replace(@saved_records)
     Duel.file_hooks.clear.merge!(@saved_hooks) # (keeping its default)
     Duel.plugins.replace(@saved_plugins)
     # (Plugins' DSL methods that the test added: see Duel::DSL.add.)

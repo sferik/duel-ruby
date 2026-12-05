@@ -83,8 +83,9 @@ module Duel
 
     def benchmarks: () -> Hash[String, Definition::summary]
 
-    # The ranks, by name, with what each left out.
-    def ranks: () -> Hash[String, Duel::ranked]
+    # What the DSL methods recorded as the workers loaded their files, by
+    # key.
+    def records: () -> Hash[String, Duel::record]
 
     # The Ruby each version runs on, by version.
     def rubies: () -> Hash[String, String]

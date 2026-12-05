@@ -16,9 +16,9 @@ class RankReportTest < DuelTest
   def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [], left_out: [])
     Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
       benchmarks = ranks.to_h do |pair, (rank, earlier, later, clock)|
-        [pair, {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread", "cases" => nil}}]
+        [pair, {"meta" => {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread", "cases" => nil}}}]
       end
-      r.instance_variable_set(:@benchmarks, benchmarks.merge("plain" => {"rank" => nil}))
+      r.instance_variable_set(:@benchmarks, benchmarks)
       r.instance_variable_set(:@rubies, {"baseline" => ruby, "candidate" => ruby})
       r.instance_variable_set(:@seconds, seconds)
       r.instance_variable_set(:@unmeasured, unmeasured)

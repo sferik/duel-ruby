@@ -20,7 +20,7 @@ module Duel
     # The gems that are Duel's: Duel, and its plugins (duel-redis, say).
     DUEL_GEM = /\Aduel(-|\z)/
 
-    attr_reader :label, :benchmarks, :ranks, :metrics, :memory, :profiler, :jit
+    attr_reader :label, :benchmarks, :records, :metrics, :memory, :profiler, :jit
 
     # The Ruby it runs on (RUBY_DESCRIPTION), the native extensions it
     # loaded (see Worker.extensions), those it loaded twice (see
@@ -66,7 +66,7 @@ module Duel
         candidate_root, control, *[config_path].compact], close_others: true)
       hello = greeted(server, control)
       @benchmarks = hello.fetch("benchmarks").to_h { |b| [b.fetch("name"), b] }
-      @ranks = hello.fetch("ranks")
+      @records = hello.fetch("records")
       @metrics = hello.fetch("metrics")
       @memory = hello.fetch("memory")
       @profiler = hello.fetch("profiler")
