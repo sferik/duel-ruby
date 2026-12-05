@@ -9,7 +9,7 @@ class WorkerProcessTest < DuelTest
   cover "Duel::WorkerProcess*"
   hangs_after 5
 
-  HELLO = {"benchmarks" => [{"name" => "a", "n" => 1}, {"name" => "b", "n" => 2}], "metrics" => [{"name" => "cpu"}],
+  HELLO = {"benchmarks" => [{"name" => "a", "n" => 1}, {"name" => "b", "n" => 2}], "ranks" => {"r" => {"order" => %w[x y], "left_out" => {}}}, "metrics" => [{"name" => "cpu"}],
            "memory" => true, "profiler" => false, "jit" => nil, "ruby" => "ruby 9.9", "extensions" => {"x.so" => "/x.so"}, "twice" => {"y.so" => ["/a/y.so", "/b/y.so"]},
            "gem_dirs" => ["/gems/"]}.freeze
 
@@ -95,6 +95,7 @@ class WorkerProcessTest < DuelTest
     assert_equal File.expand_path("../lib", __dir__), Duel::WorkerProcess::LIB
     assert_equal "head-1", worker.label
     assert_equal({"a" => {"name" => "a", "n" => 1}, "b" => {"name" => "b", "n" => 2}}, worker.benchmarks)
+    assert_equal({"r" => {"order" => %w[x y], "left_out" => {}}}, worker.ranks)
     assert_equal [{"name" => "cpu"}], worker.metrics
     assert_equal [true, false, nil], [worker.memory, worker.profiler, worker.jit]
     assert_equal ["ruby 9.9", {"x.so" => "/x.so"}, {"y.so" => ["/a/y.so", "/b/y.so"]}, ["/gems/"]],

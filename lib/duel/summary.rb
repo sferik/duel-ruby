@@ -58,6 +58,10 @@ module Duel
     # take for something else, escaped.
     def self.escape(text) = text.gsub(/[\\`*_\[\]<>|~&#]/) { |char| "\\#{char}" }
 
+    # +text+ for a table's cell, in Markdown: on one line, and with its
+    # pipes escaped, which would end the cell, even in a span of code.
+    def self.cell(text) = text.tr("\n", " ").gsub("|", "\\|")
+
     # A run that didn't compare: a heading of +mark+ and +title+, and the
     # first line of +reason+, with all of it collapsed if it has more.
     def self.note(mark, title, reason)
@@ -162,7 +166,7 @@ module Duel
     def failures
       return if @failed.empty?
 
-      grid(["Benchmark", "Failure", "Most extra CPU in"], @failed.map { |r| [Summary.code(cell(r.name)), failure(r), top(r)] })
+      grid(["Benchmark", "Failure", "Most extra CPU in"], @failed.map { |r| [Summary.code(Summary.cell(r.name)), failure(r), top(r)] })
     end
 
     # The benchmarks that improved, the first IMPROVEMENTS of them (the
@@ -172,7 +176,7 @@ module Duel
       return if @improved.empty?
 
       rows = @improved.first(IMPROVEMENTS).map do |r|
-        [Summary.code(cell(r.name)), r.improved.map { |metric| format("%s %+.1f%%", metric, (r.timed.fetch(metric).fetch("median") - 1) * 100) }.join(", ")]
+        [Summary.code(Summary.cell(r.name)), r.improved.map { |metric| format("%s %+.1f%%", metric, (r.timed.fetch(metric).fetch("median") - 1) * 100) }.join(", ")]
       end
       more = @improved.size - IMPROVEMENTS
       grid(["Benchmark", "Faster"], rows) + ("\n\nAnd #{more} more." if more.positive?).to_s
@@ -181,7 +185,7 @@ module Duel
     # What got worse, or the error's first line.
     def failure(result)
       error = result.error
-      return "error: #{Summary.code(cell(error.partition("\n").first))}" if error
+      return "error: #{Summary.code(Summary.cell(error.partition("\n").first))}" if error
 
       worse = result.regressed.map do |metric|
         timed = result.timed[metric]
@@ -210,7 +214,7 @@ module Duel
       return "" unless most
 
       frame, own, = most
-      format("%s %+.1f%%", Summary.code(cell(frame)), own * 100)
+      format("%s %+.1f%%", Summary.code(Summary.cell(frame)), own * 100)
     end
 
     # The rest, collapsed: each regression explained, the errors, every
@@ -237,7 +241,7 @@ module Duel
 
       rows = sorted.map do |r|
         shown = @verdicts.fetch(r)
-        [Summary.code(cell(r.name)), FAILED.include?(shown) ? "**#{shown}**" : shown, timings(r), counts(r)]
+        [Summary.code(Summary.cell(r.name)), FAILED.include?(shown) ? "**#{shown}**" : shown, timings(r), counts(r)]
       end
       grid(["Benchmark", "Verdict", "Timings (ratio [interval])", "Counts an iteration"], rows)
     end
@@ -252,14 +256,11 @@ module Duel
     # A table's row of +cells+.
     def row(cells) = "| #{cells.join(" | ")} |"
 
-    # +text+ for a table's cell, on one line.
-    def cell(text) = text.tr("\n", " ").gsub("|", "\\|")
-
     # Each timed measure's ratio and its interval, with its verdict where
     # it isn't the same (or why it was skipped).
     def timings(result)
       skipped = result.skipped
-      return cell(skipped) if skipped
+      return Summary.cell(skipped) if skipped
 
       result.timed.map do |metric, t|
         low, high = t.fetch("interval")

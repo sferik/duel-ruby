@@ -522,6 +522,10 @@ class SummaryTest < DuelTest
       ["a", "a`b", "a``b ", "`a", "a`", " ", "a`b``c`d"].map { |text| Duel::Summary.code(text) }
   end
 
+  def test_cell
+    assert_equal ["a b", "a\\|b", "\\|\\| c ", "a"], ["a\nb", "a|b", "||\nc\n", "a"].map { |text| Duel::Summary.cell(text) }
+  end
+
   def test_block
     assert_equal ["```text\na\n```", "```text\na\n```", "````text\n```\n````", "`````text\n````\n`````", "``````text\n````` ```\n``````"],
       ["a", "a\n", "```", "````", "````` ```"].map { |text| Duel::Summary.block(text) }

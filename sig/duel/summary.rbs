@@ -49,6 +49,9 @@ module Duel
     # +text+ as it is, in Markdown.
     def self.escape: (String text) -> String
 
+    # +text+ for a table's cell, in Markdown.
+    def self.cell: (String text) -> String
+
     # A run that didn't compare, and why.
     def self.note: (String mark, String title, String reason) -> String
 
@@ -107,9 +110,6 @@ module Duel
 
     # A table's row of +cells+.
     def row: (Array[String] cells) -> String
-
-    # +text+ for a table's cell, on one line.
-    def cell: (String text) -> String
 
     # Each timed measure's ratio and its interval.
     def timings: (Result result) -> String

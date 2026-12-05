@@ -36,6 +36,9 @@ module Duel
 
     attr_reader benchmarks: Hash[String, Definition::summary]
 
+    # The ranks (see Duel.ranks), by name.
+    attr_reader ranks: Hash[String, Duel::ranked]
+
     attr_reader metrics: Array[Metric::spec]
 
     attr_reader memory: bool
