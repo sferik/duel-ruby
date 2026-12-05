@@ -237,7 +237,8 @@ module Duel
     # enough to measure, and an iteration is long by the slowest (see
     # Ranking#long). What a metric says of it (Metric#details) is what
     # it said of each case, by the case's name (of +names+), as its
-    # counts are each case's.
+    # counts are each case's. (Each sample's meta is merged: where cases
+    # keep the same key, the last one stays.)
     def self.mean_of(each, names)
       first = each.first
       cases = first.fetch("timed").to_h { |metric, _| [metric, each.map { |sample| sample.fetch("timed").fetch(metric) }] }
@@ -245,8 +246,11 @@ module Duel
       least = cases.transform_values(&:min)
       longest = cases.transform_values(&:max)
       counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
-      {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
-       "details" => case_details(each, names)}
+      mean = {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
+              "details" => case_details(each, names)} #: sampled
+      kept = each.filter_map { |sample| sample["meta"] }
+      mean["meta"] = kept.reduce(:merge) unless kept.empty?
+      mean
     end
 
     # What metrics said of +each+ case's sample, by measure: each case's
@@ -303,7 +307,11 @@ module Duel
         end
       end
       timed = samples.first.timed.to_h { |metric| [metric, samples.map { |s| s.timed.fetch(metric) }.min] }
-      {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details}
+      sampled = {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details} #: sampled
+      # (Only what samples kept, where any did: see Sample#meta.)
+      kept = samples.select(&:meta?).map(&:meta)
+      sampled["meta"] = kept.reduce(:merge) unless kept.empty?
+      sampled
     end
 
     # The peak memory of +n+ iterations (see MemorySample), in bytes.

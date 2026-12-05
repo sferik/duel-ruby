@@ -328,6 +328,13 @@ class RankingTest < DuelTest
   # no measure of the other's), against its rank's limit, or else CPU
   # time's own, and the baseline is its later entry, so one it can't set
   # up is broken, not new.
+  # A ranking's sides are its one tree, twice.
+  def test_sides
+    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+
+    assert_equal [File.expand_path(root)] * 2, ranking.send(:sides).values.map(&:root)
+  end
+
   def test_judging
     judging = Duel::Ranking::JUDGING
     instructions = FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)

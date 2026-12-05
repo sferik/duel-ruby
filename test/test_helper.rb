@@ -419,4 +419,16 @@ class DuelTest < Minitest::Test
       overrides.each { |key, value| s[key] = value }
     end
   end
+
+  # Each version with nothing prepared, as Runner#prepare would leave
+  # them but for its Config#prepare blocks: its tree (the baseline's at
+  # +base_root+), on the runner's Ruby, its environment telling its
+  # workers they're `duel`'s, and whose side they're on.
+  def unprepared(config, settings, base_root)
+    {"baseline" => File.expand_path(base_root), "candidate" => File.expand_path(settings.candidate_dir || config.root)}.to_h do |name, root|
+      side = Duel::Side.new(name, root, RbConfig.ruby, {}, RUBY_ENGINE)
+      side.env = {Duel::MODE => "duel", Duel::SIDE => side.label}
+      [name, side]
+    end
+  end
 end

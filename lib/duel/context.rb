@@ -31,6 +31,14 @@ module Duel
     # what it does.
     def untimed(&) = @__duel_harness.untimed(&)
 
+    # Keeps +value+ under +key+ (a plugin's own: see DSL#duel's meta:)
+    # with the sample being taken, for a kind of run of its own to read
+    # (see Result#meta), and returns it. Only in a measured sample: in
+    # the benchmark's trial, or a sample of its peak memory or a profile,
+    # it keeps nothing. A worker sends it to the runner, so give it only
+    # strings, numbers, true, false, nil, and arrays and hashes of them.
+    def sample_meta(key, value) = @__duel_harness.sample_meta(key, value)
+
     # Fails if a helper that files of benchmarks define (a method of
     # Object's own: a def at the top of a file) has the name of a method
     # Duel gives them, a Context's or the DSL's: Duel's would hide it, and
@@ -116,6 +124,16 @@ module Duel
       # (Inside an around_iteration hook, or another untimed block, it's
       # paused already.)
       Duel.measuring? ? sample.pause { Duel.measured(false, &) } : yield
+    end
+
+    # (See Context#sample_meta.)
+    def sample_meta(key, value)
+      sample = @sample || raise(Error, "#{@definition.name}: sample_meta outside a sample")
+      # (A trial's, or a peak memory's or a profile's, keeps nothing.)
+      case sample
+      when Sample then sample.meta[key] = value
+      end
+      value
     end
 
     # Runs its setup hooks.
@@ -397,6 +415,16 @@ module Duel
 
     # @api private
     attr_reader :timed, :counted, :heap, :details
+
+    # What's kept of it by key (a plugin's own: see Context#sample_meta),
+    # which a metric's #start_sample or #stop_sample may add to as well.
+    # (Made when it's first asked for, so that a sample that keeps nothing
+    # allocates nothing more.)
+    def meta = @meta ||= {}
+
+    # Whether anything asked for its #meta, so that there may be some kept.
+    # @api private
+    def meta? = !@meta.nil?
 
     # +metrics+: the worker's metric instances, outermost first (CPU, the
     # innermost, last). +counting+: whether counted measures are taken

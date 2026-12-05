@@ -7,18 +7,20 @@ require_relative "support/fake_workers"
 # every measure is exact, so every decision is too.
 class LaneTest < DuelTest
   cover "Duel::Lane*"
+  cover "Duel::Measuring*"
 
   def config = @config ||= Duel::Config.new(File.join(tmpdir, "candidate"))
 
-  # Each version, unprepared (see Duel::Side), the baseline at +base+.
+  # Each version, unprepared (see DuelTest#unprepared), the baseline at +base+.
   # (On CRuby, whatever the tests run on: see #test_counts_on_jruby.)
-  def sides(run, base = File.join(tmpdir, "base")) = Duel::Side.unprepared(config, run, base).each_value { |side| side.engine = "ruby" }
+  def sides(run, base = File.join(tmpdir, "base")) = unprepared(config, run, base).each_value { |side| side.engine = "ruby" }
 
   # A lane of fake workers, whose clock (for warming up and timing) ticks
   # once a look.
-  def lane(workers, processes: nil, judging: nil, **overrides)
+  def lane(workers, processes: nil, judging: nil, measuring: nil, **overrides)
     options = processes ? {processes: processes} : {}
     options[:judging] = judging if judging
+    options[:measuring] = measuring if measuring
     run = settings(**overrides)
     Duel::Lane.new(config, run, sides(run), **options).tap do |lane|
       clock = 1000
@@ -89,8 +91,8 @@ class LaneTest < DuelTest
         "a directory of each resource's own"
       assert(given.all? { |resource_dir, _| File.dirname(resource_dir) == dir })
       assert_equal ["base-1", File.join(tmpdir, "base"), File.join(tmpdir, "candidate"), dir,
-        {config_path: "/c/.duel.rb", env: {"A" => "base-1", "B" => "1", "C" => "2"}, timeout: 7.0, ruby: RbConfig.ruby,
-         engine: "ruby"}], workers.made.assoc("base-1")
+        {config_path: "/c/.duel.rb", env: {Duel::MODE => "duel", Duel::SIDE => "base", "A" => "base-1", "B" => "1", "C" => "2"}, timeout: 7.0,
+         ruby: RbConfig.ruby, engine: "ruby"}], workers.made.assoc("base-1")
       assert_equal File.join(tmpdir, "candidate"), workers.made.assoc("head-2")[1]
       assert_equal labels, given.map(&:last).uniq.sort
       assert Dir.exist?(dir)
@@ -321,6 +323,10 @@ class LaneTest < DuelTest
 
       assert_same judging, Duel::Lane.open(config, settings, sides(settings), processes: 1, judging:) { |l| l.instance_variable_get(:@judging) }
       assert_same Duel::Judging::DUEL, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@judging) }
+      measuring = Duel::Measuring.new
+
+      assert_same measuring, Duel::Lane.open(config, settings, sides(settings), processes: 1, measuring:) { |l| l.instance_variable_get(:@measuring) }
+      assert_same Duel::Measuring::DUEL, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@measuring) }
       workers.fail("base-1", "new")
 
       assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
@@ -629,10 +635,58 @@ class LaneTest < DuelTest
     with_fake_workers do |workers|
       l = lane(workers, processes: 1)
 
-      assert_equal [24, 20, 15, 4, 4], [5, 6, 8, 30, 31].map { |k| l.send(:rounds, k) }
+      assert_equal [24, 20, 15, 4, 4], [5, 6, 8, 30, 31].map { |k| l.send(:rounds, k, 120) }
+      assert_equal [6, 4], [5, 10].map { |k| l.send(:rounds, k, 30) }
     ensure
       l&.stop
     end
+  end
+
+  # A measuring (Duel::Measuring) of its own, for a kind of run that
+  # measures a benchmark another way: here, a sample of 5 ms, and a set
+  # number of pairs, whatever they say. It's given each benchmark as the
+  # workers describe it.
+  class Measuring < Duel::Measuring
+    attr_reader :given
+
+    def initialize
+      super
+      @given = []
+    end
+
+    def sample_ns(benchmark) = (@given << [:sample_ns, benchmark.fetch("name")]) && 5_000_000
+
+    def most_pairs(benchmark, by_process:) = (@given << [:most_pairs, benchmark.fetch("name"), by_process]) && (by_process ? 50 : 25)
+
+    def settle?(benchmark) = (@given << [:settle?, benchmark.fetch("name")]) && false
+  end
+
+  def test_a_measuring_of_its_own
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      measuring = Measuring.new
+      result, = compare(workers, measuring:)
+
+      assert_equal [60, 25, "same"], [result.n, *result.timed.fetch("cpu").values_at("pairs", "verdict")], "5 ms of 100 µs iterations"
+      assert_equal [[:sample_ns, "b"], [:settle?, "b"], [:most_pairs, "b", false]], measuring.given.uniq
+      measuring = Measuring.new
+      result, = compare(workers, processes: 5, measuring:)
+
+      assert_equal [50, 5], result.timed.fetch("cpu").values_at("pairs", "processes"), "ten rounds of 5, not settled after 4"
+      assert_includes measuring.given, [:most_pairs, "b", true]
+    end
+  end
+
+  # `duel`'s measuring: a sample of TARGET_NS (ten times that for a
+  # benchmark judged on its timings alone), up to MAX_PAIRS pairs, or
+  # PROCESS_PAIRS by process, until it's sure.
+  def test_duels_measuring
+    measuring = Duel::Measuring::DUEL
+
+    assert_equal [1_000_000, 10_000_000], [%w[timed counted], %w[timed]].map { |judge| measuring.sample_ns({"judge" => judge}) }
+    assert_equal [60, 120], [false, true].map { |by_process| measuring.most_pairs({}, by_process:) }
+    assert_same true, measuring.settle?({})
+    assert_predicate measuring, :frozen?
   end
 
   # Each lane its own number, from one more than the last.
@@ -791,6 +845,25 @@ class LaneTest < DuelTest
       assert_equal({"cpu" => {"baseline" => "baseline timed", "candidate" => "candidate timed"}}, l.compare("b").details)
       assert_equal({"allocations" => {"baseline" => "baseline counted", "candidate" => "candidate counted"}}, l.compare("c").details)
       l.stop
+    end
+  end
+
+  # What the samples of the pairs it's judged on kept (see Result#meta):
+  # not the warm-up's, nor a count's. Over pairs, or by process.
+  def test_what_samples_kept
+    with_fake_workers do |workers|
+      taken = Hash.new(0)
+      workers.benchmark("b") do |side, n, _|
+        {"timed" => {"cpu" => n * 100_000}, "counted" => {"allocations" => 1}, "heap" => 0, "meta" => {"check" => [side, taken[side] += 1]}}
+      end
+      result, = compare(workers)
+      kept = result.meta.fetch("check")
+      pairs = result.timed.fetch("cpu").fetch("pairs")
+
+      assert_equal [pairs] * 2, kept.values.map(&:size)
+      assert_equal [%w[baseline], %w[candidate]], kept.values.map { |each| each.map(&:first).uniq }
+      assert_operator kept.fetch("baseline").first.last, :>, 5, "after the warm-up's"
+      assert_equal %w[check], compare(workers, processes: 5).first.meta.keys, "by process too"
     end
   end
 
@@ -1388,7 +1461,7 @@ class LaneVersionsTest < DuelTest
 
   def base = File.join(tmpdir, "base")
 
-  def lane(**overrides) = Duel::Lane.new(config, settings(processes: 1, **overrides), Duel::Side.unprepared(config, settings, base))
+  def lane(**overrides) = Duel::Lane.new(config, settings(processes: 1, **overrides), unprepared(config, settings, base))
 
   # Each version's workers, and their resources, get its tree, its Ruby
   # and its environment (under the resources').
@@ -1451,15 +1524,6 @@ class LaneVersionsTest < DuelTest
         assert_equal({"V" => "baseline"}, workers.made.reverse.assoc("base-1").last.fetch(:env), "none to copy")
       end
     end
-  end
-
-  # Unprepared, each version's tree, on the runner's Ruby.
-  def test_the_versions_unprepared
-    sides = Duel::Side.unprepared(config, settings(candidate_dir: File.join(tmpdir, "x", "..", "other")), File.join(tmpdir, "y", "..", "b"))
-
-    assert_equal({"baseline" => Duel::Side.new("baseline", File.join(tmpdir, "b"), RbConfig.ruby, {}, RUBY_ENGINE),
-                  "candidate" => Duel::Side.new("candidate", File.join(tmpdir, "other"), RbConfig.ruby, {}, RUBY_ENGINE)}, sides)
-    assert_equal File.join(tmpdir, "candidate"), Duel::Side.unprepared(config, settings, base).fetch("candidate").root
   end
 
   def test_each_versions_ruby
@@ -1579,7 +1643,7 @@ class LaneVersionsTest < DuelTest
       workers.extensions.update("baseline" => {feature => File.join(File.realpath(inside), "lib", feature)},
         "candidate" => {feature => File.join(File.realpath(config.root), "lib", feature)})
       run = settings(processes: 1, candidate_dir: File.join(tmpdir, "linked"))
-      Duel::Lane.new(config, run, Duel::Side.unprepared(config, run, inside)).stop
+      Duel::Lane.new(config, run, unprepared(config, run, inside)).stop
     end
     pass "each its own"
   end

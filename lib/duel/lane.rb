@@ -4,6 +4,7 @@ require "fileutils"
 require "tmpdir"
 require_relative "../duel"
 require_relative "judging"
+require_relative "measuring"
 require_relative "platform"
 require_relative "process_sample"
 require_relative "resource"
@@ -69,10 +70,11 @@ module Duel
     # that takes hours (an iteration of seconds, on a busy runner) can't
     # keep the run going hours past its limit. +judging+ says how it
     # judges a benchmark (see Judging).
-    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL)
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL, measuring: Measuring::DUEL)
       @id = Lane.next_id
       @deadline = deadline
       @judging = judging
+      @measuring = measuring
       @dir = Lane.tmpdir
       @resources = []
       @workers = []
@@ -146,9 +148,9 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL, measuring: Measuring::DUEL)
       # @type var lane: Lane
-      lane = new(config, settings, sides, processes:, deadline:, judging:)
+      lane = new(config, settings, sides, processes:, deadline:, judging:, measuring:)
       yield lane
     ensure
       lane&.stop
@@ -379,7 +381,7 @@ module Duel
       end
 
       timings_only = !judge.include?("counted")
-      target = timings_only ? TARGET_NS * 10 : TARGET_NS
+      target = @measuring.sample_ns(benchmarks.fetch(name))
       n = calibrate(name, target, 1)
       warm(name, n)
       n = calibrate(name, target, n) if @warm.positive? # it may have got faster
@@ -502,8 +504,9 @@ module Duel
 
     # Takes pairs until every timed metric worth judging (measured on
     # both versions in the warm-up, and above its floors on either: one
-    # that rises from next to nothing is judged too) is decided, or
-    # MAX_PAIRS run out: each decided at the end of a round of STEP pairs,
+    # that rises from next to nothing is judged too) is decided, or the
+    # most pairs run out (see Measuring: a measuring that doesn't settle
+    # takes them all): each decided at the end of a round of STEP pairs,
     # and each interval over the pairs. That's for a process benchmark, or
     # too few workers for an interval over them: otherwise, see
     # #judge_processes. A process benchmark's pairs take a process each,
@@ -516,8 +519,10 @@ module Duel
         floors.flatten.all? { |sample| sample.fetch("timed").key?(spec.fetch("name")) } &&
           above_floors?(floors, spec)
       end
-      judged = @judging.metrics(benchmarks.fetch(name), measured)
-      return judge_processes(name, n, judged, result) if by_process?(name)
+      benchmark = benchmarks.fetch(name)
+      judged = @judging.metrics(benchmark, measured)
+      settle = @measuring.settle?(benchmark)
+      return judge_processes(name, n, judged, result, settle) if by_process?(name)
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]
       raw = judged.to_h { |spec| [spec.fetch("name"), []] }
@@ -526,16 +531,18 @@ module Duel
       longest = judged.to_h { |spec| [spec.fetch("name"), []] }
       pending = judged.dup
       every = process_of(name)
-      (0...MAX_PAIRS).each do |i|
+      (0...@measuring.most_pairs(benchmark, by_process: false)).each do |i|
         break if pending.empty?
 
         base, candidate = pair(name, n, i)
         result.note(base, candidate)
+        result.keep(base, candidate)
         raw.each { |metric, pairs| pairs << [base.fetch("timed").fetch(metric), candidate.fetch("timed").fetch(metric)] }
         if base.key?("longest")
           longest.each { |metric, pairs| pairs << [base.fetch("longest").fetch(metric), candidate.fetch("longest").fetch(metric)] }
         end
         round = ((i + 1) % STEP).zero?
+        next unless settle
         next unless round || every
 
         pending.reject! { |spec| decided?(verdict(ratios(raw.fetch(spec.fetch("name"))), spec), round) }
@@ -579,7 +586,7 @@ module Duel
     # is as wide as that makes it. An interval over pairs would be as
     # narrow as if every pair had processes of its own. Each worker's
     # medians are kept, by metric, for across the board (Result#processes).
-    def judge_processes(name, n, judged, result)
+    def judge_processes(name, n, judged, result, settle)
       k = @bases.size
       # @type var values: Hash[String, Hash[String, Array[Array[Metric::value]]]]
       values = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
@@ -588,11 +595,12 @@ module Duel
       longest = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
       pending = judged.dup
       pairs = 0
-      rounds(k).times do |round|
+      rounds(k, @measuring.most_pairs(benchmarks.fetch(name), by_process: true)).times do |round|
         break if pending.empty?
 
         in_round(name, n, round) do |i, j, base, candidate|
           result.note(base, candidate)
+          result.keep(base, candidate)
           values.each do |metric, sides|
             sides.fetch("baseline").fetch(i) << base.fetch("timed").fetch(metric)
             sides.fetch("candidate").fetch(j) << candidate.fetch("timed").fetch(metric)
@@ -605,7 +613,7 @@ module Duel
           end
           pairs += 1
         end
-        next if round + 1 < MIN_ROUNDS
+        next if !settle || round + 1 < MIN_ROUNDS
 
         pending.reject! { |spec| decided?(process_verdict(medians(values.fetch(spec.fetch("name"))), spec), true) }
       end
@@ -628,9 +636,9 @@ module Duel
       end
     end
 
-    # The most rounds of +k+ workers' pairs: as many as make
-    # PROCESS_PAIRS pairs, and MIN_ROUNDS at least.
-    def rounds(k) = [PROCESS_PAIRS / k, MIN_ROUNDS].max
+    # The most rounds of +k+ workers' pairs: as many as make +most+ pairs
+    # (see Measuring#most_pairs), and MIN_ROUNDS at least.
+    def rounds(k, most) = [most / k, MIN_ROUNDS].max
 
     # Each worker's median, by version, of +values+ (each worker's
     # measures, by version).

@@ -389,11 +389,66 @@ class Check < Duel::Judging
 end
 ```
 
-A kind of run's runner gives its judging from `judging`, as `duel
-rank`'s does (`Duel::Ranking`, a `Duel::Runner`, gives
-`Duel::Ranking::Judging`). `judging` is the one method of the runner
-that's for a kind of run to override. The rest of `Duel::Runner`
-isn't yet an interface for a gem to build on.
+A `Duel::Measuring` says how a benchmark is measured before it's
+judged. `sample_ns(benchmark)` is the CPU time that each sample aims
+for, in nanoseconds. `most_pairs(benchmark, by_process:)` is the most
+pairs of samples to take, judged over pairs or, with workers enough,
+by process. `settle?(benchmark)` says whether to stop once every
+timed metric is decided, or to take the most pairs whatever they say.
+`duel`'s, `Duel::Measuring::DUEL`, aims at 1 ms (10 ms for a benchmark
+judged on its timings alone), takes up to 60 pairs (120 by process),
+and stops once it's sure. How Duel warms up, finds the floors, and
+works out intervals and verdicts stays Duel's:
+
+```ruby
+class Fixed < Duel::Measuring
+  # Always 30 pairs: a run as long whatever it finds.
+  def most_pairs(_benchmark, by_process:) = 30
+  def settle?(_benchmark) = false
+end
+```
+
+A benchmark can keep what it learns of each sample for its kind of
+run, under the plugin's own key, with `sample_meta` in its block or
+its hooks. It returns what it's given, and keeps it only in a measured
+sample, not in the benchmark's trial run, nor in a sample of its peak
+memory or a profile. A metric can keep its own in the sample's `meta`
+Hash, from `start_sample` or `stop_sample`. Where a sample keeps the
+same key more than once (in its runs, or a pair's cases), the last
+one stays. A worker sends it to the runner, so keep only strings,
+numbers, `true`, `false`, `nil`, and arrays and hashes of them. The
+benchmark's `Result#meta` has what the samples of the pairs it was
+judged on kept, each version's in the order they were taken:
+
+```ruby
+duel("parse", mode: :check) do
+  sample_meta("check", {"nodes" => Parser.parse(source).size})
+end
+
+result.meta # => {"check" => {"baseline" => [{"nodes" => 412}, ...], "candidate" => [...]}}
+```
+
+A kind of run's runner is a `Duel::Runner` of its own, as `duel
+rank`'s is (`Duel::Ranking`). Make one with `new(config, settings,
+base_root, out:)`. `run` measures every benchmark of its kind and
+returns their Results, and `passed?(results)` says whether they
+passed. It overrides what it does its own way, and Duel's are the
+default:
+
+- `mode`: the kind of run (see `config.mode`), whose files its workers
+  load. Duel's is `:duel`.
+- `sides`: what each side measures, a `Duel::Side` of each tree by
+  name, `"baseline"` and `"candidate"`. A side can name its own Ruby,
+  as `c.ruby` does, over the run's, and add to its environment:
+  `Duel::Side.new("baseline", root, "/opt/rubies/3.4/bin/ruby",
+  {"MY_FLAG" => "1"})`. Duel's are the baseline's tree (`base_root`)
+  and the candidate's. `duel rank` gives one tree to both.
+- `judging`: its `Duel::Judging`. `duel rank` gives
+  `Duel::Ranking::Judging`.
+- `measuring`: its `Duel::Measuring`.
+
+The rest of `Duel::Runner` isn't yet an interface for a gem to build
+on.
 
 ## Run code around every benchmark
 

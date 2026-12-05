@@ -27,6 +27,11 @@ module Duel
     # @api private
     NOTHING_SAID = {} #: Hash[String, String]
 
+    # What a sample kept where it kept nothing (a process benchmark's,
+    # say: see #keep).
+    # @api private
+    NOTHING_KEPT = {} #: Hash[String, untyped]
+
     # The verdicts that say a timing isn't slower.
     # @api private
     CLEARED = %w[same faster].freeze
@@ -47,6 +52,11 @@ module Duel
     # for across the board.
     # @api private
     attr_reader :processes
+
+    # What samples kept (see Context#sample_meta), of the pairs it was
+    # judged on: {key => {"baseline" => [each sample's], "candidate" =>
+    # [...]}}, each in the order they were taken.
+    attr_reader :meta
 
     # The measurements again that were too close to call (see #confirm).
     # @api private
@@ -76,6 +86,18 @@ module Duel
       @rechecks = []
       @improved = []
       @processes = {}
+      @meta = {}
+    end
+
+    # Keeps what a pair of samples kept (see #meta): what each sample has,
+    # by key.
+    # @api private
+    def keep(base, candidate)
+      {"baseline" => base, "candidate" => candidate}.each do |side, sample|
+        sample.fetch("meta", NOTHING_KEPT).each do |key, value|
+          (@meta[key] ||= {"baseline" => [], "candidate" => []}).fetch(side) << value
+        end
+      end
     end
 
     # Keeps what metrics said of a pair of samples (Metric#details): each

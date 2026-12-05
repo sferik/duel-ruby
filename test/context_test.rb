@@ -228,6 +228,30 @@ class ContextTest < DuelTest
     assert_equal "out: untimed outside a sample", error.message
   end
 
+  # What a benchmark keeps with a sample (Context#sample_meta) is the
+  # sample's (Sample#meta), returned as given: in a trial, or a sample of
+  # its peak memory, nothing is kept, and outside a sample it fails.
+  def test_sample_meta
+    harness = Duel::Harness.new(definition("kept") { @returned = sample_meta("check", [1]) })
+    harness.trial
+    measured = sample(harness)
+
+    refute_predicate measured, :meta?, "none kept yet"
+    harness.run(1, measured)
+
+    assert_predicate measured, :meta?
+    assert_equal({"check" => [1]}, measured.meta)
+    assert_equal [1], harness.context.instance_variable_get(:@returned)
+    harness.context.instance_variable_set(:@returned, nil)
+    memory = Duel::MemorySample.new
+    harness.run_memory(1, memory)
+
+    refute_respond_to memory, :meta
+    assert_equal [1], harness.context.instance_variable_get(:@returned), "returned, kept or not"
+    assert_equal "kept: sample_meta outside a sample", assert_raises(Duel::Error) { harness.sample_meta("check", 1) }.message
+    assert_empty sample(harness).meta, "each sample its own"
+  end
+
   def test_a_failing_benchmark_still_ends_the_sample
     harness = Duel::Harness.new(definition { raise "boom" })
     s = sample(harness)

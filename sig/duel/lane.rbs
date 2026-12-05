@@ -35,6 +35,7 @@ module Duel
     @deadline: Float
 
     @judging: Duel::Judging
+    @measuring: Duel::Measuring
 
     @dir: String
     @resources: Array[Resource]
@@ -51,7 +52,7 @@ module Duel
     # The warm-up's seconds (see #warm).
     @warm: Float
 
-    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging) -> void
+    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging, ?measuring: Measuring) -> void
 
     # A number of its own for each lane, from 1.
     def self.next_id: () -> Integer
@@ -67,7 +68,7 @@ module Duel
     def self.short_tmp: (?String tmpdir, ?windows: bool) -> String
 
     # Opens a lane, yields it and always closes it.
-    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging) { (Lane lane) -> T } -> T
+    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging, ?measuring: Measuring) { (Lane lane) -> T } -> T
 
     def benchmarks: () -> Hash[String, Definition::summary]
 
@@ -166,10 +167,10 @@ module Duel
 
     # Judges each of +judged+ over workers, in rounds of a sample from
     # every worker.
-    def judge_processes: (String name, Integer n, Array[Metric::spec] judged, Result result) -> void
+    def judge_processes: (String name, Integer n, Array[Metric::spec] judged, Result result, bool settle) -> void
 
     # The most rounds of +k+ workers' pairs.
-    def rounds: (Integer k) -> Integer
+    def rounds: (Integer k, Integer most) -> Integer
 
     # Each worker's median, by version.
     def medians: (Hash[String, Array[Array[Metric::value]]] values) -> Hash[String, Array[Metric::value]]

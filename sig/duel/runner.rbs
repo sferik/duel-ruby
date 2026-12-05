@@ -107,10 +107,10 @@ module Duel
     # long as each other.
     LABELS: Hash[String, String]
 
-    def self.new: (String name, String root, String ruby, Hash[String, String?] env, String engine) -> instance
-
-    # Each version with nothing prepared: its tree, on the runner's Ruby.
-    def self.unprepared: (Config config, Settings settings, String base_root) -> Hash[String, Side]
+    # (A side a run's #sides gives may leave out the rest: its Ruby, then,
+    # is the run's, and it has no more of its environment. Its ruby may
+    # be a choice, as Config#ruby takes, until it's prepared.)
+    def self.new: (String name, String root, ?Config::ruby ruby, ?Hash[String, String?] env, ?String engine) -> instance
 
     # What its workers, and its version's resources, are named for.
     def label: () -> String
@@ -211,8 +211,12 @@ module Duel
     # What #run does.
     def compare_all: () -> Array[Result]
 
-    # Each version, prepared once for the run.
+    # Each side, prepared once for the run.
     def prepare: () -> Hash[String, Side]
+
+    # What each side of the run measures, by name: its tree, and its own
+    # Ruby and more of its environment, where it gives them.
+    def sides: () -> Hash[String, Side]
 
     # The kind of run it is, whose files its workers load.
     def mode: () -> Symbol
@@ -270,6 +274,10 @@ module Duel
     # How its lanes judge a benchmark: `duel`'s way, where a kind of run
     # has none of its own.
     def judging: () -> Judging
+
+    # How its lanes measure a benchmark: `duel`'s way, where a kind of run
+    # has none of its own.
+    def measuring: () -> Measuring
 
     def measure_all: (Array[Lane?] lanes, Array[String] names, ?again: bool) -> Array[Result]
 

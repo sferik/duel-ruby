@@ -36,6 +36,10 @@ module Duel
     # Runs the block with measuring paused, and returns what it does.
     def untimed: [T] () { () -> T } -> T
 
+    # Keeps a value under a plugin's key with the sample being taken (in
+    # a measured sample alone), and returns it.
+    def sample_meta: [T] (String key, T value) -> T
+
     # Fails if a helper has the name of a method Duel gives benchmarks.
     # @api private
     def self.check: () -> void
@@ -98,6 +102,10 @@ module Duel
     def once: () { () -> void } -> void
 
     def untimed: [T] () { () -> T } -> T
+
+    # Keeps a value under a plugin's key with the sample being taken (in
+    # a measured sample alone), and returns it.
+    def sample_meta: [T] (String key, T value) -> T
 
     # Runs its setup hooks.
     def prepare: () -> void
@@ -198,6 +206,7 @@ module Duel
     @timed: Hash[String, Metric::value]
     @counted: Hash[String, Metric::value]
     @details: Hash[String, String]
+    @meta: Hash[String, untyped]?
     @heap: Integer
 
     # What a metric learns of the sample: its benchmark and its iterations.
@@ -220,6 +229,13 @@ module Duel
     # What metrics said of it (Metric#details), by measure.
     # @api private
     attr_reader details: Hash[String, String]
+
+    # What's kept of it, by a plugin's key.
+    def meta: () -> Hash[String, untyped]
+
+    # Whether anything asked for its meta.
+    # @api private
+    def meta?: () -> bool
 
     # @api private
     def initialize: (Definition benchmark, Array[Metric] metrics, n: Integer, ?counting: bool, ?around: bool) -> void

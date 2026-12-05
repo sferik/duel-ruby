@@ -549,6 +549,60 @@ class RunnerTest < DuelTest
     end
   end
 
+  # A kind of run gives its own sides (Runner#sides): here, one tree on
+  # two Rubies, the baseline's its own and the candidate's the run's,
+  # each with more of its environment, under what Duel sets.
+  class TwoRubies < Duel::Runner
+    attr_writer :given
+
+    def sides = @given
+  end
+
+  def test_sides_of_its_own
+    ruby = fake_command(File.join(tmpdir, "bin", "ruby"), "")
+    runner = TwoRubies.new(Duel::Config.new(candidate), settings, "/unused", out: StringIO.new)
+    runner.given = {"candidate" => Duel::Side.new("candidate", candidate, nil, {"X" => "1"}),
+                    "baseline" => Duel::Side.new("baseline", candidate, ruby, {"DUEL_SIDE" => "theirs", "Y" => "2"})}
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      elsewhere { runner.run }
+
+      assert_equal({env: Duel::Rubies.environment(ruby).merge("Y" => "2", "DUEL_MODE" => "duel", "DUEL_SIDE" => "base"), ruby:, root: candidate},
+        workers.made.assoc("base-1").then { |made| made.last.slice(:env, :ruby).merge(root: made[1]) })
+      assert_equal({env: {"X" => "1", "DUEL_MODE" => "duel", "DUEL_SIDE" => "head"}, ruby: RbConfig.ruby},
+        workers.made.assoc("head-1").last.slice(:env, :ruby))
+    end
+  end
+
+  # A run's sides are the baseline and the candidate, each named for
+  # itself: any others fail, saying so.
+  def test_sides_misnamed
+    runner = TwoRubies.new(Duel::Config.new(candidate), settings, "/unused", out: StringIO.new)
+    runner.given = {"baseline" => Duel::Side.new("baseline", candidate)}
+    error = assert_raises(Duel::Error) { runner.run }
+
+    assert_equal "a run's sides are baseline and candidate, not baseline", error.message
+    runner.given = {"baseline" => Duel::Side.new("candidate", candidate), "candidate" => Duel::Side.new("candidate", candidate)}
+    error = assert_raises(Duel::Error) { runner.run }
+
+    assert_equal 'the baseline side is named "candidate"', error.message
+    runner.given = %w[baseline candidate x].to_h { |name| [name, Duel::Side.new(name, candidate)] }
+
+    assert_equal "a run's sides are baseline and candidate, not baseline, candidate, x", assert_raises(Duel::Error) { runner.run }.message
+  end
+
+  # `duel`'s sides are the baseline's tree and the candidate's, on the
+  # run's Ruby.
+  def test_duels_sides
+    runner = Duel::Runner.new(Duel::Config.new(candidate), settings, File.join(tmpdir, "base"), out: StringIO.new)
+
+    assert_equal({"baseline" => Duel::Side.new("baseline", File.join(tmpdir, "base")), "candidate" => Duel::Side.new("candidate", candidate)},
+      runner.send(:sides))
+    runner = Duel::Runner.new(Duel::Config.new(candidate), settings(candidate_dir: "elsewhere"), "base", out: StringIO.new)
+
+    assert_equal [File.expand_path("base"), File.expand_path("elsewhere")], runner.send(:sides).values.map(&:root)
+  end
+
   # A version's preparations wait as long as the run's timeout, and two
   # that set a variable differently fail, naming the version.
   def test_preparations_that_fail
@@ -1231,14 +1285,14 @@ class ConfirmTest < DuelTest
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: out)
     clock(runner)
     deadlines = []
-    open = ->(*, deadline:, judging:, &block) { (deadlines << [deadline, judging]) && block.call(lane) }
+    open = ->(*, deadline:, judging:, measuring:, &block) { (deadlines << [deadline, judging, measuring]) && block.call(lane) }
     stub(Duel::Lane, :open, open) { elsewhere { runner.send(:confirm, [result]) } }
 
     assert_equal 1, result.confirmations.size
     assert_equal %w[cpu], result.regressed
     assert_includes out.string, "judged on 2 measurements: the run reached its time limit (1800s, --time-limit)\n"
     assert_equal ["x"], runner.cut_short.fetch("unconfirmed")
-    assert_equal [[999.0 + 1800, Duel::Judging::DUEL]] * 2, deadlines, "the run's, and its judging"
+    assert_equal [[999.0 + 1800, Duel::Judging::DUEL, Duel::Measuring::DUEL]] * 2, deadlines, "the run's, and its judging and measuring"
   end
 
   # Out of time after a confirmation: judged on both measurements.
@@ -1484,17 +1538,20 @@ class UnavailableTest < DuelTest
     assert_equal [runner.send(:deadline)], deadlines, "the run's"
   end
 
-  # A lane that measures has the run's deadline, and its judging: by
-  # default, `duel`'s.
+  # A lane that measures has the run's deadline, and its judging and
+  # measuring: by default, `duel`'s.
   def test_a_lanes_deadline_and_judging
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
 
     assert_same Duel::Judging::DUEL, runner.send(:judging)
+    assert_same Duel::Measuring::DUEL, runner.send(:measuring)
     judging = Duel::Judging.new
+    measuring = Duel::Measuring.new
     runner.define_singleton_method(:judging) { judging }
-    opened = stub(Duel::Lane, :new, ->(*, deadline:, judging:) { [deadline, judging] }) { runner.send(:open_lane) }
+    runner.define_singleton_method(:measuring) { measuring }
+    opened = stub(Duel::Lane, :new, ->(*, deadline:, judging:, measuring:) { [deadline, judging, measuring] }) { runner.send(:open_lane) }
 
-    assert_equal [runner.send(:deadline), judging], opened
+    assert_equal [runner.send(:deadline), judging, measuring], opened
   end
 
   def test_profile_lines

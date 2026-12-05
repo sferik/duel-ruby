@@ -36,7 +36,7 @@ class EndToEndProcessesTest < DuelTest
     config = Duel::Config.new(candidate)
     run = settings(candidate_dir: candidate)
     _, err = capture_subprocess_io do
-      error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, Duel::Side.unprepared(config, run, base)) }
+      error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, unprepared(config, run, base)) }
     end
 
     assert_equal "base-1 worker exited while loading", error.message
@@ -75,7 +75,7 @@ class EndToEndProcessesTest < DuelTest
     candidate = project(File.join(tmpdir, "candidate"), benchmarks: "sleep")
     config = Duel::Config.new(candidate)
     run = settings(candidate_dir: candidate, timeout: 0.5)
-    error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, Duel::Side.unprepared(config, run, base)) }
+    error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, unprepared(config, run, base)) }
 
     assert_equal "base-1 worker didn't load within 0.5s (killed: a benchmark that hangs?)", error.message
   end
