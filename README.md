@@ -244,7 +244,9 @@ benchmark as an error. To change the limit, use `--timeout`.
 
 A run measures for two hours at most, not counting the builds, but
 counting the minute Duel waits before it measures a benchmark that
-looked worse again. Past that, Duel starts no more measurements. A benchmark that it hasn't
+looked worse again. Past that, Duel starts no more measurements, and
+one that's still going stops after the sample that it's taking, as if
+it hadn't started. A benchmark that it hasn't
 measured yet fails as an error, and a benchmark that looked worse, but
 that Duel hasn't measured again as often as it usually does, fails if it
 was worse in every measurement so far. So a run that's cut short never
