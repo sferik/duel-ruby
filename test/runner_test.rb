@@ -907,6 +907,18 @@ class RunnerTest < DuelTest
     end
   end
 
+  # A name longer than the column's width widens it, for every line.
+  def test_a_long_name
+    with_fake_workers do |workers|
+      long = "a benchmark whose name is longer than the column it's printed in"
+      workers.benchmark(long)
+      workers.benchmark("b")
+      _, out, = run_duel(workers)
+
+      assert_equal [format("  %-*s   0.0s n=", long.size, long), format("  %-*s   0.0s n=", long.size, "b")], out.lines[1, 2].map { |line| line[0, long.size + 12] }
+    end
+  end
+
   # What a lane's thread raises is raised once every lane's thread has
   # ended: one still starting workers would leave them running.
   def test_every_lane_ends_before_an_error_is_raised

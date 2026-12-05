@@ -278,6 +278,16 @@ module Duel
 
     def confirm: (Array[Result] suspects) -> void
 
+    NAME_WIDTH: Integer
+
+    @width: Integer?
+
+    # The width of each line's name.
+    def width: () -> Integer
+
+    # Makes #width fit +names+, and returns them.
+    def fit_names: (Array[String] names) -> Array[String]
+
     # Measures each that looked better again, until one clears it or
     # CONFIRM agree.
     def improve: (Array[Result] candidates) -> void
