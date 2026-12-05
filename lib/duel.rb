@@ -500,7 +500,7 @@ module Duel
     # worker can send (see Duel.record). The runner learns it, as the
     # benchmark's "meta".
     #
-    #   duel(name, mode: :check, meta: {"check" => {"budget" => 0.5}}) { ... }
+    #   duel(name, mode: :check, meta: {"check" => {"limit" => 1.1}}) { ... }
     def duel(name, judge: JUDGE, mode: :duel, meta: {}, **hooks, &body)
       DSL.only_in(mode, "duel", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)

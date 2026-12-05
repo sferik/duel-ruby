@@ -17,13 +17,6 @@ module Duel
     # The verdicts that fail a run.
     FAILED: Array[String]
 
-    # What the heading starts with.
-    PASSED_MARK: String
-    IMPROVED_MARK: String
-    FAILED_MARK: String
-    ACCEPTED_MARK: String
-    NEUTRAL_MARK: String
-
     # What an unsettled timing means.
     UNSETTLED: String
 
@@ -42,21 +35,6 @@ module Duel
     @skipped: Integer
     @failed: Array[Result]
     @improved: Array[Result]
-
-    # +text+ as code, in Markdown.
-    def self.code: (String text) -> String
-
-    # +text+ as it is, in Markdown.
-    def self.escape: (String text) -> String
-
-    # +text+ for a table's cell, in Markdown.
-    def self.cell: (String text) -> String
-
-    # A run that didn't compare, and why.
-    def self.note: (String mark, String title, String reason) -> String
-
-    # +text+ in a fenced block of its own.
-    def self.block: (String text) -> String
 
     # +result+'s verdict.
     def self.verdict: (Result result) -> String

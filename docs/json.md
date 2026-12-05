@@ -309,7 +309,7 @@ It starts with the same keys as a comparison's, from `schema` to
 
 | Key | What it is |
 |---|---|
-| `kind` | `"rank"`. A comparison's report has no `kind`. |
+| `kind` | `"rank"`. A comparison's report has no `kind`, and a command of a gem's names its own (see [Add a command](plugins.md#add-a-command)). |
 | `seconds` | How long the ranking took. `null` without one. |
 | `root` | The tree that was ranked, as an absolute path. `null` without a ranking. |
 | `ruby` | The Ruby it was ranked on, as its `RUBY_DESCRIPTION`. `null` without a ranking. |

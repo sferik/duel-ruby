@@ -262,6 +262,31 @@ runs as `duel` does, with its options, `.duel.rb`, the project's lock
 and its reports, by building on Duel's own command line, which isn't
 yet an interface for a gem to build on.
 
+A command's reports can read as Duel's do with `Duel::Report`, which
+`duel` and `duel rank` build theirs on. In Markdown, `Report.code(text)`
+sets text as code, `Report.escape(text)` keeps Markdown from reading
+anything into it, `Report.cell(text)` keeps it in its table cell (on one
+line, its pipes escaped, before `code`), `Report.block(text)` fences it,
+and `Report.note(mark, title, reason)` is the report of a run that
+didn't get as far as a verdict. A heading starts with one of the marks:
+`PASSED_MARK`, `IMPROVED_MARK`, `FAILED_MARK`, `ACCEPTED_MARK` or
+`NEUTRAL_MARK`. As JSON, `Report.head(status, exit, settings, kind:)`
+is what every report starts with (see [JSON reports](json.md)), so a
+program can read a command's report as it reads Duel's. Its `settings`
+are a run's `Duel::Settings`: a command that takes none of `duel`'s
+options gives `Duel::Settings.defaults`. `kind` names
+your command's kind of run. Duel reads no report's `kind`, so there's
+nothing to register it with, but name it after your gem, as you would
+a command. `Report.publish` writes each report where it's asked for,
+and adds the Markdown to GitHub Actions' job summary. It takes each as
+a block, and makes only those it writes:
+
+```ruby
+markdown = -> { "### #{Duel::Report::PASSED_MARK} Duel: #{Duel::Report.code("hello")} said hello\n" }
+json = -> { Duel::Report.head("passed", 0, Duel::Settings.defaults, kind: "hello").merge("said" => "hello") }
+Duel::Report.publish(markdown, json, markdown_path: @markdown, json_path: @json, env: @env)
+```
+
 ## Add a kind of run
 
 `duel` and `duel rank` are two kinds of run, each with files of its

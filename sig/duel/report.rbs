@@ -1,0 +1,54 @@
+module Duel
+  # What a command's reports build on: in Markdown, a heading's marks,
+  # text as code or as it is, and a note of a run that didn't get as far
+  # as a verdict, and as JSON, what every report starts with. #publish
+  # writes both where they're asked for.
+  module Report
+    extend Report
+
+    # The environment: ENV, or a Hash.
+    interface _Env
+      def []: (String name) -> String?
+    end
+
+    # The version of the JSON reports' schema.
+    SCHEMA: Integer
+
+    # What a heading starts with.
+    PASSED_MARK: String
+    IMPROVED_MARK: String
+    FAILED_MARK: String
+    ACCEPTED_MARK: String
+    NEUTRAL_MARK: String
+
+    # The variable GitHub Actions names its job summary's file in.
+    STEP_SUMMARY: String
+
+    # +text+ as code, in Markdown.
+    def code: (String text) -> String
+
+    # +text+ for a table's cell, in Markdown.
+    def cell: (String text) -> String
+
+    # +text+ as it is, in Markdown.
+    def escape: (String text) -> String
+
+    # +text+ in a fenced block of its own.
+    def block: (String text) -> String
+
+    # A run that didn't get as far as a verdict, and why.
+    def note: (String mark, String title, String reason) -> String
+
+    # What every JSON report starts with.
+    def head: (String status, Integer exit, Settings settings, ?message: String?, ?kind: String?, ?passed_anyway: String?) -> JSONReport::report
+
+    # Writes the reports where they're asked for, each made only if it's
+    # written.
+    def publish: (^() -> String markdown, ^() -> JSONReport::report json, ?markdown_path: String?, ?json_path: String?, ?env: _Env) -> void
+
+    private
+
+    # Writes +text+ to +path+, in a directory made for it.
+    def write: (String path, String text) -> void
+  end
+end

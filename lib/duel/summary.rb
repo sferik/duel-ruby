@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "runner"
+require_relative "report"
 
 module Duel
   # A run's report in Markdown, for a pull request: GitHub Actions' job
@@ -29,53 +30,12 @@ module Duel
     # The verdicts that fail a run, which stand out.
     FAILED = %w[regressed error].freeze
 
-    # What the heading starts with: a run that passed, one that passed
-    # with a benchmark faster (see Result#improved), one that failed (or
-    # couldn't compare), one that failed but was accepted (see
-    # Config#accept_label), and one with nothing compared.
-    PASSED_MARK = "🟢"
-    IMPROVED_MARK = "💚"
-    FAILED_MARK = "🔻"
-    ACCEPTED_MARK = "🟡"
-    NEUTRAL_MARK = "⬜"
-
     # What an unsettled timing means.
     UNSETTLED = "An unsettled timing was too close to the limit to settle. It doesn't fail the run, but one that's unsettled " \
       "in run after run is noisy."
 
     # How Duel decides that a timing is slower, in its docs.
     DECIDES = "https://github.com/sferik/duel-ruby/blob/main/docs/how-it-works.md#how-duel-tells-a-regression-from-noise"
-
-    # +text+ as code, in Markdown: in a span of more backticks than any it
-    # has (and spaced from one at either end).
-    def self.code(text)
-      ticks = "`" * ([0, *text.scan(/`+/).map(&:size)].max + 1)
-      padded = (text.start_with?("`") || text.end_with?("`")) ? " #{text} " : text
-      "#{ticks}#{padded}#{ticks}"
-    end
-
-    # +text+ as it is, in Markdown: what Markdown, or the HTML in it, would
-    # take for something else, escaped.
-    def self.escape(text) = text.gsub(/[\\`*_\[\]<>|~&#]/) { |char| "\\#{char}" }
-
-    # +text+ for a table's cell, in Markdown: on one line, and with its
-    # pipes escaped, which would end the cell, even in a span of code.
-    def self.cell(text) = text.tr("\n", " ").gsub("|", "\\|")
-
-    # A run that didn't compare: a heading of +mark+ and +title+, and the
-    # first line of +reason+, with all of it collapsed if it has more.
-    def self.note(mark, title, reason)
-      first, _, rest = reason.partition("\n")
-      more = "\n\n<details>\n<summary>The whole message</summary>\n\n#{block(reason)}\n\n</details>" unless rest.empty?
-      "### #{mark} Duel: #{title}\n\n#{escape(first)}#{more}\n"
-    end
-
-    # +text+ in a fenced block of its own: fenced with more backticks than
-    # any run of them it has, three at least.
-    def self.block(text)
-      fence = "`" * [3, *text.scan(/`{3,}/).map { |run| run.size + 1 }].max
-      "#{fence}text\n#{text.chomp}\n#{fence}"
-    end
 
     # +result+'s verdict (see VERDICTS): the JSON report's too (see
     # JSONReport).
@@ -141,10 +101,10 @@ module Duel
       said = [("#{Runner.count(@failed.size, "benchmark")} failed" unless @failed.empty?),
         ("slower across the board in #{slower.join(", ")}" unless slower.empty?)].compact
       said << "accepted" if @accepted && said.any?
-      mark = if said.any? then @accepted ? ACCEPTED_MARK : FAILED_MARK
-      elsif @improved.any? then IMPROVED_MARK
-      elsif compared then PASSED_MARK
-      else NEUTRAL_MARK
+      mark = if said.any? then @accepted ? Report::ACCEPTED_MARK : Report::FAILED_MARK
+      elsif @improved.any? then Report::IMPROVED_MARK
+      elsif compared then Report::PASSED_MARK
+      else Report::NEUTRAL_MARK
       end
       said << (compared ? "100% of benchmarks passed" : "no benchmarks compared") if said.empty?
       said << "#{@improved.size} faster" if @improved.any?
@@ -166,7 +126,7 @@ module Duel
     def failures
       return if @failed.empty?
 
-      grid(["Benchmark", "Failure", "Most extra CPU in"], @failed.map { |r| [Summary.code(Summary.cell(r.name)), failure(r), top(r)] })
+      grid(["Benchmark", "Failure", "Most extra CPU in"], @failed.map { |r| [Report.code(Report.cell(r.name)), failure(r), top(r)] })
     end
 
     # The benchmarks that improved, the first IMPROVEMENTS of them (the
@@ -176,7 +136,7 @@ module Duel
       return if @improved.empty?
 
       rows = @improved.first(IMPROVEMENTS).map do |r|
-        [Summary.code(Summary.cell(r.name)), r.improved.map { |metric| format("%s %+.1f%%", metric, (r.timed.fetch(metric).fetch("median") - 1) * 100) }.join(", ")]
+        [Report.code(Report.cell(r.name)), r.improved.map { |metric| format("%s %+.1f%%", metric, (r.timed.fetch(metric).fetch("median") - 1) * 100) }.join(", ")]
       end
       more = @improved.size - IMPROVEMENTS
       grid(["Benchmark", "Faster"], rows) + ("\n\nAnd #{more} more." if more.positive?).to_s
@@ -185,7 +145,7 @@ module Duel
     # What got worse, or the error's first line.
     def failure(result)
       error = result.error
-      return "error: #{Summary.code(Summary.cell(error.partition("\n").first))}" if error
+      return "error: #{Report.code(Report.cell(error.partition("\n").first))}" if error
 
       worse = result.regressed.map do |metric|
         timed = result.timed[metric]
@@ -214,7 +174,7 @@ module Duel
       return "" unless most
 
       frame, own, = most
-      format("%s %+.1f%%", Summary.code(Summary.cell(frame)), own * 100)
+      format("%s %+.1f%%", Report.code(Report.cell(frame)), own * 100)
     end
 
     # The rest, collapsed: each regression explained, the errors, every
@@ -241,7 +201,7 @@ module Duel
 
       rows = sorted.map do |r|
         shown = @verdicts.fetch(r)
-        [Summary.code(Summary.cell(r.name)), FAILED.include?(shown) ? "**#{shown}**" : shown, timings(r), counts(r)]
+        [Report.code(Report.cell(r.name)), FAILED.include?(shown) ? "**#{shown}**" : shown, timings(r), counts(r)]
       end
       grid(["Benchmark", "Verdict", "Timings (ratio [interval])", "Counts an iteration"], rows)
     end
@@ -260,7 +220,7 @@ module Duel
     # it isn't the same (or why it was skipped).
     def timings(result)
       skipped = result.skipped
-      return Summary.cell(skipped) if skipped
+      return Report.cell(skipped) if skipped
 
       result.timed.map do |metric, t|
         low, high = t.fetch("interval")
@@ -293,8 +253,8 @@ module Duel
       shown = @regressed.first(explained).map do |r|
         what = r.mixed? ? "slower in every measurement, by one of #{r.regressed.join(", ")}" : "worse #{r.regressed.join(", ")} in every measurement"
         lines = @runner.explained(r)
-        said = "**#{Summary.code(r.name)}**: #{what}"
-        lines.empty? ? said : "#{said}\n\n#{Summary.block(lines.join("\n"))}"
+        said = "**#{Report.code(r.name)}**: #{what}"
+        lines.empty? ? said : "#{said}\n\n#{Report.block(lines.join("\n"))}"
       end
       rest = @regressed.size - shown.size
       shown << "#{Runner.count(rest, shown.empty? ? "regression" : "more regression")} explained in the job's log." if rest.positive?
@@ -323,7 +283,7 @@ module Duel
         next unless lines.size > 1
 
         cut = "\n(#{Runner.count(lines.size - ERROR_LINES, "more line")} in the job's log)" if lines.size > ERROR_LINES
-        "**#{Summary.code(r.name)}**\n\n#{Summary.block(lines.first(ERROR_LINES).join)}#{cut}"
+        "**#{Report.code(r.name)}**\n\n#{Report.block(lines.first(ERROR_LINES).join)}#{cut}"
       end
     end
 
@@ -332,7 +292,7 @@ module Duel
       rubies = @runner.rubies
       return if rubies.values.uniq.size == 1
 
-      "Baseline on #{Summary.code(rubies.fetch("baseline"))}, candidate on #{Summary.code(rubies.fetch("candidate"))}."
+      "Baseline on #{Report.code(rubies.fetch("baseline"))}, candidate on #{Report.code(rubies.fetch("candidate"))}."
     end
 
     # How Duel decides that a timing is slower, as the settings have it.

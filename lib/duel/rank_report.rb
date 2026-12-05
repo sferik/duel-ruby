@@ -3,14 +3,14 @@
 require "json"
 require_relative "ranking"
 require_relative "summary"
-require_relative "json_report"
+require_relative "report"
 
 module Duel
   # A `duel rank` run's report (see Ranking): in Markdown (GitHub
   # Actions' job summary, or --markdown), the verdict and a table of every
   # pair, and as JSON (--json), the same, for a program to read. Its JSON
-  # starts as JSONReport's does, with "kind": "rank", and is documented in
-  # docs/json.md.
+  # starts as every report does (see Report.head), with "kind": "rank",
+  # and is documented in docs/json.md.
   # @api private
   class RankReport
     # What the JSON says of a pair's verdict (see Ranking.verdict).
@@ -23,7 +23,7 @@ module Duel
     # few entries for a pair has none to rank).
     def self.note(status, exit, message, settings, left_out = [])
       none = [] #: Array[JSONReport::value]
-      JSONReport.head(status, exit, nil, message, settings).merge("kind" => "rank", "seconds" => nil, "root" => nil, "ruby" => nil,
+      Report.head(status, exit, settings, message:, kind: "rank").merge("seconds" => nil, "root" => nil, "ruby" => nil,
         "pairs" => none, "left_out" => left_out, "cut_short" => nil)
     end
 
@@ -31,7 +31,7 @@ module Duel
     # a list for each, each starting a line.
     def self.left_out(left_out)
       left_out.map do |left|
-        "\n- #{Summary.code(left.fetch("rank"))} leaves #{Summary.code(left.fetch("entry"))} out: #{Summary.escape(left.fetch("reason"))}"
+        "\n- #{Report.code(left.fetch("rank"))} leaves #{Report.code(left.fetch("entry"))} out: #{Report.escape(left.fetch("reason"))}"
       end
     end
 
@@ -55,18 +55,17 @@ module Duel
       errors = @verdicts.values.count("error")
       failed = [("#{Runner.count(out_of_order, "pair")} out of order" if out_of_order.positive?),
         (Runner.count(errors, "error") if errors.positive?)].compact
-      heading = failed.empty? ? "#{Summary::PASSED_MARK} Duel: no pair out of order" : "#{Summary::FAILED_MARK} Duel: #{failed.join(", ")}"
+      heading = failed.empty? ? "#{Report::PASSED_MARK} Duel: no pair out of order" : "#{Report::FAILED_MARK} Duel: #{failed.join(", ")}"
       cut_short = @ranking.cut_short_note&.then { |note| "\n\n**Time limit:** #{note}" }
       left_out = RankReport.left_out(@ranking.left_out)
       rows = @results.map { |result| row(result) }
-      "### #{heading}\n\nRanked #{Summary.code(@ranking.root)} on #{Summary.code(ruby)}.#{cut_short}#{"\n" unless left_out.empty?}" \
+      "### #{heading}\n\nRanked #{Report.code(@ranking.root)} on #{Report.code(ruby)}.#{cut_short}#{"\n" unless left_out.empty?}" \
         "#{left_out.join}\n\n" \
         "| Pair | Verdict | CPU time, earlier over later |\n|---|---|---|\n#{rows.join("\n")}\n"
     end
 
     def to_h
-      JSONReport.head(passed? ? "passed" : "failed", @exit, nil, nil, @settings).merge(
-        "kind" => "rank",
+      Report.head(passed? ? "passed" : "failed", @exit, @settings, kind: "rank").merge(
         "seconds" => @ranking.seconds,
         "root" => @ranking.root,
         "ruby" => ruby,
@@ -90,12 +89,12 @@ module Duel
       shown = %w[error out\ of\ order].include?(verdict) ? "**#{verdict}**" : verdict
       shown += " (measured again)" if Ranking.cleared?(result)
       timed = Ranking.shown(result).timed["cpu"]
-      measured = if result.error then Summary.escape(result.error.lines.first.chomp)
+      measured = if result.error then Report.escape(result.error.lines.first.chomp)
       elsif timed
         low, high = timed.fetch("interval")
         format("%.3f [%.3f, %.3f], limit %s", timed.fetch("median"), low, high, timed.fetch("limit"))
       end
-      name, earlier, later = [rank.fetch("name"), rank.fetch("earlier"), rank.fetch("later")].map { |text| Summary.code(Summary.cell(text)) }
+      name, earlier, later = [rank.fetch("name"), rank.fetch("earlier"), rank.fetch("later")].map { |text| Report.code(Report.cell(text)) }
       "| #{name}: #{earlier} before #{later} | " \
         "#{shown} | #{measured} |"
     end

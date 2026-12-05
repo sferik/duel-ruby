@@ -62,7 +62,7 @@ module Duel
         @out.puts "duel: #{why}"
         left_out = ranking.left_out
         items = RankReport.left_out(left_out)
-        publish(-> { Summary.note(Summary::NEUTRAL_MARK, "nothing to rank", why) + items.join + ("\n" unless items.empty?).to_s },
+        publish(-> { Report.note(Report::NEUTRAL_MARK, "nothing to rank", why) + items.join + ("\n" unless items.empty?).to_s },
           -> { RankReport.note("nothing_to_compare", 0, "duel: #{why}", settings, left_out) })
         0
       end
