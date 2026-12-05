@@ -209,13 +209,16 @@ module Duel
     def cut_short_note
       return unless cut_short
 
-      undone = [("#{Runner.count(@unmeasured.size, "benchmark")} not measured" unless @unmeasured.empty?),
-        ("#{Runner.count(@unconfirmed.size, "benchmark")} judged without measuring every one again" unless @unconfirmed.empty?),
+      undone = [("#{Runner.count(@unmeasured.size, kind)} not measured" unless @unmeasured.empty?),
+        ("#{Runner.count(@unconfirmed.size, kind)} judged without measuring every one again" unless @unconfirmed.empty?),
         ("across the board judged without measuring again" if @across_cut),
-        ("#{Runner.count(@unimproved.size, "benchmark")} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
+        ("#{Runner.count(@unimproved.size, kind)} that looked faster not measured again as often as it takes to say" unless @unimproved.empty?)].compact
       "the run measured for longer than #{limit_text}: #{undone.join(", ")}. Raise --time-limit, or make the slowest " \
-        "benchmarks quicker to settle"
+        "#{kind}s quicker to settle"
     end
+
+    # What the run measures, one of them: a benchmark (a rank's is a pair).
+    def kind = "benchmark"
 
     # Whether the run has measured for longer than its time limit
     # (Settings#time_limit). Then it starts nothing more: a benchmark it
@@ -449,7 +452,11 @@ module Duel
     # mutant:disable -- whether it's over workers is only how fast: results judged over pairs have no workers' medians to find
     def across_of(results) = Across.new(results, confidence: @settings.confidence, by_process: Lane.by_process?(@settings.processes, @settings.confidence))
 
-    def open_lane = Lane.new(@config, @settings, @sides, deadline:)
+    def open_lane = Lane.new(@config, @settings, @sides, deadline:, judging:)
+
+    # How its lanes judge a benchmark (see Lane::Judging): `duel`'s way,
+    # where a kind of run has none of its own (see Ranking#judging).
+    def judging = Lane::COMPARING
 
     # Measures +names+, each lane taking the next in turn. A benchmark
     # that fails is an error, and its lane's workers may be gone, so the
@@ -540,9 +547,9 @@ module Duel
     def confirm(suspects)
       return if suspects.empty?
 
-      @out.puts "\nMeasuring #{Runner.count(suspects.size, "benchmark")} that looked worse again, in fresh processes, " \
+      @out.puts "\nMeasuring #{suspected(suspects.size)} again, in fresh processes, " \
         "each #{@settings.confirm_gap.round}s or more after the last, up to #{CONFIRM} times each " \
-        "(#{CONFIRM + 1} if what's slower differs, and once more for each too close to call):"
+        "(#{more_times}):"
       # (Each looked worse in its one measurement so far, so it's confirming.)
       pending = suspects
       pending = pending.select { |result| confirm_once(result) } until pending.empty?
@@ -555,6 +562,13 @@ module Duel
       @out.puts format("  %-*s judged on %s: the run reached its time limit (%s)", width, result.name,
         Runner.count(result.confirmations.size + 1, "measurement"), limit_text)
     end
+
+    # +count+ suspects (see #confirm), as its report says them.
+    def suspected(count) = "#{Runner.count(count, "benchmark")} that looked worse"
+
+    # When a suspect is measured again more than CONFIRM times (see
+    # Result#confirming?), as #confirm says it.
+    def more_times = "#{CONFIRM + 1} if what's slower differs, and once more for each too close to call"
 
     # Measures +result+ again, once its last measurement is
     # Settings#confirm_gap (CONFIRM_GAP) seconds behind (see #confirm), or
@@ -614,7 +628,7 @@ module Duel
     # anything), or nil where the run reached its time limit before it
     # ended (see #attempt).
     def measure_again(name)
-      Lane.open(@config, @settings, @sides, deadline:) { |lane| attempt(name) { lane.compare(name) } }
+      Lane.open(@config, @settings, @sides, deadline:, judging:) { |lane| attempt(name) { lane.compare(name) } }
     rescue => e
       errored(name, e)
     end

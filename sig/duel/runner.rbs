@@ -189,6 +189,9 @@ module Duel
     # What a run cut short at its time limit left undone, or nil.
     def cut_short_note: () -> String?
 
+    # What the run measures, one of them.
+    def kind: () -> String
+
     # Whether the run has measured for longer than its time limit.
     def out_of_time?: (?Float at) -> bool
 
@@ -261,6 +264,10 @@ module Duel
 
     def open_lane: () -> Lane
 
+    # How its lanes judge a benchmark: `duel`'s way, where a kind of run
+    # has none of its own.
+    def judging: () -> Lane::Judging
+
     def measure_all: (Array[Lane?] lanes, Array[String] names) -> Array[Result]
 
     # Measures +name+ as the block does, noting when the measurement ended.
@@ -277,6 +284,12 @@ module Duel
     def limit_text: () -> String
 
     def confirm: (Array[Result] suspects) -> void
+
+    # A number of suspects, as its report says them.
+    def suspected: (Integer count) -> String
+
+    # When a suspect is measured again more than CONFIRM times, as #confirm says it.
+    def more_times: () -> String
 
     NAME_WIDTH: Integer
 

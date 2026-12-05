@@ -17,6 +17,9 @@ class FakeWorkers
   # What every worker says it has.
   attr_accessor :metrics, :memory, :profiler, :jit
 
+  # The ranks (as a worker's hello has them: see Duel.ranks), by name.
+  attr_accessor :ranks
+
   # Each version's Ruby (RUBY_DESCRIPTION), native extensions
   # ({feature => path}), those loaded twice ({feature => paths}) and
   # directories gems are installed in, by version.
@@ -34,6 +37,7 @@ class FakeWorkers
     @profiler = true
     @jit = nil
     @benchmarks = {}
+    @ranks = {}
     @measures = {}
     @failures = {}
     @per_iteration = {"baseline" => 100_000, "candidate" => 100_000}
@@ -50,9 +54,10 @@ class FakeWorkers
   # or by default CPU time per_iteration, two allocations and 1 KB per
   # iteration. A +process+ benchmark's runs (see Worker#run) are the
   # block's too (of one iteration), with a "peak" of their own (by
-  # default, 1 MB).
-  def benchmark(name, judge: %w[timed counted], process: nil, &measures)
-    @benchmarks[name] = {"name" => name, "judge" => judge, "process" => process}
+  # default, 1 MB). A +rank+'s pair (see DSL#duel_rank) is judged on its
+  # timings alone.
+  def benchmark(name, judge: %w[timed counted], process: nil, rank: nil, &measures)
+    @benchmarks[name] = {"name" => name, "judge" => rank ? %w[timed] : judge, "process" => process, "rank" => rank}
     @measures[name] = measures || lambda do |side, iterations, _label|
       {"timed" => {"cpu" => iterations * per_iteration.fetch(side)}, "counted" => {"allocations" => iterations * 2},
        "heap" => iterations * 1024}
@@ -90,8 +95,8 @@ class FakeWorkers
     case op
     when "sample"
       measured = @measures.fetch(name).call(worker.side, args.fetch(:n), worker.label)
-      {"timed" => measured.fetch("timed"), "counted" => args.fetch(:count) ? measured.fetch("counted") : {},
-       "heap" => measured.fetch("heap"), "details" => measured.fetch("details", {})}
+      {"timed" => measured.fetch("timed"), "least" => measured["least"], "longest" => measured["longest"], "counted" => args.fetch(:count) ? measured.fetch("counted") : {},
+       "heap" => measured.fetch("heap"), "details" => measured.fetch("details", {})}.compact
     when "run"
       measured = @measures.fetch(name).call(worker.side, 1, worker.label)
       {"timed" => measured.fetch("timed"), "counted" => {}, "heap" => 0, "peak" => measured.fetch("peak", 1 << 20)}
@@ -113,6 +118,8 @@ class FakeWorkers
     def side = Duel::Side::LABELS.key(label.split("-").first)
 
     def benchmarks = @workers.benchmarks
+
+    def ranks = @workers.ranks
 
     def metrics = @workers.metrics
 

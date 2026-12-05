@@ -72,15 +72,24 @@ module Duel
     @body: _Bound
     # Whether its block takes the number of iterations.
     @given_n: bool
+    # Whether it's a rank's pair, whose block is given its entry first.
+    @ranked: bool
+    @entry: untyped
+    @cases: Array[untyped]?
     @iteration: Iteration?
     @trial: bool
     @sample: _Sample?
     # Whether its once blocks have run (false: they run in the sample
     # running, a worker's first for peak memory, and nil: no trial yet).
     @once_done: bool?
+
+    @first_case: bool?
     @leak: Hash[String, Float]?
 
     attr_reader definition: Definition
+
+    # The input of the case its samples run, for a rank's pair with cases.
+    attr_accessor input: untyped
 
     attr_reader context: Context
 

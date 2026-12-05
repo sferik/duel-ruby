@@ -186,6 +186,12 @@ iterations, undo what each iteration changes, and time a whole process,
 such as your app's boot. For more information, see
 [Write benchmarks](docs/benchmarks.md).
 
+Where your code picks one of several ways to do the same work, fastest
+first, such as a list of backends, `duel_rank` and `duel rank` check
+that order in one tree, and fail when a later entry is faster than an
+earlier one. See
+[Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
+
 ## Run Duel
 
 Run `duel` from your project's root. By default, it compares your
@@ -457,7 +463,8 @@ The [Duel guide](docs/README.md) covers the rest:
 
 - [Write benchmarks](docs/benchmarks.md): hooks, undoing each
   iteration, sharing code, giving both versions the same work, choosing
-  what a benchmark is judged on, and benchmarking a whole process.
+  what a benchmark is judged on, benchmarking a whole process, and
+  ranking alternatives in one version.
 - [Configure Duel](docs/configuration.md): `.duel.rb`, preparing each
   worker and each version, each version's own Ruby, your own metrics,
   and plugins.

@@ -1148,13 +1148,14 @@ class ConfirmTest < DuelTest
     runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: out)
     clock(runner)
     deadlines = []
-    stub(Duel::Lane, :open, ->(*, deadline:, &block) { (deadlines << deadline) && block.call(lane) }) { elsewhere { runner.send(:confirm, [result]) } }
+    open = ->(*, deadline:, judging:, &block) { (deadlines << [deadline, judging]) && block.call(lane) }
+    stub(Duel::Lane, :open, open) { elsewhere { runner.send(:confirm, [result]) } }
 
     assert_equal 1, result.confirmations.size
     assert_equal %w[cpu], result.regressed
     assert_includes out.string, "judged on 2 measurements: the run reached its time limit (1800s, --time-limit)\n"
     assert_equal ["x"], runner.cut_short.fetch("unconfirmed")
-    assert_equal [999.0 + 1800] * 2, deadlines, "the run's"
+    assert_equal [[999.0 + 1800, Duel::Lane::COMPARING]] * 2, deadlines, "the run's, and its judging"
   end
 
   # Out of time after a confirmation: judged on both measurements.
@@ -1398,6 +1399,19 @@ class UnavailableTest < DuelTest
     stub(Duel::Lane, :open, clock) { elsewhere { runner.send(:profile, [result]) } }
 
     assert_equal [runner.send(:deadline)], deadlines, "the run's"
+  end
+
+  # A lane that measures has the run's deadline, and its judging: by
+  # default, `duel`'s.
+  def test_a_lanes_deadline_and_judging
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+
+    assert_same Duel::Lane::COMPARING, runner.send(:judging)
+    judging = Duel::Lane::Judging.new
+    runner.define_singleton_method(:judging) { judging }
+    opened = stub(Duel::Lane, :new, ->(*, deadline:, judging:) { [deadline, judging] }) { runner.send(:open_lane) }
+
+    assert_equal [runner.send(:deadline), judging], opened
   end
 
   def test_profile_lines

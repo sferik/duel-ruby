@@ -60,16 +60,35 @@ module Duel
     # StackProf's a version: enough to tell a few percent apart).
     PROFILE_SAMPLES = 500
 
+    # How a lane judges a benchmark, where a kind of run judges it in its
+    # own way (see Ranking::Judging): this, `duel`'s, judges every timed
+    # metric, and skips a benchmark the baseline can't set up, as new.
+    class Judging
+      # The timed metrics +benchmark+ (as a worker describes it: see
+      # Definition#to_h) is judged on, of +measured+, those measured on
+      # both versions.
+      def metrics(_benchmark, measured) = measured
+
+      # Whether +benchmark+, which the candidate set up and the baseline
+      # couldn't, is new: skipped, not broken.
+      def new_on_baseline?(_benchmark) = true
+    end
+
+    # `duel`'s judging (see Judging).
+    COMPARING = Judging.new.freeze
+
     # Its workers start at once, each with its resources (a database
     # server takes seconds), and stop at once. +sides+ are the versions as
     # the run prepared them (Runner#prepare), by name. Past +deadline+ (a
     # monotonic clock's time: the run's time limit), it takes no sample:
     # a measurement still going then stops, with TimeUp, so a benchmark
     # that takes hours (an iteration of seconds, on a busy runner) can't
-    # keep the run going hours past its limit.
-    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
+    # keep the run going hours past its limit. +judging+ says how it
+    # judges a benchmark (see Judging).
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
       @id = Lane.next_id
       @deadline = deadline
+      @judging = judging
       @dir = Lane.tmpdir
       @resources = []
       @workers = []
@@ -140,15 +159,18 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
       # @type var lane: Lane
-      lane = new(config, settings, sides, processes:, deadline:)
+      lane = new(config, settings, sides, processes:, deadline:, judging:)
       yield lane
     ensure
       lane&.stop
     end
 
     def benchmarks = @candidates.first.benchmarks
+
+    # The ranks, by name, with what each left out (see Duel.ranks).
+    def ranks = @candidates.first.ranks
 
     # The Ruby each version runs on (RUBY_DESCRIPTION), by version.
     def rubies = firsts.transform_values(&:description)
@@ -291,13 +313,17 @@ module Duel
 
     # Sets the benchmark up in every worker, the first candidate first (a
     # benchmark that fails there is broken) and the first baseline next
-    # (one that fails there is new: skipped), then the rest at once.
+    # (one that fails there is new, and skipped, where the lane's
+    # judging says so: see Judging#new_on_baseline?), then the rest at
+    # once.
     def set_up(name, result)
       @candidates.first.request("setup", name)
       begin
         @bases.first.request("setup", name)
       rescue Failed => e
         @candidates.first.request("teardown", name)
+        raise unless @judging.new_on_baseline?(benchmarks.fetch(name))
+
         result.skipped = "not on the baseline (#{e.message.lines.first.chomp})"
         return
       end
@@ -454,6 +480,8 @@ module Duel
       window_until = monotonic + STEADY
       samples = [] #: Array[Metric::value]
       loop do
+        # (A sample of cases by its geometric mean, not its quickest case,
+        # as #above_floors? reads it: what's steady is what's judged.)
         samples << worker.sample(name, n).fetch("timed").fetch("cpu")
         now = monotonic
         return [samples, now] if now > window_until || now > warm_until
@@ -472,14 +500,18 @@ module Duel
     # make it slower: it's found slower only at the end of a round, as any
     # benchmark is.
     def judge(name, n, floors, result)
-      judged = metrics.select do |spec|
+      measured = metrics.select do |spec|
         floors.flatten.all? { |sample| sample.fetch("timed").key?(spec.fetch("name")) } &&
           above_floors?(floors, spec)
       end
+      judged = @judging.metrics(benchmarks.fetch(name), measured)
       return judge_processes(name, n, judged, result) if by_process?(name)
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]
       raw = judged.to_h { |spec| [spec.fetch("name"), []] }
+      # (Each sample of cases' slowest case: see Worker.mean_of.)
+      # @type var longest: Hash[String, Array[[Metric::value, Metric::value]]]
+      longest = judged.to_h { |spec| [spec.fetch("name"), []] }
       pending = judged.dup
       every = process_of(name)
       (0...MAX_PAIRS).each do |i|
@@ -488,6 +520,9 @@ module Duel
         base, candidate = pair(name, n, i)
         result.note(base, candidate)
         raw.each { |metric, pairs| pairs << [base.fetch("timed").fetch(metric), candidate.fetch("timed").fetch(metric)] }
+        if base.key?("longest")
+          longest.each { |metric, pairs| pairs << [base.fetch("longest").fetch(metric), candidate.fetch("longest").fetch(metric)] }
+        end
         round = ((i + 1) % STEP).zero?
         next unless round || every
 
@@ -501,6 +536,11 @@ module Duel
                                             "interval" => Stats.median_interval(list, @settings.confidence),
                                             "pairs" => list.size, "verdict" => verdict(list, spec).to_s,
                                             "baseline" => medians.fetch(0), "candidate" => medians.fetch(1)}
+        each = longest.fetch(spec.fetch("name"))
+        next if each.empty?
+
+        longest_medians = each.transpose.map { |values| Stats.median(values) }
+        result.timed.fetch(spec.fetch("name"))["longest"] = {"baseline" => longest_medians.fetch(0), "candidate" => longest_medians.fetch(1)}
       end
     end
 
@@ -531,6 +571,9 @@ module Duel
       k = @bases.size
       # @type var values: Hash[String, Hash[String, Array[Array[Metric::value]]]]
       values = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
+      # (Each sample of cases' slowest case: see Worker.mean_of.)
+      # @type var longest: Hash[String, Hash[String, Array[Array[Metric::value]]]]
+      longest = judged.to_h { |spec| [spec.fetch("name"), {"baseline" => Array.new(k) { [] }, "candidate" => Array.new(k) { [] }}] }
       pending = judged.dup
       pairs = 0
       rounds(k).times do |round|
@@ -541,6 +584,12 @@ module Duel
           values.each do |metric, sides|
             sides.fetch("baseline").fetch(i) << base.fetch("timed").fetch(metric)
             sides.fetch("candidate").fetch(j) << candidate.fetch("timed").fetch(metric)
+          end
+          if base.key?("longest")
+            longest.each do |metric, sides|
+              sides.fetch("baseline").fetch(i) << base.fetch("longest").fetch(metric)
+              sides.fetch("candidate").fetch(j) << candidate.fetch("longest").fetch(metric)
+            end
           end
           pairs += 1
         end
@@ -558,6 +607,12 @@ module Duel
                                 "pairs" => pairs, "processes" => k, "verdict" => process_verdict(each, spec).to_s,
                                 "baseline" => Stats.median(each.fetch("baseline")), "candidate" => Stats.median(each.fetch("candidate"))}
         result.processes[metric] = {"lane" => @id, "baseline" => each.fetch("baseline"), "candidate" => each.fetch("candidate")}
+        sides = longest.fetch(metric)
+        next if sides.fetch("baseline").flatten.empty?
+
+        longest_medians = medians(sides)
+        result.timed.fetch(metric)["longest"] = {"baseline" => Stats.median(longest_medians.fetch("baseline")),
+                                                 "candidate" => Stats.median(longest_medians.fetch("candidate"))}
       end
     end
 
@@ -591,7 +646,9 @@ module Duel
     # CPU time.
     def above_floors?(floors, spec)
       floors.transpose.any? do |side|
-        samples = side.map { |sample| sample.fetch("timed") }
+        # (A sample of cases by its quickest case, so that each is above
+        # them: see Worker.mean_of.)
+        samples = side.map { |sample| sample["least"] || sample.fetch("timed") }
         values = samples.map { |sample| sample.fetch(spec.fetch("name")) }
         cpu = samples.map { |sample| sample.fetch("cpu") }
         median = Stats.median(values)
@@ -624,8 +681,11 @@ module Duel
       reached = 0
       until reached == 2
         sample = pair(name, n, 0, runs: 3).last
-        # (CPU time sizes samples, and is always measured.)
-        timed = sample.fetch("timed")
+        # (CPU time sizes samples, and is always measured. A sample of
+        # cases is sized by its quickest case, so that each case's own
+        # time, which its geometric mean is of, reaches +target+: see
+        # Worker.mean_of.)
+        timed = sample["least"] || sample.fetch("timed")
         work = units.filter_map { |metric, unit| timed[metric]&.*(unit) }.max #: Metric::value
         most = most_iterations(n, sample.fetch("heap"))
         if most <= n

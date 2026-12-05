@@ -33,6 +33,21 @@ module Duel
     # Its number (see .next_id).
     @id: Integer
     @deadline: Float
+
+    @judging: Judging
+
+    # How a lane judges a benchmark: `duel`'s way, unless a kind of run
+    # has its own.
+    class Judging
+      # The timed metrics a benchmark is judged on, of those measured.
+      def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+
+      # Whether a benchmark the baseline couldn't set up is new: skipped.
+      def new_on_baseline?: (Definition::summary benchmark) -> bool
+    end
+
+    # `duel`'s judging.
+    COMPARING: Judging
     @dir: String
     @resources: Array[Resource]
     @workers: Array[WorkerProcess]
@@ -48,7 +63,7 @@ module Duel
     # The warm-up's seconds (see #warm).
     @warm: Float
 
-    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float) -> void
+    def initialize: (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging) -> void
 
     # A number of its own for each lane, from 1.
     def self.next_id: () -> Integer
@@ -64,9 +79,12 @@ module Duel
     def self.short_tmp: (?String tmpdir, ?windows: bool) -> String
 
     # Opens a lane, yields it and always closes it.
-    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float) { (Lane lane) -> T } -> T
+    def self.open: [T] (Config config, Settings settings, Hash[String, Side] sides, ?processes: Integer, ?deadline: Float, ?judging: Judging) { (Lane lane) -> T } -> T
 
     def benchmarks: () -> Hash[String, Definition::summary]
+
+    # The ranks, by name, with what each left out.
+    def ranks: () -> Hash[String, Duel::ranked]
 
     # The Ruby each version runs on, by version.
     def rubies: () -> Hash[String, String]
@@ -83,6 +101,7 @@ module Duel
 
     # How a benchmark runs as a process of its own, or nil.
     def process_of: (String name) -> Definition::process?
+
 
     # Each version's first worker, by version.
     def firsts: () -> Hash[String, WorkerProcess]

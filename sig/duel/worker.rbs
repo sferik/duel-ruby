@@ -3,14 +3,14 @@ module Duel
   # benchmarks, and answers the runner's requests (see Message).
   # @api private
   class Worker
-    type hello = { "benchmarks" => Array[Definition::summary], "metrics" => Array[Metric::spec], "ruby" => String,
+    type hello = { "benchmarks" => Array[Definition::summary], "ranks" => Hash[String, Duel::ranked], "metrics" => Array[Metric::spec], "ruby" => String,
                    "memory" => bool, "profiler" => bool, "jit" => String?, "extensions" => Hash[String, String],
                    "twice" => Hash[String, Array[String]], "gem_dirs" => Array[String] }
 
     type ok = { "ok" => true }
 
-    type sampled = { "timed" => Hash[String, Metric::value], "counted" => Hash[String, Metric::value], "heap" => Integer,
-                     ?"details" => Hash[String, String] }
+    type sampled = { "timed" => Hash[String, Metric::value], ?"least" => Hash[String, Metric::value], ?"longest" => Hash[String, Metric::value],
+                     "counted" => Hash[String, Metric::value], "heap" => Integer, ?"details" => Hash[String, String] }
 
     type memory = { "peak" => Integer }
 
@@ -83,6 +83,22 @@ module Duel
     def setup: (String name, bool trial) -> ok
 
     def sample: (String name, Integer n, bool count, Integer runs) -> sampled
+
+    # The geometric mean of +values+, a metric's of each case: one that
+    # isn't positive counts as the least positive one.
+    def self.geometric_mean: (Array[Metric::value] values) -> Metric::value
+
+    # One sample of a rank's pair with cases, of each case's: each timed
+    # metric's geometric mean, the counts and heap of them all, and what
+    # metrics said of each, by the case's name (of +names+).
+    def self.mean_of: (Array[sampled] each, Array[String] names) -> sampled
+
+    # What metrics said of each case's sample, by measure, after its name.
+    def self.case_details: (Array[sampled] each, Array[String] names) -> Hash[String, String]
+
+    # A sample of +harness+'s benchmark, of its case's, for a rank's pair
+    # with cases.
+    def sampled: (Harness harness, Integer n, bool count, Integer runs) -> sampled
 
     def memory: (String name, Integer n) -> memory
 

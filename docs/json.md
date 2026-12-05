@@ -299,6 +299,36 @@ Each count in `counted`, such as `allocations`:
 | `unit`, `plural` | The metric's unit, singular and plural, such as `"query"` and `"queries"`, or `null` for a plain number. |
 | `verdict` | `"more"` (worse: more than the metric tolerates), `"fewer"`, or `"same"` (or more, within what the metric tolerates). |
 
+### A rank's report
+
+`duel rank --json` writes a report of its own (see
+[Rank alternatives in one version](benchmarks.md#rank-alternatives-in-one-version)).
+It starts with the same keys as a comparison's, from `schema` to
+`settings`, and `status` is `"passed"`, `"failed"`, `"nothing_to_compare"`
+(no rank has a pair, or none matches `--filter`), or `"error"`. Then:
+
+| Key | What it is |
+|---|---|
+| `kind` | `"rank"`. A comparison's report has no `kind`. |
+| `seconds` | How long the ranking took. `null` without one. |
+| `root` | The tree that was ranked, as an absolute path. `null` without a ranking. |
+| `ruby` | The Ruby it was ranked on, as its `RUBY_DESCRIPTION`. `null` without a ranking. |
+| `pairs` | Every pair ranked, in the order Duel found them (see below). |
+| `left_out` | Each entry that a rank's `skip:` left out: `rank`, the rank's name, `entry`, the entry's, and `reason`, what `skip:` said. Empty where none was. |
+| `cut_short` | As a comparison's. |
+
+Each pair in `pairs`:
+
+| Key | What it is |
+|---|---|
+| `name` | The pair's name, such as `"parse: backends: ox before libxml"`. |
+| `rank`, `earlier`, `later` | The rank's name, and the names of its two entries, in the order the rank claims. |
+| `clock` | Whose CPU time it was judged on: `"thread"` (the benchmark thread's) or `"process"`. |
+| `verdict` | `"out_of_order"` (the later entry was faster, in every measurement, or in every one so far, where the run reached its time limit before it measured the pair again as often as it usually does: see `cut_short`), `"error"`, `"unsettled"` (too close to its limit to settle, which passes), `"in_order"`, or `"not_timed"` (too little CPU time to judge). |
+| `passed` | Whether it wasn't out of order, and didn't fail. |
+| `iterations`, `seconds`, `confirmations`, `error` | As a benchmark's. For a pair that looked out of order and was cleared when it was measured again, `iterations` and `seconds` are that measurement's, as `cpu` is. |
+| `cpu` | Its CPU time: `ratio`, `interval`, `limit`, `pairs`, `processes`, `verdict` and `unit`, as a timing's, with the earlier entry's for the candidate's and the later's for the baseline's (so a ratio above 1 is the earlier entry slower), and `earlier` and `later`, each entry's median for one iteration (for a pair with `cases:`, a case's geometric mean, which `ratio` is of). For a pair that looked out of order and was cleared when it was measured again, it's the measurement that cleared it. `null` where it wasn't judged. |
+
 ### Across the board
 
 Each metric in `across`, such as `cpu`:

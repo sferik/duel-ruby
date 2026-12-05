@@ -1,0 +1,41 @@
+module Duel
+  # A `duel rank` run's report, in Markdown and as JSON.
+  # @api private
+  class RankReport
+    # What the JSON says of a pair's verdict.
+    VERDICTS: Hash[String, String]
+
+    # A run that didn't rank.
+    def self.note: (String status, Integer exit, String message, Settings settings, ?Array[Ranking::left] left_out) -> JSONReport::report
+
+    # What +left_out+ says in Markdown: an item of a list for each.
+    def self.left_out: (Array[Ranking::left] left_out) -> Array[String]
+
+    @ranking: Ranking
+    @results: Array[Result]
+    @settings: Settings
+    @exit: Integer
+    @ranks: Hash[String, Definition::rank]
+    @verdicts: Hash[Result, String]
+
+    def initialize: (Ranking ranking, Array[Result] results, settings: Settings, exit: Integer) -> void
+
+    # Whether every pair is in order (or too close to call), and none
+    # failed.
+    def passed?: () -> bool
+
+    def markdown: () -> String
+
+    def to_h: () -> JSONReport::report
+
+    private
+
+    def ruby: () -> String
+
+    def row: (Result result) -> String
+
+    def pair: (Result result) -> JSONReport::report
+
+    def cpu: (Result result) -> JSONReport::report?
+  end
+end

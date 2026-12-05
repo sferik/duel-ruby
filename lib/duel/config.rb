@@ -5,7 +5,8 @@ module Duel
   # so most projects need no configuration at all:
   #
   # - benchmarks are in files named *_duel.rb in duel/ (see
-  #   Duel::DSL#duel)
+  #   Duel::DSL#duel), and ranks in files named *_rank.rb there (see
+  #   Duel::DSL#duel_rank)
   # - the library is the gem the project's .gemspec names, required from
   #   each version's lib/ (so benchmarks needn't require it)
   # - a project with ext/ is built with `bundle exec rake compile` when
@@ -53,6 +54,17 @@ module Duel
 
     def benchmarks=(globs)
       @benchmarks = Config.given(:benchmarks, globs, "a glob, or a list of them") { Config.strings?(globs) }
+    end
+
+    # A glob, from the root, of the files defining ranks (see
+    # DSL#duel_rank), or a list of them: `duel rank` loads these, and no
+    # others, and `duel` never does.
+    #
+    #   c.ranks = "perf/**/*_rank.rb"
+    attr_reader :ranks
+
+    def ranks=(globs)
+      @ranks = Config.given(:ranks, globs, "a glob, or a list of them") { Config.strings?(globs) }
     end
 
     # A path, from the root, of the code whose changes a comparison is
@@ -393,6 +405,7 @@ module Duel
     def initialize(root = Dir.pwd)
       @root = root
       @benchmarks = "duel/**/*_duel.rb"
+      @ranks = "duel/**/*_rank.rb"
       @watch = %w[lib ext]
       @library = :conventional
       @build = :conventional
@@ -648,9 +661,27 @@ module Duel
     # to set up nothing for it.
     def skip?(name) = @measures.key?(name) && @measures.fetch(name).fetch(:skip, false)
 
-    # The files that define benchmarks, in order.
+    # The files that define benchmarks, in order: those c.benchmarks
+    # matches, but for the ranks' (#rank_files), so a glob as broad as
+    # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
+    # that c.benchmarks names (with no wildcard) and c.ranks matches is an
+    # Error: it would be left out of `duel` without a word.
     # @api private
-    def benchmark_files = Config.list(benchmarks).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
+    def benchmark_files
+      ranks = rank_files
+      named = files(Config.list(benchmarks).reject { |glob| glob.match?(/[*?\[{]/) }) & ranks
+      raise Error, "#{named.first} is a file of benchmarks (c.benchmarks) and of ranks (c.ranks): give it one or the other" unless named.empty?
+
+      files(benchmarks) - ranks
+    end
+
+    # The files that define ranks, in order.
+    # @api private
+    def rank_files = files(ranks)
+
+    # The files +globs+ match, from the root, in order.
+    # @api private
+    def files(globs) = Config.list(globs).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
 
     # A setting that takes one or a list (c.benchmarks, c.watch,
     # c.release_tags), as a list.

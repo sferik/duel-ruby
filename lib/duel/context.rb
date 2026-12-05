@@ -21,7 +21,10 @@ module Duel
     # Harness#trial), or, in a worker that ran none, its first peak
     # memory sample (see Harness#run_memory), as an untimed block. Never
     # when it's measured otherwise. (Not the setup hook, which runs
-    # before the benchmark, outside its block: see HOOKS.)
+    # before the benchmark, outside its block: see HOOKS.) In a rank's
+    # pair with cases, it runs in the first case's trial alone: what it
+    # sets up is shared by every case, whose samples take turns, so it
+    # can't depend on the case's input.
     def once(&) = @__duel_harness.once(&)
 
     # Runs the block with measuring paused (see DSL#duel), and returns
@@ -68,13 +71,24 @@ module Duel
 
     attr_reader :definition, :context
 
+    # The input of the case its samples run, for a rank's pair with cases
+    # (see DSL#duel_rank): the first, until it's told another.
+    attr_accessor :input
+
     # +hooks+: the configuration's (Config#hooks), by name.
     def initialize(definition, hooks = NO_HOOKS)
       @definition = definition
       @context = Context.new(self)
       body = definition.body
       @body = bound(body)
-      @given_n = body.arity == 1
+      # (A rank's pair gives its body the entry first, and then its case's
+      # input, where it has cases: see DSL#duel_rank.)
+      @ranked = !definition.rank.nil?
+      @entry = definition.entry
+      @cases = definition.cases
+      @input = @cases&.first
+      # (Its parameters but n: the entry, and the case's input, if any.)
+      @given_n = body.arity == [@ranked, @cases].count(&:itself) + 1
       @setup = plain_hooks(:setup, hooks)
       @teardown = plain_hooks(:teardown, hooks).reverse
       @before_sample = plain_hooks(:before_sample, hooks)
@@ -84,12 +98,12 @@ module Duel
       iteration = nil #: Iteration?
       hooks(:around_iteration, hooks).reverse_each { |hook| iteration = Iteration.new(self, hook, iteration) }
       @iteration = iteration
-      raise Error, "#{definition.name}: around_iteration runs around each iteration: give the benchmark's block no parameter" if @given_n && @iteration
+      raise Error, "#{definition.name}: #{DSL.around_with_n(body.arity)}" if @given_n && @iteration
     end
 
     # (See Context#once.)
     def once(&)
-      if @trial then yield
+      if @trial then (yield if @first_case)
       elsif @once_done == false then untimed(&)
       end
     end
@@ -109,12 +123,20 @@ module Duel
     # first).
     def finish = @teardown.each(&:call)
 
-    # Runs the benchmark once, measuring nothing, with its once blocks:
-    # one that this version can't run (it uses something new) fails here.
+    # Runs the benchmark once (each case, for a rank's pair with cases),
+    # measuring nothing, with its once blocks (in the first case's alone:
+    # see Context#once): one that this version (or this entry) can't run
+    # fails here.
     def trial
       @trial = true
-      run(1, Trial.new)
+      (@cases || [nil]).each_with_index do |input, i|
+        @input = input
+        @first_case = i.zero?
+        run(1, Trial.new)
+      end
     ensure
+      # (Back to the first case, as what runs it next expects.)
+      @input = @cases&.first
       @trial = false
       @once_done = true
     end
@@ -179,7 +201,10 @@ module Duel
       Duel.measured(!@trial) do
         sample = @sample #: _Sample
         sample.unpause do
-          done = @body.call
+          done = if @cases then @body.call(@entry, @input)
+          elsif @ranked then @body.call(@entry)
+          else @body.call
+          end
           @after.each(&:call)
           done
         end
@@ -262,7 +287,25 @@ module Duel
       end
 
       if @given_n
-        @body.call(n)
+        if @cases then @body.call(@entry, @input, n)
+        elsif @ranked then @body.call(@entry, n)
+        else @body.call(n)
+        end
+      elsif @cases
+        entry = @entry
+        input = @input
+        i = 0
+        while i < n
+          @body.call(entry, input)
+          i += 1
+        end
+      elsif @ranked
+        entry = @entry
+        i = 0
+        while i < n
+          @body.call(entry)
+          i += 1
+        end
       else
         i = 0
         while i < n

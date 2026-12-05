@@ -33,7 +33,7 @@ class WorkerTest < DuelTest
     duel("a", judge: :counted) { 1 }
     hello = Duel::Worker.new([Calls, Unavailable]).hello
 
-    assert_equal [{"name" => "a", "judge" => %w[counted], "process" => nil}], hello.fetch("benchmarks")
+    assert_equal [{"name" => "a", "judge" => %w[counted], "process" => nil, "rank" => nil}], hello.fetch("benchmarks")
     # (On JRuby on Windows, its bytes innermost: see Worker::BUILT_IN.)
     innermost = Duel::Platform::JRUBY_ON_WINDOWS ? %w[cpu] + ALLOCATION_COUNTS : ALLOCATION_COUNTS + %w[cpu]
     names = %w[calls] + (INSTRUCTIONS ? %w[instructions] : []) + innermost
@@ -216,6 +216,64 @@ class WorkerTest < DuelTest
     assert_equal 8, worker.handle("op" => "sample", "name" => "a", "n" => 1).fetch("timed").fetch("fake"), "one run by default"
   end
 
+  # A rank's pair with cases: each sample runs every case, and reports
+  # each timed metric's geometric mean (a 0 as the least case), and the
+  # counts and heap of them all.
+  def test_a_sample_of_every_case
+    times = [100, 400, 0, 1]
+    fake = Class.new(Duel::Metric) do
+      def self.measures = {"fake" => {kind: :timed}}
+
+      define_method(:stop_sample) { times.shift }
+      define_method(:details) { "#{times.size} left" }
+    end
+    inputs = []
+    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => %w[small large]}
+    Duel.benchmarks["r: a before b"] = Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, __FILE__, proc { |_, input| (inputs << input) && (Calls.calls += 1) }, {},
+      nil, rank, :a, %w[x y])
+    worker = Duel::Worker.new([fake, Calls])
+    worker.handle("op" => "setup", "name" => "r: a before b")
+    inputs.clear
+    reply = worker.handle("op" => "sample", "name" => "r: a before b", "n" => 2, "runs" => 1, "count" => true)
+
+    assert_equal %w[x x y y], inputs
+    assert_equal 200, reply.fetch("timed").fetch("fake"), "the geometric mean of 100 and 400"
+    assert_equal 4, reply.fetch("counted").fetch("calls"), "of every case"
+    assert_equal({"fake" => "small: 3 left / large: 2 left", "calls" => "small: 2 calls / large: 2 calls"}, reply.fetch("details"), "what was said of each case, by its name")
+    assert_equal 1, worker.handle("op" => "sample", "name" => "r: a before b", "n" => 1).fetch("timed").fetch("fake"), "0 as the least case, 1"
+    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "counted" => {"c" => 5}, "heap" => 4,
+                  "details" => {"d" => "small: 1 / large: 2", "e" => "large: 3"}},
+      Duel::Worker.mean_of([{"timed" => {"t" => 2}, "counted" => {"c" => 2}, "heap" => 4, "details" => {"d" => "1"}},
+        {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 3, "details" => {"d" => "2", "e" => "3"}}], %w[small large]),
+      "the heap of the case that allocates the most, as each case runs on its own, and what was said of each case, by its name")
+    assert_equal([{"t" => 2}, {"t" => 5}, 3], Duel::Worker.mean_of([{"timed" => {"t" => 5}, "counted" => {}, "heap" => 1, "details" => {}},
+      {"timed" => {"t" => 2}, "counted" => {}, "heap" => 3, "details" => {}},
+      {"timed" => {"t" => 3}, "counted" => {}, "heap" => 2, "details" => {}}], %w[1 2 3]).values_at("least", "longest", "heap"),
+      "the quickest case, the slowest and the heap that's the most, wherever they are")
+  end
+
+  # A case's value that isn't positive counts as the least positive one,
+  # in the metric's own units, not as 1, which can be a lot of a Float's.
+  # Where none is positive, the mean is 0.
+  def test_a_geometric_mean_with_a_case_of_0
+    assert_in_delta Math.cbrt(0.2 * 0.2 * 0.3), Duel::Worker.geometric_mean([0.0, 0.2, 0.3])
+    assert_equal 159, Duel::Worker.geometric_mean([0, 100, 400]), "the cube root of 100 * 100 * 400"
+    assert_equal [Integer, Float], [Duel::Worker.geometric_mean([0, 0]), Duel::Worker.geometric_mean([0.0, -1.0])].map(&:class)
+    assert_equal [0, 0.0], [Duel::Worker.geometric_mean([0, 0]), Duel::Worker.geometric_mean([0.0, -1.0])]
+    assert_equal 4, Duel::Worker.geometric_mean([2, 8])
+    assert_equal 159, Duel::Worker.geometric_mean([400, 0, 100]), "the least positive, not the first"
+    assert_equal [2.0, 0.0], [Duel::Worker.geometric_mean([1, 4.0]), Duel::Worker.geometric_mean([0, 0.0])], "a Float where any is"
+    assert_equal [Float, Float], [Duel::Worker.geometric_mean([1, 4.0]), Duel::Worker.geometric_mean([0, 0.0])].map(&:class)
+  end
+
+  # A timed metric that isn't counted in Integers keeps its fractions in
+  # a rank's mean of cases.
+  def test_a_mean_of_fractions
+    each = [{"timed" => {"t" => 0.25}, "counted" => {}, "heap" => 1, "details" => {}}, {"timed" => {"t" => 1.0}, "counted" => {}, "heap" => 1, "details" => {}}]
+
+    assert_in_delta 0.5, Duel::Worker.mean_of(each, %w[1 2]).fetch("timed").fetch("t")
+  end
+
   def test_errors_are_answered
     duel("bad") { raise "oops" }
     worker = Duel::Worker.new
@@ -256,6 +314,7 @@ class WorkerTest < DuelTest
     hello = Duel::Message.read(ready(server, worker))
 
     assert_equal ["work"], hello.fetch("benchmarks").map { |b| b.fetch("name") }
+    assert_equal({}, hello.fetch("ranks"))
     Duel::Message.write(server, {"op" => "setup", "name" => "work"})
 
     assert_equal({"ok" => true}, Duel::Message.read(server))
@@ -421,6 +480,27 @@ end
 
 class WorkerHooksTest < DuelTest
   cover "Duel::Worker*"
+
+  # A worker of `duel rank` loads the ranks' files, and no others, and a
+  # worker of `duel` the benchmarks' (see Config#ranks): a helper that
+  # clashes, in a rank's file alone, fails only the first.
+  def test_main_loads_the_files_of_its_kind
+    root = project(File.join(tmpdir, "ranked"))
+    File.write(File.join(root, "duel", "clash_rank.rb"), "def untimed = :mine\n")
+    error = with_env(Duel::RANK_SIDE => "base") { assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) } }
+
+    assert_match(/clash_rank\.rb:1: a helper can't be named untimed/, error.message)
+    assert_empty Duel.benchmarks, "not the benchmarks' file"
+    Object.send(:remove_method, :untimed)
+    File.write(File.join(root, "duel", "clash_rank.rb"), "raise 'loaded'\n")
+    File.write(File.join(root, "duel", "sample_duel.rb"), "def untimed = :mine\n")
+    error = assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) }
+
+    assert_match(/sample_duel\.rb:1: a helper can't be named untimed/, error.message)
+  ensure
+    Object.send(:remove_method, :untimed) if Object.private_method_defined?(:untimed, false)
+    $LOAD_PATH.delete(File.join(root, "lib"))
+  end
 
   # A helper named as one of Duel's own methods fails the worker, once
   # the benchmarks have loaded.

@@ -67,6 +67,8 @@ module Duel
     @accepted: bool?
     # Why a run that failed passed anyway, for the JSON report.
     @passed_anyway: String?
+    # Whether it's `duel rank`.
+    @rank: bool
 
     def initialize: (Array[String] argv, ?env: _Env, ?out: _Output, ?err: _Output) -> void
 
@@ -95,6 +97,20 @@ module Duel
 
     # What #run does, holding the project's lock.
     def compare: (Config config, Settings settings) -> Integer
+
+    # The settings of `duel rank`: no baseline, nor --force (the
+    # environment's left out).
+    def ranked: (Settings settings) -> Settings
+
+    # The settings, with the config file's path.
+    def configured: (Settings settings) -> Settings
+
+    # What #run does for `duel rank`.
+    def rank: (Config config, Settings settings) -> Integer
+
+    # Says there's nothing to rank, and why, and what the ranks left out,
+    # and passes.
+    def nothing_to_rank: (Ranking ranking, Settings settings) -> Integer
 
     # The exit status of a run that was slower: 1, or 0 where only a pull
     # request fails, outside one.
@@ -158,8 +174,12 @@ module Duel
     def commenting: (String status) -> String
 
     # Writes the reports where they're asked for, each made only if it's
-    # written, and on GitHub Actions, the step's outputs.
-    def publish: (String status, ^() -> String markdown, ^() -> JSONReport::report json) -> void
+    # written.
+    def publish: (^() -> String markdown, ^() -> JSONReport::report json) -> void
+
+    # Sets the outputs of a run whose +status+ is the JSON report's, for
+    # the jobs that comment (`duel rank` sets none).
+    def outputs: (String status) -> void
 
     # Writes +text+ to +path+, in a directory made for it.
     def write: (String path, String text) -> void

@@ -16,8 +16,9 @@ class LaneTest < DuelTest
 
   # A lane of fake workers, whose clock (for warming up and timing) ticks
   # once a look.
-  def lane(workers, processes: nil, **overrides)
+  def lane(workers, processes: nil, judging: nil, **overrides)
     options = processes ? {processes: processes} : {}
+    options[:judging] = judging if judging
     run = settings(**overrides)
     Duel::Lane.new(config, run, sides(run), **options).tap do |lane|
       clock = 1000
@@ -49,6 +50,7 @@ class LaneTest < DuelTest
       l.stop
 
       assert_equal "the run reached its time limit", error.message
+      assert_same workers.ranks, l.ranks
       l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
       l.define_singleton_method(:monotonic) { 1011 }
 
@@ -223,6 +225,10 @@ class LaneTest < DuelTest
       assert_kind_of Duel::Lane, opened
       assert_in_delta 5.0, opened.instance_variable_get(:@deadline), 0, "its deadline"
       assert_equal Float::INFINITY, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@deadline) }
+      judging = Duel::Lane::Judging.new
+
+      assert_same judging, Duel::Lane.open(config, settings, sides(settings), processes: 1, judging:) { |l| l.instance_variable_get(:@judging) }
+      assert_same Duel::Lane::COMPARING, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@judging) }
       workers.fail("base-1", "new")
 
       assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
@@ -300,6 +306,68 @@ class LaneTest < DuelTest
       assert_equal [%w[head-1 setup], %w[base-1 setup], %w[head-1 teardown]],
         workers.log.map { |l, op| [l, op] }.reject { |_, op| op == "stop" }
       assert_empty workers.requests("sample")
+    end
+  end
+
+  # A judging (Lane::Judging) of its own, for a kind of run that judges a
+  # benchmark another way: it's given each benchmark as the workers
+  # describe it.
+  class Judging < Duel::Lane::Judging
+    attr_reader :given
+
+    def initialize(metrics, new_on_baseline)
+      super()
+      @metrics = metrics
+      @new_on_baseline = new_on_baseline
+      @given = []
+    end
+
+    def metrics(benchmark, measured)
+      @given << benchmark
+      measured.select { |spec| @metrics.include?(spec.fetch("name")) }.map { |spec| spec.merge("limit" => 1.2) }
+    end
+
+    def new_on_baseline?(benchmark)
+      @given << benchmark
+      @new_on_baseline
+    end
+  end
+
+  # A benchmark the baseline can't set up is new, and skipped, unless the
+  # lane's judging says it's broken: then it fails, torn down.
+  def test_a_benchmark_the_baseline_cant_set_up_that_isnt_new
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      workers.fail("base-1", "setup", "b", error: Duel::Failed.new("base-1: LoadError: cannot load such file -- y"))
+      judging = Judging.new([], false)
+      error = assert_raises(Duel::Failed) { compare(workers, judging:) }
+
+      assert_equal "base-1: LoadError: cannot load such file -- y", error.message
+      assert_equal [%w[head-1 setup], %w[base-1 setup], %w[head-1 teardown]],
+        workers.log.map { |l, op| [l, op] }.reject { |_, op| op == "stop" }
+      assert_equal [workers.benchmarks.fetch("b")], judging.given
+      assert_equal "not on the baseline (base-1: LoadError: cannot load such file -- y)",
+        compare(workers, judging: Judging.new([], true)).first.skipped
+    end
+  end
+
+  # A benchmark is judged on the timed metrics the lane's judging picks,
+  # as it says to judge them: by default, on every one, as measured.
+  def test_the_metrics_a_benchmark_is_judged_on
+    with_fake_workers do |workers|
+      workers.metrics = [FakeWorkers::CPU, FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)]
+      workers.benchmark("b") do |side, n, _|
+        {"timed" => {"cpu" => n * ((side == "candidate") ? 110_000 : 100_000), "instructions" => n * 100_000}, "counted" => {}, "heap" => 0}
+      end
+      judging = Judging.new(%w[cpu], true)
+      timed = compare(workers, judging:).first.timed
+
+      assert_equal %w[cpu], timed.keys
+      assert_equal [1.1, 1.2, "same"], timed.fetch("cpu").values_at("median", "limit", "verdict")
+      assert_equal [workers.benchmarks.fetch("b")], judging.given
+      timed = compare(workers).first.timed
+
+      assert_equal [%w[cpu instructions], 1.02, "slower"], [timed.keys.sort, *timed.fetch("cpu").values_at("limit", "verdict")]
     end
   end
 
@@ -521,6 +589,63 @@ class LaneTest < DuelTest
       workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 100_000, "steady" => 2000}, "counted" => {}, "heap" => 0} }
 
       assert_equal 1, compare(workers).first.n, "2000 units of 1000 ns"
+    end
+  end
+
+  # A sample of a rank's cases is sized by its quickest case (see
+  # Worker.mean_of), so each case's own time reaches the target, not by
+  # a case's mean.
+  def test_cases_sized_by_their_quickest_case
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
+
+      assert_equal 12, compare(workers).first.n, "the quickest case's 100 µs an iteration: 12 make 1.2 ms"
+    end
+  end
+
+  # A pair with cases is above its floors by its quickest case, not by a
+  # case's mean, which can be above them where a case is below.
+  def test_cases_below_their_floors_by_their_quickest_case
+    with_fake_workers do |workers|
+      # (Each iteration allocates the cap: one iteration a sample.)
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP}
+      end
+      result, = compare(workers)
+
+      assert_equal 1, result.n
+      assert_empty result.timed, "below its floor in its quickest case"
+    end
+  end
+
+  # A pair with cases keeps each entry's median of its slowest case.
+  def test_cases_keep_their_slowest_case
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "least" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal "slower", timed.fetch("verdict")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
+    end
+  end
+
+  # Judged by process too, a pair with cases keeps each entry's median of
+  # its slowest case: the median of each worker's medians.
+  def test_cases_slowest_judged_by_process
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |side, n, _|
+        cpu = (side == "candidate") ? 200_000 : 100_000
+        {"timed" => {"cpu" => n * cpu}, "longest" => {"cpu" => n * cpu * 4}, "counted" => {}, "heap" => 0}
+      end
+      result, = compare(workers, processes: 5)
+      timed = result.timed.fetch("cpu")
+
+      assert_equal 5, timed.fetch("processes")
+      assert_equal({"baseline" => result.n * 400_000, "candidate" => result.n * 800_000}, timed.fetch("longest"))
     end
   end
 
