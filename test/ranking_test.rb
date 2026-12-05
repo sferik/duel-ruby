@@ -55,8 +55,8 @@ class RankingTest < DuelTest
       ], out.lines(chomp: true)
       assert ranking.passed?(results)
       assert_equal [root, root], workers.made.map { |_, base, candidate| base }.uniq + [workers.made.first[2]]
-      assert_equal %w[base head], workers.made.map { |label, *, options| options.fetch(:env).fetch("DUEL_RANK_SIDE") if label.end_with?("-1") }.compact.sort
-      assert(workers.made.all? { |label, *, options| options.fetch(:env).fetch("DUEL_RANK_SIDE") == label.split("-").first })
+      assert_equal %w[base head], workers.made.map { |label, *, options| options.fetch(:env).fetch("DUEL_SIDE") if label.end_with?("-1") }.compact.sort
+      assert(workers.made.all? { |label, *, options| options.fetch(:env).values_at("DUEL_MODE", "DUEL_SIDE") == ["rank", label.split("-").first] })
       assert_equal root, ranking.root
       assert_equal({"r: x before y" => rank, "r: y before z" => rank(earlier: "y", later: "z"),
                     "s: a before b" => rank(name: "s", earlier: "a", later: "b")}, ranking.ranks)

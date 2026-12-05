@@ -43,9 +43,8 @@ module Duel
       self.copies = {File.join(File.realpath(copies), "") => File.join(root, "lib")} if copies
       config.load_into(root, copies: copies)
       TOPLEVEL_BINDING.receiver.extend(DSL)
-      # (A worker of `duel rank` loads the ranks' files alone: see
-      # Config#ranks.)
-      (Duel.ranking? ? config.rank_files : config.benchmark_files).each { |file| load file }
+      # (A worker loads its kind of run's files alone: see Config#files.)
+      config.files_of(Duel.mode).each { |file| load file }
       Context.check
       stops = Stops.new
       config.in_workers.each { |block| block.call(stops) }

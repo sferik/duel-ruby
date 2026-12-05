@@ -301,7 +301,9 @@ module Duel
     # Each version, prepared once for the run, before any of its workers
     # start: its Ruby found (Config#ruby, or --ruby), and its
     # Config#prepare(:version) blocks run, each given a Resource (named for
-    # the version) whose processes stop when the run ends.
+    # the version) whose processes stop when the run ends. Its workers
+    # are told the kind of run (#mode) and their side (see Duel.mode and
+    # Duel.side).
     def prepare
       choice = @settings.ruby || @config.ruby
       Side.unprepared(@config, @settings, @base_root).transform_values do |side|
@@ -310,9 +312,14 @@ module Duel
         side.engine = Rubies.engine(side.ruby)
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
+        side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
         side
       end
     end
+
+    # The kind of run it is (see Duel.mode), whose files its workers load:
+    # `duel`'s (Config#benchmarks).
+    def mode = :duel
 
     # The memory Runner#fit leaves for everything but the workers and
     # their resources: the runner, the system, and other processes.

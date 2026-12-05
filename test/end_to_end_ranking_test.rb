@@ -29,7 +29,7 @@ class EndToEndRankingTest < DuelTest
   # benchmarks' file only `duel` can load.
   def ranked_project(dir)
     project(dir, extra: "def self.work_by(work) = work.times.sum { |i| i & 0xff }",
-      benchmarks: %(raise "a benchmark's file, loaded by `duel rank`" if Duel.ranking?\n#{DEFAULT_BENCHMARKS}))
+      benchmarks: %(raise "a benchmark's file, loaded by `duel rank`" if Duel.mode == :rank\n#{DEFAULT_BENCHMARKS}))
     File.write(File.join(dir, "duel", "sample_rank.rb"), RANKS)
     dir
   end

@@ -47,24 +47,54 @@ module Duel
     def cache = File.join(state, "cache")
 
     # A glob, from the root, of the files defining benchmarks, or a list
-    # of them:
+    # of them (#files of :duel):
     #
     #   c.benchmarks = %w[perf/**/*_duel.rb test/perf/**/*_duel.rb]
-    attr_reader :benchmarks
+    def benchmarks = files(:duel)
 
     def benchmarks=(globs)
-      @benchmarks = Config.given(:benchmarks, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      set_files(:duel, globs, :benchmarks)
     end
 
     # A glob, from the root, of the files defining ranks (see
-    # DSL#duel_rank), or a list of them: `duel rank` loads these, and no
-    # others, and `duel` never does.
+    # DSL#duel_rank), or a list of them (#files of :rank): `duel rank`
+    # loads these, and no others, and `duel` never does.
     #
     #   c.ranks = "perf/**/*_rank.rb"
-    attr_reader :ranks
+    def ranks = files(:rank)
 
     def ranks=(globs)
-      @ranks = Config.given(:ranks, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      set_files(:rank, globs, :ranks)
+    end
+
+    # The files of a kind of run, its +mode+ (see Duel.mode: :duel,
+    # `duel`'s, :rank, `duel rank`'s, or a plugin's: see #mode): a glob,
+    # from the root, or a list of them. Each of its workers loads these,
+    # and no others. Given +globs+, sets them, and returns them.
+    #
+    #   c.files(:rank, "perf/**/*_rank.rb")
+    def files(mode, globs = nil)
+      unless globs
+        return @files.fetch(mode) { raise Error, "c.files(#{mode.inspect}): no such kind of run (#{@files.keys.map(&:inspect).join(", ")})" }
+      end
+
+      set_files(mode, globs, "files(#{mode.inspect})")
+    end
+
+    # Declares a plugin's kind of run, +mode+ (a Symbol: see Duel.mode),
+    # whose workers load the files +files+ matches (a glob, from the root,
+    # or a list of them), unless .duel.rb set its own (#files), before or
+    # after. Returns +mode+.
+    #
+    #   config.mode(:check, files: "duel/**/*_check.rb")
+    def mode(mode, files:)
+      unless mode.instance_of?(Symbol) && mode.match?(/\A[a-z][a-z0-9_]*\z/)
+        raise Error, "config.mode(#{mode.inspect}): give a Symbol of lowercase letters, digits and underscores"
+      end
+      return mode if @files_set.include?(mode)
+
+      @files[mode] = Config.given("mode(#{mode.inspect}, files:)", files, "a glob, or a list of them") { Config.strings?(files) }
+      mode
     end
 
     # A path, from the root, of the code whose changes a comparison is
@@ -404,8 +434,8 @@ module Duel
     # plugin's tests make one to use it in).
     def initialize(root = Dir.pwd)
       @root = root
-      @benchmarks = "duel/**/*_duel.rb"
-      @ranks = "duel/**/*_rank.rb"
+      @files = {duel: "duel/**/*_duel.rb", rank: "duel/**/*_rank.rb"} #: Hash[Symbol, String | Array[String]]
+      @files_set = [] #: Array[Symbol]
       @watch = %w[lib ext]
       @library = :conventional
       @build = :conventional
@@ -661,27 +691,31 @@ module Duel
     # to set up nothing for it.
     def skip?(name) = @measures.key?(name) && @measures.fetch(name).fetch(:skip, false)
 
-    # The files that define benchmarks, in order: those c.benchmarks
-    # matches, but for the ranks' (#rank_files), so a glob as broad as
+    # The files a worker of +mode+ loads (see #files), in order: those its
+    # globs match, but for `duel`'s (:duel), the files of every other
+    # kind of run, which are theirs, so a glob of benchmarks as broad as
     # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
-    # that c.benchmarks names (with no wildcard) and c.ranks matches is an
-    # Error: it would be left out of `duel` without a word.
+    # that two other kinds of run match is an Error: it can't be both's.
+    # So is one that `duel`'s globs name (with no wildcard) and another
+    # kind of run's match: it would be left out of `duel` without a word.
     # @api private
-    def benchmark_files
-      ranks = rank_files
-      named = files(Config.list(benchmarks).reject { |glob| glob.match?(/[*?\[{]/) }) & ranks
-      raise Error, "#{named.first} is a file of benchmarks (c.benchmarks) and of ranks (c.ranks): give it one or the other" unless named.empty?
-
-      files(benchmarks) - ranks
+    def files_of(mode)
+      files(mode)
+      matched = @files.transform_values { |globs| matching(globs) }
+      others = matched.except(:duel)
+      claimed = others.merge(duel: matching(Config.list(@files.fetch(:duel)).reject { |glob| glob.match?(/[*?\[{]/) }))
+      clashes = others.keys.combination(2).to_a + others.keys.map { |other| [:duel, other] }
+      clashes.each do |one, other|
+        both = claimed.fetch(one) & claimed.fetch(other)
+        raise Error, "#{both.first} is a file of #{one.inspect} and of #{other.inspect}: give it one kind of run's files (c.files)" unless both.empty?
+      end
+      own = matched.fetch(mode)
+      (mode == :duel) ? own - others.values.flatten : own
     end
-
-    # The files that define ranks, in order.
-    # @api private
-    def rank_files = files(ranks)
 
     # The files +globs+ match, from the root, in order.
     # @api private
-    def files(globs) = Config.list(globs).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
+    def matching(globs) = Config.list(globs).flat_map { |glob| Dir[File.join(root, glob)] }.uniq
 
     # A setting that takes one or a list (c.benchmarks, c.watch,
     # c.release_tags), as a list.
@@ -691,6 +725,14 @@ module Duel
     private
 
     def add_hook(name, block) = @hooks.fetch(name) << Duel.hook(name, block)
+
+    # Sets +mode+'s files (see #files) to +globs+, as the setting +name+d
+    # (c.benchmarks, say) says, and returns them.
+    def set_files(mode, globs, name)
+      @files[mode] = Config.given(name, globs, "a glob, or a list of them") { Config.strings?(globs) }
+      @files_set |= [mode]
+      globs
+    end
   end
 
   # Silences warnings about redefined constants, while loading a version

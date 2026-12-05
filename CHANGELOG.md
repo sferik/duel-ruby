@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires `duel/command/NAME` and runs what it registered. `duel rank`
   is registered this way.
   See [Add a command](docs/plugins.md#add-a-command).
+- Kinds of run, each with files of its own: `config.mode(:check,
+  files:)` declares a plugin's, `c.files(mode, globs)` sets any kind's
+  files (`c.benchmarks` and `c.ranks` set `duel`'s and `duel rank`'s),
+  and each worker knows its kind, `Duel.mode`, and its side,
+  `Duel.side`. `Duel::DSL.only_in` fails a definition in another kind's
+  files. See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `c.comment = :changes` comments on a pull request when a benchmark
   failed, Duel couldn't compare, or the run passed with a benchmark
   faster, and `c.comment = :improvements` only when it passed with a
