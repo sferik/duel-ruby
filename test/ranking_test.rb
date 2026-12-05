@@ -288,6 +288,36 @@ class RankingTest < DuelTest
     end
   end
 
+  # A pair whose later entry (the baseline's) can't be set up is broken,
+  # as one whose earlier entry can't: an error, not a pair skipped as new.
+  def test_an_error_on_the_baseline
+    with_fake_workers do |workers|
+      pair(workers, "r: x before y", 100_000)
+      workers.fail("base-1", "setup", "r: x before y", error: Duel::Failed.new("base-1: LoadError: cannot load such file -- y"))
+      results, out, = ranked
+
+      assert_includes out, "ERROR r: x before y: Duel::Failed: base-1: LoadError: cannot load such file -- y\n"
+      assert_equal [["error", nil]], results.map { |r| [Duel::Ranking.verdict(r), r.skipped] }
+    end
+  end
+
+  # A pair is judged on its CPU time alone (an entry's other timings are
+  # no measure of the other's), against its rank's limit, or else CPU
+  # time's own, and the baseline is its later entry, so one it can't set
+  # up is broken, not new.
+  def test_judging
+    judging = Duel::Ranking::JUDGING
+    instructions = FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)
+    measured = [FakeWorkers::CPU.merge("limit" => 1.1), instructions]
+
+    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1)], judging.metrics({"rank" => rank}, measured)
+    assert_equal [FakeWorkers::CPU.merge("limit" => 1.2)], judging.metrics({"rank" => rank(limit: 1.2)}, measured)
+    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1), instructions], measured, "the metrics as they were"
+    assert_empty judging.metrics({"rank" => rank}, [instructions])
+    assert_same false, judging.new_on_baseline?({"rank" => rank}), "as its signature says: false, not nil"
+    assert_same judging, Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).send(:judging)
+  end
+
   # A ranking past its time limit measures nothing more: what it didn't
   # measure is an error, and it says why.
   def test_cut_short

@@ -38,6 +38,18 @@ module Duel
 
     LONG_ITERATION_NS: Integer
 
+    # How a lane of `duel rank` judges a pair: on its CPU time alone,
+    # against its rank's limit, and broken where the baseline can't set
+    # it up.
+    class Judging < Lane::Judging
+      def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+
+      def new_on_baseline?: (Definition::summary benchmark) -> bool
+    end
+
+    # A ranking's judging.
+    JUDGING: Judging
+
     private
 
     # The limit of a pair whose rank gives none: CPU time's, or the run's.
@@ -58,6 +70,8 @@ module Duel
     def suspected: (Integer count) -> String
 
     def kind: () -> String
+
+    def judging: () -> Lane::Judging
 
     # The pairs whose iterations are long, each with its slower entry's
     # CPU time an iteration, in nanoseconds.

@@ -73,6 +73,27 @@ module Duel
     # takes much longer than it must.
     LONG_ITERATION_NS = Lane::TARGET_NS * 100
 
+    # How a lane of `duel rank` judges a pair (see Lane::Judging): on its
+    # CPU time alone (an entry's instructions, say, are no timing of the
+    # other's), against its rank's limit where it gives one. A pair whose
+    # baseline can't set it up is broken, not new: the baseline runs its
+    # later entry, from the same tree.
+    class Judging < Lane::Judging
+      def metrics(benchmark, measured)
+        cpu = measured.select { |spec| spec.fetch("name") == "cpu" }
+        # (A worker of `duel rank` has ranks' pairs alone: see Config#ranks.)
+        rank = benchmark.fetch("rank") #: Definition::rank
+        limit = rank.fetch("limit") or return cpu
+
+        cpu.map { |spec| spec.dup.tap { |limited| limited["limit"] = limit } }
+      end
+
+      def new_on_baseline?(_benchmark) = false
+    end
+
+    # A ranking's judging (see Judging).
+    JUDGING = Judging.new.freeze
+
     private
 
     # Each version, prepared as Runner#prepare does, and told its side
@@ -138,6 +159,8 @@ module Duel
     def suspected(count) = "#{Runner.count(count, "pair")} that looked out of order"
 
     def kind = "pair"
+
+    def judging = JUDGING
 
     # The pairs of +results+ whose iterations are long (see
     # LONG_ITERATION_NS), each with its slower entry's CPU time an

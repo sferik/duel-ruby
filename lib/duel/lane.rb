@@ -60,16 +60,35 @@ module Duel
     # StackProf's a version: enough to tell a few percent apart).
     PROFILE_SAMPLES = 500
 
+    # How a lane judges a benchmark, where a kind of run judges it in its
+    # own way (see Ranking::Judging): this, `duel`'s, judges every timed
+    # metric, and skips a benchmark the baseline can't set up, as new.
+    class Judging
+      # The timed metrics +benchmark+ (as a worker describes it: see
+      # Definition#to_h) is judged on, of +measured+, those measured on
+      # both versions.
+      def metrics(_benchmark, measured) = measured
+
+      # Whether +benchmark+, which the candidate set up and the baseline
+      # couldn't, is new: skipped, not broken.
+      def new_on_baseline?(_benchmark) = true
+    end
+
+    # `duel`'s judging (see Judging).
+    COMPARING = Judging.new.freeze
+
     # Its workers start at once, each with its resources (a database
     # server takes seconds), and stop at once. +sides+ are the versions as
     # the run prepared them (Runner#prepare), by name. Past +deadline+ (a
     # monotonic clock's time: the run's time limit), it takes no sample:
     # a measurement still going then stops, with TimeUp, so a benchmark
     # that takes hours (an iteration of seconds, on a busy runner) can't
-    # keep the run going hours past its limit.
-    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
+    # keep the run going hours past its limit. +judging+ says how it
+    # judges a benchmark (see Judging).
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
       @id = Lane.next_id
       @deadline = deadline
+      @judging = judging
       @dir = Lane.tmpdir
       @resources = []
       @workers = []
@@ -140,9 +159,9 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
       # @type var lane: Lane
-      lane = new(config, settings, sides, processes:, deadline:)
+      lane = new(config, settings, sides, processes:, deadline:, judging:)
       yield lane
     ensure
       lane&.stop
@@ -206,22 +225,6 @@ module Duel
     # How a benchmark runs as a process of its own, or nil where it's no
     # process benchmark.
     def process_of(name) = benchmarks.fetch(name).fetch("process")
-
-    # The rank a benchmark is a pair of (see DSL#duel_rank), or nil.
-    def rank_of(name) = benchmarks.fetch(name).fetch("rank")
-
-    # The timed metrics a benchmark is judged on, of +judged+: all of them,
-    # but a rank's pair's CPU time alone (an entry's instructions, say,
-    # are no timing of the other's), with the rank's limit where it gives
-    # one.
-    def ranked(name, judged)
-      rank = rank_of(name) or return judged
-
-      cpu = judged.select { |spec| spec.fetch("name") == "cpu" }
-      limit = rank.fetch("limit") or return cpu
-
-      cpu.map { |spec| spec.dup.tap { |limited| limited["limit"] = limit } }
-    end
 
     # Each version's first worker, by version.
     def firsts = {"baseline" => @bases.first, "candidate" => @candidates.first}
@@ -310,16 +313,16 @@ module Duel
 
     # Sets the benchmark up in every worker, the first candidate first (a
     # benchmark that fails there is broken) and the first baseline next
-    # (one that fails there is new: skipped, but for a rank's pair, whose
-    # baseline runs its later entry, which is as broken), then the rest
-    # at once.
+    # (one that fails there is new, and skipped, where the lane's
+    # judging says so: see Judging#new_on_baseline?), then the rest at
+    # once.
     def set_up(name, result)
       @candidates.first.request("setup", name)
       begin
         @bases.first.request("setup", name)
       rescue Failed => e
         @candidates.first.request("teardown", name)
-        raise if rank_of(name)
+        raise unless @judging.new_on_baseline?(benchmarks.fetch(name))
 
         result.skipped = "not on the baseline (#{e.message.lines.first.chomp})"
         return
@@ -497,7 +500,7 @@ module Duel
         floors.flatten.all? { |sample| sample.fetch("timed").key?(spec.fetch("name")) } &&
           above_floors?(floors, spec)
       end
-      judged = ranked(name, measured)
+      judged = @judging.metrics(benchmarks.fetch(name), measured)
       return judge_processes(name, n, judged, result) if by_process?(name)
 
       # @type var raw: Hash[String, Array[[Metric::value, Metric::value]]]

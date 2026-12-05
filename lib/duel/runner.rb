@@ -452,7 +452,11 @@ module Duel
     # mutant:disable -- whether it's over workers is only how fast: results judged over pairs have no workers' medians to find
     def across_of(results) = Across.new(results, confidence: @settings.confidence, by_process: Lane.by_process?(@settings.processes, @settings.confidence))
 
-    def open_lane = Lane.new(@config, @settings, @sides, deadline:)
+    def open_lane = Lane.new(@config, @settings, @sides, deadline:, judging:)
+
+    # How its lanes judge a benchmark (see Lane::Judging): `duel`'s way,
+    # where a kind of run has none of its own (see Ranking#judging).
+    def judging = Lane::COMPARING
 
     # Measures +names+, each lane taking the next in turn. A benchmark
     # that fails is an error, and its lane's workers may be gone, so the
@@ -620,7 +624,7 @@ module Duel
     # anything), or nil where the run reached its time limit before it
     # ended (see #attempt).
     def measure_again(name)
-      Lane.open(@config, @settings, @sides, deadline:) { |lane| attempt(name) { lane.compare(name) } }
+      Lane.open(@config, @settings, @sides, deadline:, judging:) { |lane| attempt(name) { lane.compare(name) } }
     rescue => e
       errored(name, e)
     end
