@@ -480,9 +480,11 @@ module Duel
       # (Once a thread fails, the others take no more: the run raises,
       # and what they'd measure would be thrown away.)
       failed = false
+      # (Each thread returns what it raised, so that joining it raises
+      # nothing of its own, and what does is the main thread's: Ctrl-C,
+      # or a cancelled job's SIGTERM, which must stop the run at once.)
       threads = lanes.each_index.map do |i|
         Thread.new do
-          Thread.current.report_on_exception = false
           while !failed && (name, index = queue.deq)
             if out_of_time?
               results[index] = unmeasured(name)
@@ -496,17 +498,14 @@ module Duel
             lanes.fetch(i)&.stop
             lanes[i] = nil
           end
-        rescue Exception # rubocop:disable Lint/RescueException
+        rescue Exception => e # rubocop:disable Lint/RescueException
           failed = true
-          raise
+          e
         end
       end
-      threads.each do |thread|
-        thread.join
-      rescue Exception # rubocop:disable Lint/RescueException
-        nil # (raised by #value, once they're all done)
-      end
-      threads.each(&:value)
+      error = threads.filter_map(&:value).first
+      raise error if error
+
       results
     end
 
