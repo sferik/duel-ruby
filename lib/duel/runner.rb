@@ -489,7 +489,8 @@ module Duel
       @out.puts "\nMeasuring #{Runner.count(suspects.size, "benchmark")} that looked worse again, in fresh processes, " \
         "each #{@settings.confirm_gap.round}s or more after the last, up to #{CONFIRM} times each " \
         "(#{CONFIRM + 1} if what's slower differs, and once more for each too close to call):"
-      pending = suspects.select(&:confirming?)
+      # (Each looked worse in its one measurement so far, so it's confirming.)
+      pending = suspects
       pending = pending.select { |result| confirm_once(result) } until pending.empty?
     end
 
