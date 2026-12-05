@@ -269,7 +269,7 @@ module Duel
 
     # How its lanes judge a benchmark: `duel`'s way, where a kind of run
     # has none of its own.
-    def judging: () -> Lane::Judging
+    def judging: () -> Judging
 
     def measure_all: (Array[Lane?] lanes, Array[String] names, ?again: bool) -> Array[Result]
 

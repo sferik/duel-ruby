@@ -34,20 +34,8 @@ module Duel
     @id: Integer
     @deadline: Float
 
-    @judging: Judging
+    @judging: Duel::Judging
 
-    # How a lane judges a benchmark: `duel`'s way, unless a kind of run
-    # has its own.
-    class Judging
-      # The timed metrics a benchmark is judged on, of those measured.
-      def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
-
-      # Whether a benchmark the baseline couldn't set up is new: skipped.
-      def new_on_baseline?: (Definition::summary benchmark) -> bool
-    end
-
-    # `duel`'s judging.
-    COMPARING: Judging
     @dir: String
     @resources: Array[Resource]
     @workers: Array[WorkerProcess]

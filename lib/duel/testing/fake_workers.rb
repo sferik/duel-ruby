@@ -13,7 +13,7 @@ module Duel
     # request is logged.
     #
     #   Duel::Testing.with_fake_workers do |workers|
-    #     workers.benchmark("parse", meta: {"check" => {"budget" => 0.5}}) do |side, n, _label|
+    #     workers.benchmark("parse", meta: {"check" => {"limit" => 1.1}}) do |side, n, _label|
     #       {"timed" => {"cpu" => n * (side == "candidate" ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
     #     end
     #     Duel::Testing.compare(dir, dir).passed? # => false: 10% slower

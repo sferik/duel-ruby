@@ -317,10 +317,10 @@ class LaneTest < DuelTest
       assert_kind_of Duel::Lane, opened
       assert_in_delta 5.0, opened.instance_variable_get(:@deadline), 0, "its deadline"
       assert_equal Float::INFINITY, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@deadline) }
-      judging = Duel::Lane::Judging.new
+      judging = Duel::Judging.new
 
       assert_same judging, Duel::Lane.open(config, settings, sides(settings), processes: 1, judging:) { |l| l.instance_variable_get(:@judging) }
-      assert_same Duel::Lane::COMPARING, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@judging) }
+      assert_same Duel::Judging::DUEL, Duel::Lane.open(config, settings, sides(settings), processes: 1) { |l| l.instance_variable_get(:@judging) }
       workers.fail("base-1", "new")
 
       assert_raises(Duel::Failed) { Duel::Lane.open(config, settings, sides(settings), deadline: 1.0) { flunk } }
@@ -401,10 +401,10 @@ class LaneTest < DuelTest
     end
   end
 
-  # A judging (Lane::Judging) of its own, for a kind of run that judges a
+  # A judging (Duel::Judging) of its own, for a kind of run that judges a
   # benchmark another way: it's given each benchmark as the workers
   # describe it.
-  class Judging < Duel::Lane::Judging
+  class Judging < Duel::Judging
     attr_reader :given
 
     def initialize(metrics, new_on_baseline)

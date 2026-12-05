@@ -326,11 +326,11 @@ worker sends both to the runner, so give them only strings, numbers,
 
 ```ruby
 module DSL
-  def duel_check(name, budget:, skip: nil, &body)
+  def duel_check(name, limit:, skip: nil, &body)
     Duel::DSL.only_in(:check, "duel_check", name)
     return Duel.record("checks")[name] = {"skipped" => skip} if skip
 
-    duel(name, mode: :check, meta: {"check" => {"budget" => budget}}, &body)
+    duel(name, mode: :check, meta: {"check" => {"limit" => limit}}, &body)
   end
 end
 ```
@@ -338,6 +338,37 @@ end
 `duel_rank` works this way: each of its pairs has the rank it's a pair
 of in its `meta`, under `"rank"`, and it records each rank, with what
 its `skip:` left out, under `"ranks"`.
+
+Once both versions have measured a benchmark, a `Duel::Judging` judges
+it. `duel`'s, `Duel::Judging::DUEL`, judges every timed metric that
+both versions measured, and skips a benchmark that the baseline can't
+set up, as new. A kind of run that judges in its own way subclasses
+it. `metrics(benchmark, measured)` gets the benchmark (its `"name"`,
+`"meta"` and the rest, as a worker describes it) and the specs of the
+timed metrics measured on both versions, and returns those to judge
+it on. Each is judged against its `"limit"`, which you can change.
+`new_on_baseline?(benchmark)` says whether a benchmark that the
+candidate set up and the baseline couldn't is new (skipped), or
+broken (an error):
+
+```ruby
+class Check < Duel::Judging
+  # On CPU time alone, against the limit that its definition gave.
+  def metrics(benchmark, measured)
+    limit = benchmark.fetch("meta").fetch("check").fetch("limit")
+    measured.select { |spec| spec.fetch("name") == "cpu" }.map { |spec| spec.merge("limit" => limit) }
+  end
+
+  # One tree runs on both sides, so one the baseline can't set up is broken.
+  def new_on_baseline?(_benchmark) = false
+end
+```
+
+A kind of run's runner gives its judging from `judging`, as `duel
+rank`'s does (`Duel::Ranking`, a `Duel::Runner`, gives
+`Duel::Ranking::Judging`). `judging` is the one method of the runner
+that's for a kind of run to override. The rest of `Duel::Runner`
+isn't yet an interface for a gem to build on.
 
 ## Run code around every benchmark
 
@@ -610,7 +641,7 @@ worker's label, so every ratio is exact:
 
 ```ruby
 Duel::Testing.with_fake_workers do |workers|
-  workers.benchmark("parse", meta: {"check" => {"budget" => 0.5}}) do |side, n, _label|
+  workers.benchmark("parse", meta: {"check" => {"limit" => 1.1}}) do |side, n, _label|
     {"timed" => {"cpu" => n * (side == "candidate" ? 110_000 : 100_000)}, "counted" => {}, "heap" => 0}
   end
   workers.records = {"checks" => {"slow" => {"skipped" => "no"}}}

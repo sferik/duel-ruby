@@ -3,6 +3,7 @@
 require "fileutils"
 require "tmpdir"
 require_relative "../duel"
+require_relative "judging"
 require_relative "platform"
 require_relative "process_sample"
 require_relative "resource"
@@ -60,23 +61,6 @@ module Duel
     # StackProf's a version: enough to tell a few percent apart).
     PROFILE_SAMPLES = 500
 
-    # How a lane judges a benchmark, where a kind of run judges it in its
-    # own way (see Ranking::Judging): this, `duel`'s, judges every timed
-    # metric, and skips a benchmark the baseline can't set up, as new.
-    class Judging
-      # The timed metrics +benchmark+ (as a worker describes it: see
-      # Definition#to_h) is judged on, of +measured+, those measured on
-      # both versions.
-      def metrics(_benchmark, measured) = measured
-
-      # Whether +benchmark+, which the candidate set up and the baseline
-      # couldn't, is new: skipped, not broken.
-      def new_on_baseline?(_benchmark) = true
-    end
-
-    # `duel`'s judging (see Judging).
-    COMPARING = Judging.new.freeze
-
     # Its workers start at once, each with its resources (a database
     # server takes seconds), and stop at once. +sides+ are the versions as
     # the run prepared them (Runner#prepare), by name. Past +deadline+ (a
@@ -85,7 +69,7 @@ module Duel
     # that takes hours (an iteration of seconds, on a busy runner) can't
     # keep the run going hours past its limit. +judging+ says how it
     # judges a benchmark (see Judging).
-    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
+    def initialize(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL)
       @id = Lane.next_id
       @deadline = deadline
       @judging = judging
@@ -162,7 +146,7 @@ module Duel
     def self.short_tmp(tmpdir = Dir.tmpdir, windows: Platform::WINDOWS) = (windows || tmpdir.size <= SHORT) ? tmpdir : "/tmp"
 
     # Opens a lane, yields it and always closes it.
-    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: COMPARING)
+    def self.open(config, settings, sides, processes: settings.processes, deadline: Float::INFINITY, judging: Judging::DUEL)
       # @type var lane: Lane
       lane = new(config, settings, sides, processes:, deadline:, judging:)
       yield lane

@@ -44,7 +44,7 @@ module Duel
     # How a lane of `duel rank` judges a pair: on its CPU time alone,
     # against its rank's limit, and broken where the baseline can't set
     # it up.
-    class Judging < Lane::Judging
+    class Judging < Duel::Judging
       def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
 
       def new_on_baseline?: (Definition::summary benchmark) -> bool
@@ -77,7 +77,7 @@ module Duel
 
     def kind: () -> String
 
-    def judging: () -> Lane::Judging
+    def judging: () -> Duel::Judging
 
     # The pairs whose iterations are long, each with its slower entry's
     # CPU time an iteration, in nanoseconds.
