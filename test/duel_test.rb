@@ -684,8 +684,38 @@ class ConfigTest < DuelTest
 
     assert_raises(Duel::Error, "nor where another of duel's is broader") { config.files_of(:duel) }
     config.benchmarks = "duel/**/*.rb"
+    error = assert_raises(Duel::Error) { config.files_of(:duel) }
 
-    assert_empty config.files_of(:duel), "as broad as the ranks', the files are theirs"
+    assert_equal "#{File.join(root, "duel", "a_rank.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)",
+      error.message, "a glob no broader than the ranks' doesn't leave duel none without a word"
+  end
+
+  # Globs of benchmarks in directories of their own are each broader than
+  # the ranks' in theirs.
+  def test_rank_files_in_directories_of_their_own
+    root = project(tmpdir, benchmarks: "")
+    FileUtils.mkdir_p(File.join(root, "perf"))
+    File.write(File.join(root, "duel", "a_rank.rb"), "")
+    File.write(File.join(root, "perf", "b_rank.rb"), "")
+    File.write(File.join(root, "perf", "b_duel.rb"), "")
+    config = Duel::Config.new(root)
+    config.benchmarks = %w[duel/**/*.rb perf/**/*.rb]
+    config.ranks = "{duel,perf}/**/*_rank.rb"
+
+    assert_equal %w[duel/sample_duel.rb perf/b_duel.rb].map { |f| File.join(root, f) }, config.files_of(:duel)
+    assert_equal %w[duel/a_rank.rb perf/b_rank.rb].map { |f| File.join(root, f) }, config.files_of(:rank)
+    config.ranks = %w[{duel,perf}/**/*_rank.rb duel/other/*.rb]
+    FileUtils.mkdir_p(File.join(root, "duel", "other"))
+    File.write(File.join(root, "duel", "other", "c.rb"), "")
+
+    assert_equal %w[duel/sample_duel.rb perf/b_duel.rb].map { |f| File.join(root, f) }, config.files_of(:duel), "duel's glob covers it"
+    FileUtils.mkdir_p(File.join(root, "perf", "sub"))
+    File.write(File.join(root, "perf", "sub", "d_rank.rb"), "")
+    config.benchmarks = %w[duel/**/*.rb perf/*.rb]
+    error = assert_raises(Duel::Error) { config.files_of(:duel) }
+
+    assert_equal "#{File.join(root, "perf", "b_rank.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)",
+      error.message, "where the ranks' reach past duel's glob in its own directory"
   end
 
   # A plugin's kind of run has its own files, as it declares them, or as

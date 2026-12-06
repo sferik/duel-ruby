@@ -698,9 +698,12 @@ module Duel
     # that two other kinds of run match is an Error: it can't be both's.
     # So is one that a glob of `duel`'s and another kind of run's match
     # where `duel`'s isn't the broader (it names the file, with no
-    # wildcard, or leaves out some of the other's files): a ranks' glob as
-    # broad as "duel/**/*.rb" would take every benchmark from `duel`
-    # without a word, and `duel` would pass, comparing none.
+    # wildcard, matches none but the other's files, or leaves out some of
+    # the other's files in its own directory): a ranks' glob as broad as
+    # "duel/**/*.rb" would take every benchmark from `duel` without a
+    # word, and `duel` would pass, comparing none. (In its own directory
+    # alone, so that "duel/**/*.rb" and "perf/**/*.rb" can each be
+    # broader than ranks of "{duel,perf}/**/*_rank.rb" where they look.)
     # @api private
     def files_of(mode)
       files(mode)
@@ -709,8 +712,11 @@ module Duel
       others.keys.combination(2).each { |one, other| clash(one, other, matched.fetch(one) & matched.fetch(other)) }
       Config.list(@files.fetch(:duel)).each do |glob|
         own = matching(glob)
+        under = File.join(root, Config.base(glob), "")
         others.each do |other, theirs|
-          clash(:duel, other, own & theirs) unless glob.match?(/[*?\[{]/) && (theirs - own).empty?
+          broader = glob.match?(/[*?\[{]/) && (own - theirs).any? &&
+            theirs.none? { |file| file.start_with?(under) && !own.include?(file) }
+          clash(:duel, other, own & theirs) unless broader
         end
       end
       own = matched.fetch(mode)
@@ -725,6 +731,14 @@ module Duel
     # c.release_tags), as a list.
     # @api private
     def self.list(given) = given.instance_of?(String) ? [given] : given
+
+    # The directory a +glob+ looks in, from the root: its parts before the
+    # first with a wildcard ("duel" for "duel/**/*.rb", "" for "*.rb").
+    # @api private
+    def self.base(glob)
+      parts = glob.split("/")
+      File.join(*parts.first(parts.size - 1).take_while { |part| !part.match?(/[*?\[{]/) })
+    end
 
     private
 

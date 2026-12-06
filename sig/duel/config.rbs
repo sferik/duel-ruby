@@ -342,6 +342,10 @@ module Duel
     # @api private
     def self.list: (String | Array[String] given) -> Array[String]
 
+    # The directory a glob looks in, from the root.
+    # @api private
+    def self.base: (String glob) -> String
+
     private
 
     def add_hook: (Symbol name, Proc? block) -> void
