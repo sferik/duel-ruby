@@ -86,8 +86,12 @@ module Duel
     def sample: (String name, Integer n, bool count, Integer runs) -> sampled
 
     # One sample of a rank's pair with cases, of each case's: each timed
-    # metric's geometric mean, and the counts and heap of them all.
-    def self.mean_of: (Array[sampled] each) -> sampled
+    # metric's geometric mean, the counts and heap of them all, and what
+    # metrics said of each, by the case's name (of +names+).
+    def self.mean_of: (Array[sampled] each, Array[String] names) -> sampled
+
+    # What metrics said of each case's sample, by measure, after its name.
+    def self.case_details: (Array[sampled] each, Array[String] names) -> Hash[String, String]
 
     # A sample of +harness+'s benchmark, of its case's, for a rank's pair
     # with cases.

@@ -223,8 +223,11 @@ module Duel
     # are sized, and judged above their floors, by the quickest (see
     # Lane#calibrate), so every case's own time is long enough to
     # measure, and an iteration is long by the slowest (see
-    # Ranking#long).
-    def self.mean_of(each)
+    # Ranking#long). What a metric says of it (Metric#details) is what
+    # it said of each case, by the case's name (of +names+), as its
+    # counts are each case's. (Each sample's meta is merged: where cases
+    # keep the same key, the last one stays.)
+    def self.mean_of(each, names)
       first = each.first
       timed = first.fetch("timed").to_h do |metric, _|
         logs = each.sum { |sample| Math.log([sample.fetch("timed").fetch(metric), 1].max) }
@@ -235,7 +238,17 @@ module Duel
       longest = cases.transform_values(&:max)
       counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
       {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
-       "details" => each.last.fetch("details"), "meta" => each.map { |sample| sample.fetch("meta") }.reduce(:merge)}
+       "details" => case_details(each, names), "meta" => each.map { |sample| sample.fetch("meta") }.reduce(:merge)}
+    end
+
+    # What metrics said of +each+ case's sample, by measure: each case's
+    # text, after its name (of +names+), where it said any.
+    def self.case_details(each, names)
+      # (Every case's sample has its details: see #sampled.)
+      said = each.map { |sample| sample.fetch("details") } #: Array[Hash[String, String]]
+      said.flat_map(&:keys).to_h do |measure|
+        [measure, said.each_with_index.filter_map { |details, i| "#{names.fetch(i)}: #{details.fetch(measure)}" if details.key?(measure) }.join(" / ")]
+      end
     end
 
     private
@@ -264,7 +277,11 @@ module Duel
         harness.input = input
         sampled(harness, n, count, runs)
       end
-      Worker.mean_of(each)
+      # (Only a rank's pair has cases, and their names: see DSL#duel_rank.)
+      meta = harness.definition.meta #: Definition::meta
+      rank = meta.fetch("rank") #: Definition::rank
+      names = rank.fetch("cases") #: Array[String]
+      Worker.mean_of(each, names)
     end
 
     # A sample of +harness+'s benchmark (see #sample), of its case's, for

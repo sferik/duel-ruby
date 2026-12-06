@@ -237,9 +237,10 @@ class WorkerTest < DuelTest
       def self.measures = {"fake" => {kind: :timed}}
 
       define_method(:stop_sample) { times.shift }
+      define_method(:details) { "#{times.size} left" }
     end
     inputs = []
-    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => %w[1 2]}
+    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => %w[small large]}
     Duel.benchmarks["r: a before b"] = Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, __FILE__, proc { |_, input| (inputs << input) && (Calls.calls += 1) }, {},
       nil, {"rank" => rank}, :a, %w[x y], :thread)
     worker = Duel::Worker.new([fake, Calls])
@@ -250,15 +251,16 @@ class WorkerTest < DuelTest
     assert_equal %w[x x y y], inputs
     assert_equal 200, reply.fetch("timed").fetch("fake"), "the geometric mean of 100 and 400"
     assert_equal 4, reply.fetch("counted").fetch("calls"), "of every case"
+    assert_equal({"fake" => "small: 3 left / large: 2 left", "calls" => "small: 2 calls / large: 2 calls"}, reply.fetch("details"), "what was said of each case, by its name")
     assert_equal 1, worker.handle("op" => "sample", "name" => "r: a before b", "n" => 1).fetch("timed").fetch("fake"), "0 as 1"
-    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "counted" => {"c" => 5}, "heap" => 4, "details" => {"d" => "2"},
-                  "meta" => {"k" => 2, "first" => 1}},
+    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "counted" => {"c" => 5}, "heap" => 4,
+                  "details" => {"d" => "small: 1 / large: 2", "e" => "large: 3"}, "meta" => {"k" => 2, "first" => 1}},
       Duel::Worker.mean_of([{"timed" => {"t" => 2}, "counted" => {"c" => 2}, "heap" => 4, "details" => {"d" => "1"}, "meta" => {"k" => 1, "first" => 1}},
-        {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 3, "details" => {"d" => "2"}, "meta" => {"k" => 2}}]),
-      "the heap of the case that allocates the most, as each case runs on its own")
+        {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 3, "details" => {"d" => "2", "e" => "3"}, "meta" => {"k" => 2}}], %w[small large]),
+      "the heap of the case that allocates the most, as each case runs on its own, and what was said of each case, by its name")
     assert_equal([{"t" => 2}, {"t" => 5}, 3], Duel::Worker.mean_of([{"timed" => {"t" => 5}, "counted" => {}, "heap" => 1, "details" => {}, "meta" => {}},
       {"timed" => {"t" => 2}, "counted" => {}, "heap" => 3, "details" => {}, "meta" => {}},
-      {"timed" => {"t" => 3}, "counted" => {}, "heap" => 2, "details" => {}, "meta" => {}}]).values_at("least", "longest", "heap"),
+      {"timed" => {"t" => 3}, "counted" => {}, "heap" => 2, "details" => {}, "meta" => {}}], %w[1 2 3]).values_at("least", "longest", "heap"),
       "the quickest case, the slowest and the heap that's the most, wherever they are")
   end
 
