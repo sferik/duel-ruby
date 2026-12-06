@@ -91,6 +91,19 @@ class HarnessTest < DuelTest
     helpers([:untimed], owner: Kernel, visibility: :public) { Duel::Context.check }
   end
 
+  # A helper is Object's own method, as Object gives it, whatever it
+  # says of whether it defines one: on JRuby, with a module prepended to
+  # Object, it still says it defines one that was removed.
+  def test_a_helper_is_the_method_object_has
+    assert_nil Duel::Context.helper(:untimed)
+    helpers([:untimed], owner: Kernel) { assert_nil Duel::Context.helper(:untimed) }
+    helpers([:untimed]) { assert_equal Object.instance_method(:untimed), Duel::Context.helper(:untimed) }
+    Object.define_singleton_method(:private_method_defined?) { |*| true }
+    Duel::Context.check
+  ensure
+    Object.singleton_class.send(:remove_method, :private_method_defined?)
+  end
+
   # A plugin's own DSL methods (its DSL module's public ones): each is
   # given what the files of benchmarks that call it give it, and can call
   # duel. Adding a module's again does nothing, and a name that's taken

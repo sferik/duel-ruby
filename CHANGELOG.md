@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the
   runner's, and looked for it in the version managers instead.
+- A worker on JRuby no longer fails with a `NameError` for a helper
+  that was removed. With a module prepended to `Object` (as Prism
+  does), JRuby's `Object.private_method_defined?` still says a removed
+  method is defined, so Duel took it for a helper named as one of its
+  own methods, then failed to find where it was. Duel asks `Object`
+  for the method itself now.
 
 ## [0.3.2] - 2026-12-02
 
