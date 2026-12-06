@@ -127,6 +127,10 @@ class WorkerTest < DuelTest
 
     assert_equal({"my_gem/ext.#{dlext}" => File.join(File.realpath(lib), "my_gem", "ext.#{dlext}"),
                   "other.#{dlext}" => File.realpath(File.join(elsewhere, "other.#{dlext}"))}, extensions)
+    by_path = File.join(File.realpath(lib), "my_gem", "ext.#{dlext}")
+
+    assert_equal({"my_gem/ext.#{dlext}" => by_path}, Duel::Worker.extensions([by_path], ["/nowhere", linked]),
+      "one loaded by its real path, from a load path through a link")
     hello = Duel::Worker.new.hello
 
     assert_equal Duel::Worker.extensions($LOADED_FEATURES, $LOAD_PATH), Duel::Worker.extensions, "this process's"
@@ -147,6 +151,20 @@ class WorkerTest < DuelTest
     assert_empty Duel::Worker.twice([paths.first, once], load_path)
     assert_equal Duel::Worker.twice([paths.first, *$LOADED_FEATURES]), Duel::Worker.new(before: [paths.first]).hello.fetch("twice"),
       "this process's, with what was loaded before the version"
+  end
+
+  # What was loaded twice is named from the candidate's lib/ too, which
+  # may not be on a baseline worker's load path, where a directory above
+  # it is: its extension is still the one the version's own is.
+  def test_twice_names_the_candidates_from_its_lib
+    dlext = RbConfig::CONFIG["DLEXT"]
+    candidate, base = %w[candidate base].map { |name| FileUtils.mkdir_p(File.join(tmpdir, name, "lib")).first }
+    paths = [candidate, base].map { |dir| File.join(dir, "ext.#{dlext}").tap { |path| File.write(path, "") } }
+    load_path = [base, tmpdir]
+
+    assert_equal [*load_path, candidate], Duel::Worker.named_from(load_path, File.dirname(candidate))
+    assert_equal({"ext.#{dlext}" => paths.map { |path| File.realpath(path) }}, Duel::Worker.twice(paths, [*load_path, candidate]))
+    assert_equal [*$LOAD_PATH, File.join(Duel.config.root, "lib")], Duel::Worker.named_from, "this process's"
   end
 
   # The directories gems are installed in (that are there), at their
@@ -334,6 +352,8 @@ class WorkerTest < DuelTest
     end
     early = [File.join(candidate, "lib", "twinned.rb"), File.join(candidate, "lib", "twinned.#{dlext}")]
     $LOADED_FEATURES.push(*early)
+    # (A directory above the candidate's, as "." is in many a project.)
+    $LOAD_PATH.unshift(tmpdir)
     server, control = Duel::Control.listen(File.join(short_tmpdir, "c.sock"), unix: Duel::Control::UNIX)
     worker = Thread.new { Duel::Worker.main(base, candidate, control) }
     socket = ready(server, worker).accept
@@ -346,6 +366,7 @@ class WorkerTest < DuelTest
   ensure
     $LOADED_FEATURES.reject! { |feature| feature.include?("twinned") }
     $LOAD_PATH.delete(File.join(base, "lib"))
+    $LOAD_PATH.delete(tmpdir)
   end
 
   def test_main_reads_a_config_file

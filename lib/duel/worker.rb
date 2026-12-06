@@ -129,14 +129,24 @@ module Duel
     # say), and then the version's own: as an extension can't be
     # unloaded, both stay loaded. (For the runner to fail: see
     # Lane#check_builds.)
-    def self.twice(features, load_path = $LOAD_PATH, from = copies) =
+    def self.twice(features, load_path = named_from, from = copies) =
       loaded(features, load_path, from).select { |_, paths| paths.size > 1 }
+
+    # The directories that name what was loaded twice (see .twice): the
+    # load path, and the candidate's lib/ as well. In a baseline worker it
+    # may not be on the load path, as the version's own is: its extension,
+    # required by its path, would be named from a directory above it that
+    # is ("." or the project's, say), and not as the version's is.
+    def self.named_from(load_path = $LOAD_PATH, root = Duel.config.root) = load_path + [File.join(root, "lib")]
 
     # The native extensions loaded, as {feature => real paths}, each of
     # this worker's copies (+copies+: see .copies) as the file it's a copy
-    # of.
+    # of. A directory on the load path names what's in it by its real
+    # path too: an extension required by its path (require_relative) is
+    # loaded by its real path, whatever links the load path is through.
     def self.loaded(features, load_path, copies)
-      dirs = load_path.map { |dir| File.join(File.expand_path(dir), "") }
+      expanded = load_path.map { |dir| File.expand_path(dir) }
+      dirs = expanded.map { |dir| File.join(dir, "") } + gem_dirs(expanded)
       features.select { |feature| File.absolute_path?(feature) && feature.end_with?(".#{RbConfig::CONFIG.fetch("DLEXT")}") }.group_by do |path|
         dir = dirs.select { |prefix| path.start_with?(prefix) }.max_by(&:size)
         dir ? path.delete_prefix(dir) : File.basename(path)

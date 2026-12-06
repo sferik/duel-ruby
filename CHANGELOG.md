@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the
   runner's, and looked for it in the version managers instead.
+- A baseline worker that loaded the candidate's native extension as
+  well as its own says so (which fails the run) in two cases it
+  missed, where it named the two builds differently and so took them
+  for two extensions: where the candidate's `lib/` wasn't on the load
+  path and a directory above it was (`.`, say), and where an extension
+  was required by its path (`require_relative`), so loaded by its real
+  path, under a load path that reached it through a symbolic link.
 
 ## [0.3.2] - 2026-12-02
 
