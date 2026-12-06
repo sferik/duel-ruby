@@ -200,7 +200,7 @@ module Duel
     # None past the deadline (see #initialize): TimeUp.
     def profile(name, n)
       return unless @profiler
-      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
+      on_time
 
       # @type var sides: Hash[String, WorkerProcess]?
       sides = firsts
@@ -420,9 +420,10 @@ module Duel
     # Every worker runs the benchmark a few times, and then, all at once
     # (none of it is measured, so they needn't take turns), for the
     # seconds --warm says (Settings#warm), or else until it's steady (see
-    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most.
+    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most. Not
+    # past the deadline (see #initialize): it ends there, with TimeUp.
     def warm(name, n)
-      warm_until = monotonic + @warm
+      warm_until = [monotonic + @warm, @deadline].min
       in_parallel(every_worker) do |worker|
         2.times { worker.sample(name, n) }
         if @settings.warm
@@ -431,6 +432,7 @@ module Duel
           steady(worker, name, n, warm_until)
         end
       end
+      on_time if warm_until == @deadline
     end
 
     # A worker's warm-up ends once STEADY_WINDOWS windows of STEADY
@@ -745,7 +747,7 @@ module Duel
     # from +candidate+, a candidate worker, the baseline's first if
     # +base_first+ (see #pair). None past the deadline (see #initialize).
     def sampled(name, n, base, candidate, base_first:, runs:, count:)
-      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
+      on_time
 
       order = base_first ? [base, candidate] : [candidate, base]
       process = process_of(name)
@@ -852,6 +854,7 @@ module Duel
       MEMORY_SAMPLES.times do |i|
         sides = i.even? ? %w[baseline candidate] : %w[candidate baseline]
         sides.each do |side|
+          on_time
           peaks.fetch(side) << fresh(side) do |worker|
             worker.request("setup", name, trial: false)
             worker.request("memory", name, n: n).fetch("peak")
@@ -876,5 +879,10 @@ module Duel
     end
 
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    # Fails, with TimeUp, past the deadline (see #initialize).
+    def on_time
+      raise TimeUp, "the run reached its time limit" if monotonic > @deadline
+    end
   end
 end

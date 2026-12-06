@@ -955,6 +955,23 @@ class LaneTest < DuelTest
 
   # Warming up takes samples on every worker, at once, until the warm-up
   # time is over (here, on a clock that ticks once a look: two looks).
+  # A warm-up ends at the deadline, with TimeUp, as long as it was to be.
+  def test_warming_up_past_the_deadline
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      run = settings(warm: 1000.0)
+      l = Duel::Lane.new(config, run, sides(run), deadline: 1010.0)
+      clock = 1000
+      lock = Mutex.new
+      l.define_singleton_method(:monotonic) { lock.synchronize { clock += 1 } }
+      error = assert_raises(Duel::TimeUp) { l.send(:warm, "b", 1) }
+      l.stop
+
+      assert_equal "the run reached its time limit", error.message
+      assert_operator samples(workers).size, :<=, (6 * 2) + 10, "none past it: each worker's first two, and one a tick up to it"
+    end
+  end
+
   def test_warming_up_for_a_while
     with_fake_workers do |workers|
       workers.benchmark("b")

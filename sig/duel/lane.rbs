@@ -235,5 +235,8 @@ module Duel
     def fresh: [T] (String side) { (WorkerProcess worker) -> T } -> T
 
     def monotonic: () -> Float
+
+    # Fails, with TimeUp, past the deadline.
+    def on_time: () -> void
   end
 end
