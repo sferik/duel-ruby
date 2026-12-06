@@ -311,7 +311,9 @@ end
 `duel` loads the files of benchmarks but for any file that another kind
 of run's files take, so a glob as broad as `duel/**/*.rb` leaves each
 kind of run its own. A file that two other kinds of run both match
-fails, saying so.
+fails, saying so, and so does one that a glob of benchmarks matches
+where another kind of run's files are broader, which would take it from
+`duel` without a word.
 
 Each worker knows its kind of run, `Duel.mode`, and its side,
 `Duel.side`: `"head"` for the candidate, and `"base"` for the

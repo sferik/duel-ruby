@@ -375,6 +375,10 @@ benchmarks fails, saying so, and so does a benchmark in a file of ranks.
 A helper that both kinds of file require is loaded by both. A file that
 both `c.benchmarks` and `c.ranks` match is a file of ranks, so a glob of
 benchmarks as broad as `duel/**/*.rb` leaves your ranks to `duel rank`.
+It doesn't work the other way about: a glob of ranks that's broader than
+the benchmarks' (`duel/**/*.rb`, with the default `duel/**/*_duel.rb`)
+fails, saying so, since it would take every benchmark from `duel`, and
+`duel` would pass, comparing none.
 
 Every worker of `duel rank` loads the rank's file, and must within
 `--timeout`, on a runner as busy as the rank makes it, so keep what it

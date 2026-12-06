@@ -346,6 +346,9 @@ module Duel
 
     def add_hook: (Symbol name, Proc? block) -> void
 
+    # Fails where files two kinds of run match aren't none.
+    def clash: (Symbol? one, Symbol? other, Array[String] both) -> void
+
     # Sets a kind of run's files, as the setting named says.
     def set_files: (Symbol mode, String | Array[String] globs, Symbol | String name) -> (String | Array[String])
   end

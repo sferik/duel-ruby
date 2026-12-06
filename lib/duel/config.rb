@@ -696,18 +696,22 @@ module Duel
     # kind of run, which are theirs, so a glob of benchmarks as broad as
     # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
     # that two other kinds of run match is an Error: it can't be both's.
-    # So is one that `duel`'s globs name (with no wildcard) and another
-    # kind of run's match: it would be left out of `duel` without a word.
+    # So is one that a glob of `duel`'s and another kind of run's match
+    # where `duel`'s isn't the broader (it names the file, with no
+    # wildcard, or leaves out some of the other's files): a ranks' glob as
+    # broad as "duel/**/*.rb" would take every benchmark from `duel`
+    # without a word, and `duel` would pass, comparing none.
     # @api private
     def files_of(mode)
       files(mode)
       matched = @files.transform_values { |globs| matching(globs) }
       others = matched.except(:duel)
-      claimed = others.merge(duel: matching(Config.list(@files.fetch(:duel)).reject { |glob| glob.match?(/[*?\[{]/) }))
-      clashes = others.keys.combination(2).to_a + others.keys.map { |other| [:duel, other] }
-      clashes.each do |one, other|
-        both = claimed.fetch(one) & claimed.fetch(other)
-        raise Error, "#{both.first} is a file of #{one.inspect} and of #{other.inspect}: give it one kind of run's files (c.files)" unless both.empty?
+      others.keys.combination(2).each { |one, other| clash(one, other, matched.fetch(one) & matched.fetch(other)) }
+      Config.list(@files.fetch(:duel)).each do |glob|
+        own = matching(glob)
+        others.each do |other, theirs|
+          clash(:duel, other, own & theirs) unless glob.match?(/[*?\[{]/) && (theirs - own).empty?
+        end
       end
       own = matched.fetch(mode)
       (mode == :duel) ? own - others.values.flatten : own
@@ -725,6 +729,12 @@ module Duel
     private
 
     def add_hook(name, block) = @hooks.fetch(name) << Duel.hook(name, block)
+
+    # Fails where +both+, files that kinds of run +one+ and +other+ match,
+    # aren't none (see #files_of).
+    def clash(one, other, both)
+      raise Error, "#{both.first} is a file of #{one.inspect} and of #{other.inspect}: give it one kind of run's files (c.files)" unless both.empty?
+    end
 
     # Sets +mode+'s files (see #files) to +globs+, as the setting +name+d
     # (c.benchmarks, say) says, and returns them.

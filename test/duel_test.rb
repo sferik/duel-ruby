@@ -674,6 +674,18 @@ class ConfigTest < DuelTest
 
     assert_equal "#{File.join(root, "duel", "a_rank.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)", error.message,
       "a file of benchmarks named, with no wildcard, isn't left out without a word"
+    config.benchmarks = "duel/**/*_duel.rb"
+    config.ranks = "duel/**/*.rb"
+    error = assert_raises(Duel::Error) { config.files_of(:rank) }
+
+    assert_equal "#{File.join(root, "duel", "sample_duel.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)",
+      error.message, "a glob of ranks broader than the benchmarks' doesn't take them from duel without a word"
+    config.benchmarks = %w[duel/**/*.rb duel/*_duel.rb]
+
+    assert_raises(Duel::Error, "nor where another of duel's is broader") { config.files_of(:duel) }
+    config.benchmarks = "duel/**/*.rb"
+
+    assert_empty config.files_of(:duel), "as broad as the ranks', the files are theirs"
   end
 
   # A plugin's kind of run has its own files, as it declares them, or as
