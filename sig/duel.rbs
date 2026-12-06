@@ -371,6 +371,11 @@ module Duel
     def self.hooks: (String name, Hash[Symbol, untyped] hooks, ^(?) [self: Context] -> untyped body, ?batch: Integer, ?method: String,
                      ?options: String) -> hooks
 
+    # What's wrong with a benchmark's block that takes n, where
+    # around_iteration runs.
+    # @api private
+    def self.around_with_n: (Integer batch) -> String
+
     # Defines a benchmark of a whole process: a command (as Process.spawn
     # takes it), or Ruby code, run fresh for each version in every sample
     # (the fastest of +runs+).

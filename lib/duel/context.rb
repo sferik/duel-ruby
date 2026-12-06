@@ -101,7 +101,7 @@ module Duel
       iteration = nil #: Iteration?
       hooks(:around_iteration, hooks).reverse_each { |hook| iteration = Iteration.new(self, hook, iteration) }
       @iteration = iteration
-      raise Error, "#{definition.name}: around_iteration runs around each iteration: give the benchmark's block no parameter" if @given_n && @iteration
+      raise Error, "#{definition.name}: #{DSL.around_with_n(body.arity)}" if @given_n && @iteration
     end
 
     # (See Context#once.)

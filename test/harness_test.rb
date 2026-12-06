@@ -280,6 +280,10 @@ class HarnessTest < DuelTest
     once.trial
 
     assert_equal [[:a, 4], [:a, 1]], seen
+    error = assert_raises(Duel::Error) { Duel::Harness.new(ranked(:a) { |_entry, n| n }, config_hooks(around_iteration: [->(iteration) { iteration.call }])) }
+
+    assert_equal "r: a before b: around_iteration runs around each iteration: give the benchmark's block the entry alone", error.message,
+      "given the configuration's, a rank's block takes the entry still"
   end
 
   # A rank's pair with cases gives its block the entry and its case's
@@ -310,6 +314,12 @@ class HarnessTest < DuelTest
     once.trial
 
     assert_equal [[:a, "x", 3], [:a, "x", 1], [:a, "y", 1]], seen
+    error = assert_raises(Duel::Error) do
+      Duel::Harness.new(ranked(:a, cases: %w[x]) { |_entry, _input, n| n }, config_hooks(around_iteration: [->(iteration) { iteration.call }]))
+    end
+
+    assert_equal "r: a before b: around_iteration runs around each iteration: give the benchmark's block the entry and the case's input alone",
+      error.message
   end
 
   # In a rank's pair with cases, its once blocks run in the first case's

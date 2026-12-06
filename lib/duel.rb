@@ -535,13 +535,17 @@ module Duel
       raise ArgumentError, "#{method} #{name.inspect}: no option #{unknown.join(", ")} (#{options}, #{HOOKS.join(", ")})" unless unknown.empty?
 
       hooks.each { |hook, block| Duel.hook(hook, block) }
-      if hooks.key?(:around_iteration) && body.arity == batch
-        raise ArgumentError, "#{method} #{name.inspect}: around_iteration runs around each iteration: give the benchmark's block " \
-          "#{{1 => "no parameter", 2 => "the entry alone", 3 => "the entry and the case's input alone"}.fetch(batch)}"
-      end
+      raise ArgumentError, "#{method} #{name.inspect}: #{around_with_n(batch)}" if hooks.key?(:around_iteration) && body.arity == batch
 
       hooks
     end
+
+    # What's wrong with a benchmark's block that takes +batch+ parameters,
+    # n among them, where around_iteration runs (see DSL.hooks): it can't
+    # take n.
+    # @api private
+    def self.around_with_n(batch) = "around_iteration runs around each iteration: give the benchmark's block " \
+      "#{{1 => "no parameter", 2 => "the entry alone", 3 => "the entry and the case's input alone"}.fetch(batch)}"
 
     # Defines a benchmark of a whole process, booting an app or requiring
     # a library, say: each of its samples is a fresh process for each
