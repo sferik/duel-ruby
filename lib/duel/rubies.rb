@@ -165,9 +165,10 @@ module Duel
       # match one: with or without "ruby-" for CRuby (a bare version is
       # CRuby's), with its engine's name for another ("jruby-10.1.2.0",
       # "truffleruby+graalvm-24.1.0"), and exactly or by its first parts
-      # ("3.4" for 3.4.11, as mise and chruby take it).
+      # ("3.4" for 3.4.11, as mise and chruby take it). A development
+      # version's has a suffix ("jruby-10.1.4.0-SNAPSHOT").
       def runner_asked?(version, engine: RUBY_ENGINE, engine_version: RUBY_ENGINE_VERSION)
-        match = /\A(?:([a-z]+)(?:\+[^-]+)?-)?(\d[\w.]*)\z/.match(version)
+        match = /\A(?:([a-z]+)(?:\+[^-]+)?-)?(\d[\w.-]*)\z/.match(version)
         return false unless match
 
         name, number = match.captures

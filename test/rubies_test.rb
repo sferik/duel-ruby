@@ -142,6 +142,10 @@ class RubiesTest < DuelTest
     {"jruby-10.1.2.0" => true, "jruby-10.1" => true, "10.1.2.0" => false, "truffleruby-10.1.2.0" => false}.each do |version, runners|
       assert_equal runners, Duel::Rubies.runner_asked?(version, engine: "jruby", engine_version: "10.1.2.0"), version
     end
+    {"jruby-10.1.4.0-SNAPSHOT" => true, "jruby-10.1" => true, "jruby-10.1.4.0" => false, "jruby-10.1.4.0-SNAPSHOT9" => false,
+     "10.1.4.0-SNAPSHOT" => false}.each do |version, runners|
+      assert_equal runners, Duel::Rubies.runner_asked?(version, engine: "jruby", engine_version: "10.1.4.0-SNAPSHOT"), "a development version: #{version}"
+    end
     assert Duel::Rubies.runner_asked?("truffleruby+graalvm-24.1.0", engine: "truffleruby", engine_version: "24.1.0")
     refute Duel::Rubies.runner_asked?("truffleruby+-24.1.0", engine: "truffleruby", engine_version: "24.1.0"), "a + names more"
     assert_equal Duel::Rubies.runner_asked?(RUBY_ENGINE_VERSION, engine: RUBY_ENGINE, engine_version: RUBY_ENGINE_VERSION),

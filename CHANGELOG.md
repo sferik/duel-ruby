@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new output, `faster` (on GitLab CI, `DUEL_FASTER`), which the
   workflows that `duel init` writes pass on to `duel comment`.
 
+### Fixed
+
+- A version file that asks for the runner's own Ruby by a development
+  version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
+  the runner's Ruby. Duel didn't take a version with a suffix for the
+  runner's, and looked for it in the version managers instead.
+
 ## [0.3.2] - 2026-12-02
 
 ### Added
