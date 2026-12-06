@@ -36,6 +36,9 @@ module Duel
 
     attr_reader benchmarks: Hash[String, Definition::summary]
 
+    # What the DSL methods recorded as it loaded its files, by key.
+    attr_reader records: Hash[String, Duel::record]
+
     attr_reader metrics: Array[Metric::spec]
 
     attr_reader memory: bool
@@ -77,6 +80,12 @@ module Duel
     def stop: (?wait: Numeric) -> void
 
     private
+
+    # What the worker says first, once it has loaded and connected. One
+    # that doesn't get that far is killed, and its connection closed.
+    @greeted: bool?
+
+    def greeted: (UNIXServer | TCPServer server, String address) -> reply
 
     def accept: (UNIXServer | TCPServer server, String address) -> (UNIXSocket | TCPSocket)
 

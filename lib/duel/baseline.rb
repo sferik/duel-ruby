@@ -220,8 +220,12 @@ module Duel
     # run, so a stale or missing build (a C extension the code quietly
     # does without, say) never decides a comparison. Builds are
     # incremental, so one already done costs little.
-    def build(dir, what)
-      command = @config.build
+    def build(dir, what) = Baseline.build(@config, dir, what)
+
+    # Builds the tree in +dir+ as +config+ says (see #build): a tree with
+    # no baseline, as `duel rank` ranks, too.
+    def self.build(config, dir, what)
+      command = config.build
       return unless command
 
       output, status = Spawn.open3(:capture2e, command, chdir: dir)

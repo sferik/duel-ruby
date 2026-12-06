@@ -21,12 +21,23 @@ module Duel
     # Harness#trial), or, in a worker that ran none, its first peak
     # memory sample (see Harness#run_memory), as an untimed block. Never
     # when it's measured otherwise. (Not the setup hook, which runs
-    # before the benchmark, outside its block: see HOOKS.)
+    # before the benchmark, outside its block: see HOOKS.) In a rank's
+    # pair with cases, it runs in the first case's trial alone: what it
+    # sets up is shared by every case, whose samples take turns, so it
+    # can't depend on the case's input.
     def once(&) = @__duel_harness.once(&)
 
     # Runs the block with measuring paused (see DSL#duel), and returns
     # what it does.
     def untimed(&) = @__duel_harness.untimed(&)
+
+    # Keeps +value+ under +key+ (a plugin's own: see DSL#duel's meta:)
+    # with the sample being taken, for a kind of run of its own to read
+    # (see Result#meta), and returns it. Only in a measured sample: in
+    # the benchmark's trial, or a sample of its peak memory or a profile,
+    # it keeps nothing. A worker sends it to the runner, so give it only
+    # strings, numbers, true, false, nil, and arrays and hashes of them.
+    def sample_meta(key, value) = @__duel_harness.sample_meta(key, value)
 
     # Fails if a helper that files of benchmarks define (a method of
     # Object's own: a def at the top of a file) has the name of a method
@@ -61,13 +72,26 @@ module Duel
 
     attr_reader :definition, :context
 
+    # The input of the case its samples run, for a rank's pair with cases
+    # (see DSL#duel_rank): the first, until it's told another.
+    attr_accessor :input
+
     # +hooks+: the configuration's (Config#hooks), by name.
     def initialize(definition, hooks = NO_HOOKS)
       @definition = definition
       @context = Context.new(self)
       body = definition.body
       @body = bound(body)
-      @given_n = body.arity == 1
+      # (A rank's pair gives its body the entry first, and then its case's
+      # input, where it has cases: see DSL#duel_rank. Only a rank's pair
+      # has a clock of its own: a plugin's benchmark may have "rank" in
+      # its meta.)
+      @ranked = !definition.clock.nil?
+      @entry = definition.entry
+      @cases = definition.cases
+      @input = @cases&.first
+      # (Its parameters but n: the entry, and the case's input, if any.)
+      @given_n = body.arity == [@ranked, @cases].count(&:itself) + 1
       @setup = plain_hooks(:setup, hooks)
       @teardown = plain_hooks(:teardown, hooks).reverse
       @before_sample = plain_hooks(:before_sample, hooks)
@@ -82,7 +106,7 @@ module Duel
 
     # (See Context#once.)
     def once(&)
-      if @trial then yield
+      if @trial then (yield if @first_case)
       elsif @once_done == false then untimed(&)
       end
     end
@@ -95,6 +119,16 @@ module Duel
       Duel.measuring? ? sample.pause { Duel.measured(false, &) } : yield
     end
 
+    # (See Context#sample_meta.)
+    def sample_meta(key, value)
+      sample = @sample || raise(Error, "#{@definition.name}: sample_meta outside a sample")
+      # (A trial's, or a peak memory's or a profile's, keeps nothing.)
+      case sample
+      when Sample then sample.meta[key] = value
+      end
+      value
+    end
+
     # Runs its setup hooks.
     def prepare = @setup.each(&:call)
 
@@ -102,11 +136,17 @@ module Duel
     # first).
     def finish = @teardown.each(&:call)
 
-    # Runs the benchmark once, measuring nothing, with its once blocks:
-    # one that this version can't run (it uses something new) fails here.
+    # Runs the benchmark once (each case, for a rank's pair with cases),
+    # measuring nothing, with its once blocks (in the first case's alone:
+    # see Context#once): one that this version (or this entry) can't run
+    # fails here.
     def trial
       @trial = true
-      run(1, Trial.new)
+      (@cases || [nil]).each_with_index do |input, i|
+        @input = input
+        @first_case = i.zero?
+        run(1, Trial.new)
+      end
     ensure
       @trial = false
       @once_done = true
@@ -172,7 +212,10 @@ module Duel
       Duel.measured(!@trial) do
         sample = @sample #: _Sample
         sample.unpause do
-          done = @body.call
+          done = if @cases then @body.call(@entry, @input)
+          elsif @ranked then @body.call(@entry)
+          else @body.call
+          end
           @after.each(&:call)
           done
         end
@@ -255,7 +298,25 @@ module Duel
       end
 
       if @given_n
-        @body.call(n)
+        if @cases then @body.call(@entry, @input, n)
+        elsif @ranked then @body.call(@entry, n)
+        else @body.call(n)
+        end
+      elsif @cases
+        entry = @entry
+        input = @input
+        i = 0
+        while i < n
+          @body.call(entry, input)
+          i += 1
+        end
+      elsif @ranked
+        entry = @entry
+        i = 0
+        while i < n
+          @body.call(entry)
+          i += 1
+        end
       else
         i = 0
         while i < n
@@ -345,6 +406,12 @@ module Duel
 
     # @api private
     attr_reader :timed, :counted, :heap, :details
+
+    # What's kept of it by key (a plugin's own: see Context#sample_meta),
+    # which a metric's #start_sample or #stop_sample may add to as well.
+    # (Made when it's first asked for, so that a sample that keeps nothing
+    # allocates nothing more.)
+    def meta = @meta ||= {}
 
     # +metrics+: the worker's metric instances, outermost first (CPU, the
     # innermost, last). +counting+: whether counted measures are taken

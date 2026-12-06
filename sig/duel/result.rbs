@@ -5,7 +5,8 @@ module Duel
     # A timed metric's verdict, and each version's (the median of its
     # samples).
     type timed = { "median" => Float, "limit" => Float, "across" => bool, "unit" => String?, "plural" => String?, "interval" => Array[Float]?, "pairs" => Integer,
-                   ?"processes" => Integer, "verdict" => String, "baseline" => Metric::value, "candidate" => Metric::value }
+                   ?"processes" => Integer, "verdict" => String, "baseline" => Metric::value, "candidate" => Metric::value,
+                   ?"longest" => { "baseline" => Metric::value, "candidate" => Metric::value } }
 
     # Each worker's median of a measure judged by process, by version,
     # and its lane's number.
@@ -32,6 +33,10 @@ module Duel
     # @api private
     NOTHING_SAID: Hash[String, String]
 
+    # What a sample kept where it kept nothing.
+    # @api private
+    NOTHING_KEPT: Hash[String, untyped]
+
     # The verdicts that say a timing isn't slower.
     # @api private
     CLEARED: Array[String]
@@ -40,6 +45,11 @@ module Duel
     @timed: Hash[String, timed]
     @counted: Hash[String, counted]
     @details: Hash[String, Hash[String, String]]
+    @meta: Hash[String, Hash[String, Array[untyped]]]
+
+    # What samples kept, of the pairs it was judged on: by key, each
+    # version's, in the order they were taken.
+    attr_reader meta: Hash[String, Hash[String, Array[untyped]]]
     @confirmations: Array[Result]
     @close_calls: Array[Result]
     @rechecks: Array[Result]
@@ -123,6 +133,10 @@ module Duel
 
     # @api private
     def initialize: (String name) -> void
+
+    # Keeps what a pair of samples kept, by key.
+    # @api private
+    def keep: (Worker::sampled base, Worker::sampled candidate) -> void
 
     # Keeps what metrics said of a pair of samples.
     # @api private

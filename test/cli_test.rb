@@ -1,9 +1,14 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "support/fake_workers"
+require "duel/command/rank"
 
 class CLITest < DuelTest
   cover "Duel::CLI*"
+  cover "Duel::Command*"
+  cover "Duel.command"
+  cover "Duel.commands"
 
   def cli(*argv, env: {}) = Duel::CLI.new(argv, env: env, out: (@out = StringIO.new), err: (@err = StringIO.new))
 
@@ -92,6 +97,7 @@ class CLITest < DuelTest
   def test_help
     assert_equal <<~HELP, cli.send(:parser, Duel::Settings.defaults).help
       Usage: duel [options]
+             duel rank [options]
              duel base [options]
              duel init [options]
              duel clean [--config PATH]
@@ -99,7 +105,8 @@ class CLITest < DuelTest
              duel mark-passed BRANCH
              duel badge BRANCH [options]
 
-      Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit it would compare
+      Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank
+      (duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare
       with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,
       and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.
 
@@ -169,6 +176,58 @@ class CLITest < DuelTest
   def test_a_needless_argument
     assert_equal 2, cli("--base", "v1", "v2", "v3").run
     assert_equal "duel: needless argument: v2\n", @err.string
+    assert_equal 2, cli("nope").run
+    assert_equal "duel: needless argument: nope\n", @err.string, "no command nope (no duel/command/nope)"
+  end
+
+  # A command registered (Duel.command) is required from
+  # duel/command/NAME, as a gem's is, and given the arguments after its
+  # name, the environment, and where to print. A file that registers
+  # none fails, saying so, and one that fails to load raises.
+  def test_a_command_from_a_gem
+    lib = File.join(tmpdir, "lib")
+    FileUtils.mkdir_p(File.join(lib, "duel", "command"))
+    File.write(File.join(lib, "duel", "command", "fake-hello.rb"), <<~RUBY)
+      class FakeHello
+        Duel.command("fake-hello", self)
+
+        def initialize(argv, env:, out:, err:) = (@argv, @env, @out, @err = argv, env, out, err)
+
+        def run = @out.puts("hello, \#{@argv.join(" ")} \#{@env.fetch("WHO")}") || @err.puts("ok") || 7
+      end
+    RUBY
+    File.write(File.join(lib, "duel", "command", "fake-nothing.rb"), "")
+    File.write(File.join(lib, "duel", "command", "fake-broken.rb"), "require \"no_such_library_anywhere\"\n")
+    $LOAD_PATH.unshift(lib)
+
+    assert_equal 7, cli("fake-hello", "a", "b", env: {"WHO" => "c"}).run
+    assert_equal ["hello, a b c\n", "ok\n"], [@out.string, @err.string]
+    assert_same Duel.commands.fetch("fake-hello"), Duel::CLI.command("fake-hello"), "registered once, as it's required"
+    assert_equal 2, cli("fake-nothing").run
+    assert_equal "duel: duel/command/fake-nothing registers no command \"fake-nothing\" (Duel.command)\n", @err.string
+    error = assert_raises(LoadError) { cli("fake-broken").run }
+
+    assert_equal "no_such_library_anywhere", error.path
+    assert_nil Duel::CLI.command("--fake-hello"), "an option"
+    assert_nil Duel::CLI.command("Fake-hello"), "no command's name"
+    assert_nil Duel::CLI.command(nil)
+    # (Names that would find a file outside duel/command, if they were
+    # taken: duel/version, which registers no command.)
+    assert_equal [nil, nil], %w[../version x/../../version].map { |name| Duel::CLI.command(name) }, "no command's name"
+    assert_equal "rank", Duel.command("rank", Duel::Command::Rank), "Duel's own, as it registers itself"
+    assert_same Duel::Command::Rank, Duel::CLI.command("rank")
+    Duel.command("z", Duel::Command::Rank)
+
+    assert_same Duel::Command::Rank, Duel::CLI.command("z"), "registered, with no file of its own, and one letter long"
+    registered = Duel.remove_instance_variable(:@commands)
+
+    assert_equal({}, Duel.commands, "none yet")
+    Duel.instance_variable_set(:@commands, registered)
+  ensure
+    $LOAD_PATH.delete(lib)
+    $LOADED_FEATURES.reject! { |feature| feature.start_with?(lib) }
+    Duel.commands.delete("fake-hello")
+    Duel.commands.delete("z")
   end
 
   # Each version's Ruby: its version file's (version-file, or
@@ -546,6 +605,162 @@ class CLITest < DuelTest
 
     assert_equal 0, Dir.chdir(repo) { cli("--base", "HEAD^").run }
     assert_includes @out.string, "lib, ext, duel, .duel.rb, .config/duel.rb, .config/duel/config.rb unchanged since the baseline, so there's nothing to compare (--force to anyway)"
+  end
+
+  # `duel rank`, in a project of its own (whatever the run's event says
+  # of a baseline), with its workers faked, and its reports.
+  def rank_with(workers, *argv, env: {}, config: "")
+    project = FileUtils.mkdir_p(File.join(tmpdir, "ranked")).first
+    File.write(File.join(project, ".duel.rb"), config)
+    event = File.join(tmpdir, "event.json")
+    File.write(event, JSON.generate({"before" => "abc"}))
+    env = {"GITHUB_EVENT_NAME" => "push", "GITHUB_EVENT_PATH" => event, **env}
+    made = []
+    ranking = Duel::Ranking.method(:new)
+    status = stub(Duel::Ranking, :new, ->(*args, **options) { ranking.call(*args, **options).tap { |r| made << r } }) do
+      Dir.chdir(project) { cli("rank", "--processes", "3", "--jobs", "1", *argv, env:).run }
+    end
+    [status, made.first]
+  end
+
+  def rank_pair(workers, name = "r: x before y")
+    rank = {"name" => "r", "earlier" => "x", "later" => "y", "limit" => nil, "cpu" => "thread"}
+    workers.benchmark(name, judge: %w[timed], meta: {"rank" => rank}) { |_, n, _| {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
+  end
+
+  def test_rank
+    json = File.join(tmpdir, "reports", "rank.json")
+    markdown = File.join(tmpdir, "reports", "rank.md")
+    with_fake_workers do |workers|
+      rank_pair(workers)
+      outputs = File.join(tmpdir, "outputs")
+      status, ranking = rank_with(workers, "--json", json, "--markdown", markdown, env: {"GITHUB_OUTPUT" => outputs})
+      settings = ranking.instance_variable_get(:@settings)
+
+      assert_equal 0, status
+      assert_equal [nil, nil, false], [settings.base, settings.base_dir, settings.force]
+      assert_equal File.realpath(File.join(tmpdir, "ranked", ".duel.rb")), File.realpath(settings.config_path), "the project's"
+      assert_match(/\ARanking 1 pair, 1 at a time, in /, @out.string)
+      assert_equal ["rank", "passed", 0], JSON.parse(File.read(json)).values_at("kind", "status", "exit")
+      assert_equal "### 🟢 Duel: no pair out of order\n", File.read(markdown).lines.first
+      refute_path_exists outputs, "a rank comments on nothing"
+      workers.fail("head-1", "setup", "r: x before y")
+      status, = rank_with(workers, "--json", json, env: {"GITHUB_OUTPUT" => outputs})
+
+      assert_equal 1, status
+      assert_equal ["failed", 1, "error"], JSON.parse(File.read(json)).then { |report| [*report.values_at("status", "exit"), report.fetch("pairs").first.fetch("verdict")] }
+      refute_path_exists outputs
+    end
+  end
+
+  # Nothing to rank passes, saying so.
+  def test_nothing_to_rank
+    json = File.join(tmpdir, "rank.json")
+    with_fake_workers do |workers|
+      markdown = File.join(tmpdir, "rank.md")
+
+      assert_equal 0, rank_with(workers, "--json", json, "--markdown", markdown).first
+      assert_equal "duel: no rank (duel_rank) has a pair to rank\n", @out.string.lines.last
+      assert_equal "### ⬜ Duel: nothing to rank\n", File.read(markdown).lines.first
+      assert_equal %w[rank nothing_to_compare], JSON.parse(File.read(json)).values_at("kind", "status")
+      rank_pair(workers)
+
+      assert_equal 0, rank_with(workers, "--filter", "nope").first
+      assert_equal "duel: no rank (duel_rank) has a pair to rank that matches --filter\n", @out.string.lines.last
+    end
+  end
+
+  # A rank whose skip: left one entry has no pair, and the reports say
+  # what it left out, and why.
+  def test_nothing_to_rank_but_what_was_left_out
+    json = File.join(tmpdir, "rank.json")
+    markdown = File.join(tmpdir, "rank.md")
+    with_fake_workers do |workers|
+      workers.records = {"ranks" => {"r" => {"order" => %w[x y z], "left_out" => {"y" => "it doesn't load here", "z" => "no"}}}}
+
+      assert_equal 0, rank_with(workers, "--json", json, "--markdown", markdown).first
+      assert_includes @out.string, "  r leaves y out: it doesn't load here\n"
+      assert_equal "### ⬜ Duel: nothing to rank\n\nno rank (duel\\_rank) has a pair to rank\n" \
+        "\n- `r` leaves `y` out: it doesn't load here\n- `r` leaves `z` out: no\n", File.read(markdown)
+      assert_equal [0, "duel: no rank (duel_rank) has a pair to rank",
+        [{"rank" => "r", "entry" => "y", "reason" => "it doesn't load here"}, {"rank" => "r", "entry" => "z", "reason" => "no"}]],
+        JSON.parse(File.read(json)).values_at("exit", "message", "left_out")
+      workers.records = {}
+
+      assert_equal 0, rank_with(workers, "--markdown", markdown).first
+      assert_equal "### ⬜ Duel: nothing to rank\n\nno rank (duel\\_rank) has a pair to rank\n", File.read(markdown), "no list"
+    end
+  end
+
+  # A baseline, or --force, is duel's, not duel rank's, which ranks one
+  # tree: one given as an option is a mistake. The environment's
+  # (DUEL_BASE, DUEL_FORCE) are left out: a job that runs duel too may
+  # set them.
+  def test_rank_takes_no_baseline
+    [%w[--base main], %W[--base #{tmpdir}], %w[--force], %w[--base main --force]].each do |argv|
+      assert_equal 2, cli("rank", *argv).run
+      assert_equal "duel: invalid option: #{argv.grep(/\A--/).join(", ")} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string
+    end
+    {"--base" => [{"DUEL_BASE" => tmpdir}, "--base", "v1"], "--force" => [{"DUEL_BASE" => "v1"}, "--force"]}.each do |said, (env, *argv)|
+      assert_equal 2, cli("rank", *argv, env:).run
+      assert_equal "duel: invalid option: #{said} (duel rank ranks one tree: --candidate's, or this one)\n", @err.string, said
+    end
+    assert_equal 2, cli("rank", "base").run
+    assert_equal "duel: needless argument: base\n", @err.string, "duel's own commands are none of duel rank's"
+    assert_equal 0, cli("rank", "--version").run
+    assert_equal "duel #{Duel::VERSION}\n", @out.string
+  end
+
+  # A baseline, or --force, that the environment sets (DUEL_BASE,
+  # DUEL_FORCE) is left out of a rank: a job that runs duel too may set
+  # them.
+  def test_rank_leaves_out_the_environments_baseline
+    with_fake_workers do |workers|
+      rank_pair(workers)
+      [{"DUEL_BASE" => "main"}, {"DUEL_BASE" => tmpdir}, {"DUEL_FORCE" => "1"}, {"DUEL_BASE" => "v1", "DUEL_FORCE" => "true"}].each do |env|
+        status, ranking = rank_with(workers, env:)
+        settings = ranking.instance_variable_get(:@settings)
+
+        assert_equal [0, nil, nil, false], [status, settings.base, settings.base_dir, settings.force], env.inspect
+      end
+    end
+  end
+
+  # A rank builds its tree first (c.build), as duel builds the candidate,
+  # and one that won't build is a rank that couldn't run.
+  def test_rank_builds_the_tree
+    with_fake_workers do |workers|
+      rank_pair(workers)
+      # (Ruby builds it, not a shell's commands: cmd.exe takes ; for text.)
+      builds = %(#{RbConfig.ruby} -e "File.write('built', '')")
+
+      assert_equal 0, rank_with(workers, config: "Duel.configure { |c| c.build = #{builds.inspect} }\n").first
+      assert_path_exists File.join(tmpdir, "ranked", "built")
+      candidate = FileUtils.mkdir_p(File.join(tmpdir, "candidate")).first
+
+      assert_equal 0, rank_with(workers, "--candidate", candidate, config: "Duel.configure { |c| c.build = #{builds.inspect} }\n").first
+      assert_path_exists File.join(candidate, "built"), "--candidate's"
+      failing = %(#{RbConfig.ruby} -e "puts 'nope'; exit 1")
+
+      assert_equal 2, rank_with(workers, config: "Duel.configure { |c| c.build = #{failing.inspect} }\n").first
+      assert_equal "duel: building the tree (#{failing}) failed:\nnope\n", @err.string
+    end
+  end
+
+  # A ranking that couldn't run says so, and its JSON is a rank's.
+  def test_a_rank_that_couldnt_run
+    json = File.join(tmpdir, "rank.json")
+    markdown = File.join(tmpdir, "rank.md")
+    outputs = File.join(tmpdir, "outputs")
+    status = stub(Duel::Lock, :hold, ->(_) { raise Duel::Error, "another duel run (pid 1) is using it" }) do
+      Dir.chdir(tmpdir) { cli("rank", "--json", json, "--markdown", markdown, env: {"GITHUB_OUTPUT" => outputs}).run }
+    end
+
+    refute_path_exists outputs, "a rank comments on nothing"
+
+    assert_equal [2, "duel: another duel run (pid 1) is using it\n"], [status, @err.string]
+    assert_equal "### 🔻 Duel: couldn't rank\n", File.read(markdown).lines.first
+    assert_equal ["rank", "error", 2, "duel: another duel run (pid 1) is using it"], JSON.parse(File.read(json)).values_at("kind", "status", "exit", "message")
   end
 
   def test_errors_are_reported

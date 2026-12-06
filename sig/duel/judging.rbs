@@ -1,0 +1,17 @@
+module Duel
+  # How a run judges a benchmark, once each version has measured it.
+  # `duel`'s judges every timed metric, and skips a benchmark the baseline
+  # can't set up, as new. A kind of run that judges in its own way
+  # subclasses it.
+  class Judging
+    # The timed metrics a benchmark is judged on, of those measured on
+    # both versions.
+    def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+
+    # Whether a benchmark the baseline couldn't set up is new: skipped.
+    def new_on_baseline?: (Definition::summary benchmark) -> bool
+
+    # `duel`'s judging.
+    DUEL: Judging
+  end
+end

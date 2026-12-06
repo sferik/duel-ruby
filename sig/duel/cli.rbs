@@ -20,9 +20,6 @@ module Duel
 
     USAGE: String
 
-    # Where GitHub Actions has a step add to its job's summary.
-    STEP_SUMMARY: String
-
     # Where GitHub Actions has a step set its outputs.
     STEP_OUTPUT: String
 
@@ -74,6 +71,13 @@ module Duel
     # 1 slower (or a benchmark failed), 2 couldn't compare.
     def run: () -> Integer
 
+    # The command registered as a name, required where it isn't yet, or
+    # nil.
+    def self.command: (String? name) -> _Command?
+
+    # What #run does for `duel`, and for a command that subclasses it.
+    def execute: () -> Integer
+
     # The settings, from the environment and then the options.
     # +source+ as a Regexp, or an option's invalid argument.
     def self.regexp: (String source) -> Regexp
@@ -93,8 +97,23 @@ module Duel
     # duel clean: removes what Duel keeps, and the baseline's worktree.
     def clean: (Array[String] argv) -> Integer
 
+    # The settings, parsed, as the command takes them.
+    def settle: (Settings settings) -> Settings
+
+    # What the run does, holding the project's lock.
+    def perform: (Config config, Settings settings) -> Integer
+
+    # What the run does, as its report says it couldn't.
+    def verb: () -> String
+
+    # The JSON report of a run that didn't perform.
+    def note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
+
     # What #run does, holding the project's lock.
     def compare: (Config config, Settings settings) -> Integer
+
+    # The settings, with the config file's path.
+    def configured: (Settings settings) -> Settings
 
     # The exit status of a run that was slower: 1, or 0 where only a pull
     # request fails, outside one.
@@ -158,11 +177,12 @@ module Duel
     def commenting: (String status) -> String
 
     # Writes the reports where they're asked for, each made only if it's
-    # written, and on GitHub Actions, the step's outputs.
-    def publish: (String status, ^() -> String markdown, ^() -> JSONReport::report json) -> void
+    # written.
+    def publish: (^() -> String markdown, ^() -> JSONReport::report json) -> void
 
-    # Writes +text+ to +path+, in a directory made for it.
-    def write: (String path, String text) -> void
+    # Sets the outputs of a run whose +status+ is the JSON report's, for
+    # the jobs that comment (`duel rank` sets none).
+    def outputs: (String status) -> void
 
     # The baseline, in Markdown.
     def described_baseline: (Config config, Settings settings, Baseline baseline) -> String

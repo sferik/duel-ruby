@@ -9,6 +9,7 @@ require_relative "baseline"
 require_relative "lock"
 require_relative "summary"
 require_relative "json_report"
+require_relative "report"
 require_relative "init"
 require_relative "comment"
 require_relative "mark_passed"
@@ -16,9 +17,12 @@ require_relative "badge"
 require_relative "spawn"
 
 module Duel
-  # The `duel` command (and `duel init`, `duel comment`,
-  # `duel mark-passed` and `duel badge`: see Init, Comment, MarkPassed
-  # and Badge). What a run behind a rake task or a CI expression can't pass
+  # The `duel` command (and `duel init`, `duel comment`, `duel
+  # mark-passed` and `duel badge`: see Init, Comment, MarkPassed and
+  # Badge, and the commands registered, such as `duel rank`: see
+  # Duel.command and Command::Rank). A command that runs as `duel` does
+  # subclasses it, and overrides #settle, #perform, #verb, #note and
+  # #outputs. What a run behind a rake task or a CI expression can't pass
   # as an option can be set in the environment (DUEL_BASE, DUEL_FILTER,
   # DUEL_FORCE...: see ENV_OPTIONS), and options win. On CI, the baseline
   # is what the run's event says (see #event_base), unless one of them
@@ -32,14 +36,13 @@ module Duel
   # outcome, but not for a command line that isn't valid.
   # @api private
   class CLI
-    USAGE = "Usage: duel [options]\n       duel base [options]\n       duel init [options]\n       duel clean [--config PATH]\n" \
-      "       duel comment [options]\n       duel mark-passed BRANCH\n       duel badge BRANCH [options]\n\n" \
-      "Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit it would compare\n" \
+    USAGE = "Usage: duel [options]\n       duel rank [options]\n       duel base [options]\n       duel init [options]\n" \
+      "       duel clean [--config PATH]\n       duel comment [options]\n       duel mark-passed BRANCH\n" \
+      "       duel badge BRANCH [options]\n\n" \
+      "Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank\n" \
+      "(duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare\n" \
       "with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,\n" \
       "and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n\n"
-
-    # Where GitHub Actions has a step add to its job's summary.
-    STEP_SUMMARY = "GITHUB_STEP_SUMMARY"
 
     # Where GitHub Actions has a step set its outputs.
     STEP_OUTPUT = "GITHUB_OUTPUT"
@@ -103,14 +106,50 @@ module Duel
       return clean(@argv.drop(1)) if @argv.first == "clean"
       return show_base(@argv.drop(1)) if @argv.first == "base"
 
+      begin
+        command = CLI.command(@argv.first)
+      rescue Error => e
+        @err.puts "duel: #{e}"
+        return 2
+      end
+      return command.new(@argv.drop(1), env: @env, out: @out, err: @err).run if command
+
+      execute
+    end
+
+    # The command registered as +name+ (see Duel.command), required from
+    # duel/command/+name+ where it isn't yet, or nil for an option, or a
+    # name with no such file (which `duel` takes as an argument it
+    # doesn't take). A file that registers no command +name+d is an
+    # Error, and one that fails to load raises as it does.
+    def self.command(name)
+      return unless name&.match?(/\A[a-z][a-z0-9-]*\z/)
+
+      Duel.commands.fetch(name) do
+        file = "duel/command/#{name}"
+        begin
+          require file
+        rescue LoadError => e
+          raise unless e.path == file
+
+          return
+        end
+        Duel.commands.fetch(name) { raise Error, "#{file} registers no command #{name.inspect} (Duel.command)" }
+      end
+    end
+
+    # What #run does for `duel`, and for a command that subclasses it:
+    # parses the options, loads .duel.rb, and #perform's the run, holding
+    # the project's lock (see Lock).
+    def execute
       settings = @settings = catch(:version) { parse } or return 0
       config = @config = settings.config_path ? Duel.load_config(settings.config_path) : Config.new
       # (.duel.rb's, but where an option says: c.limit, unless --limit.)
       config.run_settings.each { |name, value| set(settings, name, value) unless @given.include?(name) }
-      Lock.hold(config.state) { compare(config, settings) }
+      Lock.hold(config.state) { perform(config, settings) }
     rescue Error => e
       @err.puts "duel: #{e}"
-      unfinished(Summary::FAILED_MARK, "couldn't compare", "error", e.to_s, 2)
+      unfinished(Report::FAILED_MARK, "couldn't #{verb}", "error", e.to_s, 2)
     rescue OptionParser::ParseError => e
       @err.puts "duel: #{e}"
       2
@@ -145,6 +184,15 @@ module Duel
       rest = parser(settings).parse(env_options + @argv)
       raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
 
+      configured(settle(settings))
+    end
+
+    private
+
+    # +settings+, parsed, as the command takes them: for `duel`, with the
+    # baseline the run's event says, and what CI says of the run (a
+    # command that subclasses CLI overrides it: see Command::Rank).
+    def settle(settings)
       # (A base given that's the event's is the event's too: the workflows
       # duel init wrote before give DUEL_BASE as the event says.)
       settings.base = event_base unless settings.base || settings.base_dir
@@ -155,12 +203,27 @@ module Duel
       # (Where Duel finds what a label accepted since the last release, on
       # a schedule: see Baseline#merged_accepted.)
       settings.repository = variable("GITHUB_REPOSITORY") if event == "schedule" && !gitlab?
+      settings
+    end
+
+    # What the run does (see #execute), holding the project's lock: for
+    # `duel`, compares (see #compare).
+    def perform(config, settings) = compare(config, settings)
+
+    # What the run does, as its report says it couldn't: "compare".
+    def verb = "compare"
+
+    # The JSON report of a run that didn't #perform (see #unfinished):
+    # +status+, its +exit+ status, and +message+, what it said.
+    def note(status, exit, message, settings) = JSONReport.note(status, exit, message, settings)
+
+    # +settings+, with the config file's path: --config's, or the
+    # project's (ConfigFile.find), expanded.
+    def configured(settings)
       settings.config_path ||= ConfigFile.find&.path
       settings.config_path &&= File.expand_path(settings.config_path)
       settings
     end
-
-    private
 
     # `duel base`: prints the commit a run given +argv+ (a run's options:
     # --base, say) compares with, or nothing, where it has none (no release
@@ -230,8 +293,8 @@ module Duel
       @faster = runner.faster?(results)
       status = passed ? 0 : slower(config)
       @passed = (baseline.passed_branch if (passed || accepted?(config)) && marks_passed?(config, settings))
+      outputs(passed ? "passed" : "failed")
       publish(
-        passed ? "passed" : "failed",
         -> {
           Summary.new(runner, results, settings: settings, baseline: described_baseline(config, settings, baseline),
             candidate: described_candidate(config, settings, baseline), note: @note, accepted: @accepted).markdown
@@ -255,7 +318,7 @@ module Duel
         label = config.accept_label #: String
         @accepted = true
         @passed_anyway = "accept_label"
-        return passing("accepted with the #{label} label", "Accepted with the #{Summary.code(label)} label.")
+        return passing("accepted with the #{label} label", "Accepted with the #{Report.code(label)} label.")
       end
       return 1 unless pull_requests_only?(config) && outside_pull_request?
 
@@ -263,7 +326,7 @@ module Duel
       run = event #: String
       @passed_anyway = "fail_on"
       passing("only a pull request fails (c.fail_on), so this #{run} passes",
-        "Only a pull request fails (#{Summary.code("c.fail_on")}), so this #{run} passes.", gitlab? ? WARNED : 0)
+        "Only a pull request fails (#{Report.code("c.fail_on")}), so this #{run} passes.", gitlab? ? WARNED : 0)
     end
 
     # Passes a run that was slower (or on GitLab CI, warns: +exit+), as
@@ -364,7 +427,7 @@ module Duel
     # and passes.
     def nothing(title, why)
       @out.puts "duel: #{why}"
-      unfinished(Summary::NEUTRAL_MARK, title, "nothing_to_compare", why, 0)
+      unfinished(Report::NEUTRAL_MARK, title, "nothing_to_compare", why, 0)
     end
 
     # Reports a run that didn't compare (+mark+ and +title+ say so in
@@ -372,7 +435,8 @@ module Duel
     def unfinished(mark, title, status, why, exit)
       # (Parsed, so set: see #run.)
       settings = @settings #: Settings
-      publish(status, -> { Summary.note(mark, title, why) }, -> { JSONReport.note(status, exit, "duel: #{why}", settings) })
+      outputs(status)
+      publish(-> { Report.note(mark, title, why) }, -> { note(status, exit, "duel: #{why}", settings) })
       exit
     end
 
@@ -395,40 +459,29 @@ module Duel
       CLI.comment(config.comment, status)
     end
 
-    # Writes the reports of a run whose +status+ is the JSON report's
-    # where they're asked for: the JSON +json+ makes to the file --json
-    # names, and the Markdown +markdown+ makes to the file --markdown
-    # names, and added to the job's summary on GitHub Actions
-    # (STEP_SUMMARY). Each is only made if it's written. On GitHub
-    # Actions, it also sets the step's outputs (STEP_OUTPUT) for the jobs
-    # that comment: +comment+, +status+ as the comment's marker has it
-    # (MARKED), and "faster", true where the run passed with a benchmark
-    # faster (which the marker says instead of passed), and for the job
-    # that marks a push passed, "passed", the branch that marks it (see
-    # #marks_passed?). Where DUEL_OUTPUT names a file (OUTPUT), it writes
-    # them there too, as variables.
-    def publish(status, markdown, json)
+    # Writes a run's reports where they're asked for: the JSON +json+
+    # makes to the file --json names, and the Markdown +markdown+ makes
+    # to the file --markdown names, and added to the job's summary on
+    # GitHub Actions (see Report.publish). Each is only made if it's
+    # written.
+    def publish(markdown, json) = Report.publish(markdown, json, markdown_path: @markdown, json_path: @json, env: @env)
+
+    # Sets the outputs of a run whose +status+ is the JSON report's, for
+    # the jobs that comment: the step's on GitHub Actions (STEP_OUTPUT),
+    # and the dotenv file's on GitLab CI (OUTPUT). They are +comment+,
+    # +status+ as the comment's marker has it (MARKED), and "faster",
+    # true where the run passed with a benchmark faster (which the marker
+    # says instead of passed), and for the job that marks a push passed,
+    # "passed", the branch that marks it (see #marks_passed?). `duel rank`
+    # sets none (see Command::Rank#outputs): it comments on nothing, and
+    # would overwrite the outputs of a `duel` run in the same job.
+    def outputs(status)
       comment = commenting(status)
-      outputs = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
+      text = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
       step_output = variable(STEP_OUTPUT)
-      File.write(step_output, outputs, mode: "a") if step_output
+      File.write(step_output, text, mode: "a") if step_output
       output = variable(OUTPUT)
-      File.write(output, outputs.gsub(/^\w+=/) { |name| "DUEL_#{name.upcase}" }, mode: "a") if output
-      path = @json
-      write(path, "#{JSON.pretty_generate(json.call)}\n") if path
-      path = @markdown
-      summary = variable(STEP_SUMMARY)
-      return unless path || summary
-
-      text = markdown.call
-      write(path, text) if path
-      File.write(summary, text, mode: "a") if summary
-    end
-
-    # Writes +text+ to +path+, in a directory made for it.
-    def write(path, text)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, text)
+      File.write(output, text.gsub(/^\w+=/) { |name| "DUEL_#{name.upcase}" }, mode: "a") if output
     end
 
     # The baseline, in Markdown: its directory, or its commit, bare (so
@@ -438,19 +491,19 @@ module Duel
     # release, or --base.
     def described_baseline(config, settings, baseline)
       dir = settings.base_dir
-      return Summary.code(dir) if dir
+      return Report.code(dir) if dir
 
       # (There's one: #compare checked.)
       ref = baseline.ref #: String
       commit = git(config.root, "rev-parse", "--short", "#{ref}^{commit}").first.chomp
       chosen = case settings.base
-      when nil then "where HEAD left #{Summary.code(baseline.main_branch)}"
+      when nil then "where HEAD left #{Report.code(baseline.main_branch)}"
       when Baseline::LAST_RELEASE then last_release(config, baseline)
       else
         if ref == baseline.passed then "the last commit Duel passed"
         # (The event's: a push's, or a merge queue's, as a schedule's is the last release.)
         elsif from_event?(settings) then pushed? ? "the commit before the push" : "the merge queue's base"
-        elsif !ref.match?(/\A\h+\z/) then Summary.code(ref)
+        elsif !ref.match?(/\A\h+\z/) then Report.code(ref)
         else "from --base"
         end
       end
@@ -461,10 +514,10 @@ module Duel
     # since it that was accepted with the label (Settings#accepted).
     def last_release(config, baseline)
       release = baseline.release #: String
-      return "the last release, #{Summary.code(release)}" if baseline.ref == release
+      return "the last release, #{Report.code(release)}" if baseline.ref == release
 
       label = config.accept_label #: String
-      "the last change accepted with the #{Summary.code(label)} label, since the last release, #{Summary.code(release)}"
+      "the last change accepted with the #{Report.code(label)} label, since the last release, #{Report.code(release)}"
     end
 
     # The candidate, in Markdown: its directory, or its commit, bare (see
@@ -473,7 +526,7 @@ module Duel
     def described_candidate(config, settings, baseline)
       dir = settings.candidate_dir || config.root
       head, found = git(dir, "rev-parse", "--short", "HEAD")
-      return Summary.code(dir) unless found.success?
+      return Report.code(dir) unless found.success?
 
       return "#{head.chomp} (with changes not committed)" if uncommitted?(dir, baseline)
 
@@ -490,7 +543,7 @@ module Duel
       sha, branch = pull.dig("head", "sha"), pull.dig("base", "ref")
       return unless branch.instance_of?(String) && git(dir, "rev-parse", "HEAD^2").first.chomp == sha
 
-      "#{git(dir, "rev-parse", "--short", sha).first.chomp} (merged with #{Summary.code(branch)})"
+      "#{git(dir, "rev-parse", "--short", sha).first.chomp} (merged with #{Report.code(branch)})"
     end
 
     # A GitLab merge request's merged results pipeline's head and the

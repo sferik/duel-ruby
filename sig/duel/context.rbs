@@ -36,6 +36,10 @@ module Duel
     # Runs the block with measuring paused, and returns what it does.
     def untimed: [T] () { () -> T } -> T
 
+    # Keeps a value under a plugin's key with the sample being taken (in
+    # a measured sample alone), and returns it.
+    def sample_meta: [T] (String key, T value) -> T
+
     # Fails if a helper has the name of a method Duel gives benchmarks.
     # @api private
     def self.check: () -> void
@@ -72,15 +76,24 @@ module Duel
     @body: _Bound
     # Whether its block takes the number of iterations.
     @given_n: bool
+    # Whether it's a rank's pair, whose block is given its entry first.
+    @ranked: bool
+    @entry: untyped
+    @cases: Array[untyped]?
     @iteration: Iteration?
     @trial: bool
     @sample: _Sample?
     # Whether its once blocks have run (false: they run in the sample
     # running, a worker's first for peak memory, and nil: no trial yet).
     @once_done: bool?
+
+    @first_case: bool?
     @leak: Hash[String, Float]?
 
     attr_reader definition: Definition
+
+    # The input of the case its samples run, for a rank's pair with cases.
+    attr_accessor input: untyped
 
     attr_reader context: Context
 
@@ -89,6 +102,10 @@ module Duel
     def once: () { () -> void } -> void
 
     def untimed: [T] () { () -> T } -> T
+
+    # Keeps a value under a plugin's key with the sample being taken (in
+    # a measured sample alone), and returns it.
+    def sample_meta: [T] (String key, T value) -> T
 
     # Runs its setup hooks.
     def prepare: () -> void
@@ -189,6 +206,7 @@ module Duel
     @timed: Hash[String, Metric::value]
     @counted: Hash[String, Metric::value]
     @details: Hash[String, String]
+    @meta: Hash[String, untyped]?
     @heap: Integer
 
     # What a metric learns of the sample: its benchmark and its iterations.
@@ -211,6 +229,9 @@ module Duel
     # What metrics said of it (Metric#details), by measure.
     # @api private
     attr_reader details: Hash[String, String]
+
+    # What's kept of it, by a plugin's key.
+    def meta: () -> Hash[String, untyped]
 
     # @api private
     def initialize: (Definition benchmark, Array[Metric] metrics, n: Integer, ?counting: bool, ?around: bool) -> void

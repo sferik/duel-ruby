@@ -9,6 +9,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `duel_rank` and `duel rank`, to check an order that your code claims,
+  fastest first, such as a list of backends it prefers: `duel rank`
+  measures each entry against every later one, in one tree, and fails
+  if a later one is faster than an earlier one, by more than the limit
+  (CPU time's, or the rank's own `limit:`), as surely as `duel` fails a
+  regression, confirmed from scratch in fresh processes. A pair is
+  judged on its CPU time alone, the benchmark thread's, or with
+  `cpu: :process` the whole process's. Ranks go in files of their own
+  (`c.ranks`, `duel/**/*_rank.rb` by default), which only `duel rank`
+  loads, and it loads no others. `skip:` leaves out an entry that this
+  Ruby can't run, and says why, once. `cases:` runs every case in each
+  sample and judges an entry by the geometric mean of the cases' CPU
+  times, so that each case counts the same, with each sample sized so
+  that its quickest case alone takes long enough to measure. `duel rank`
+  says which pairs have an iteration so long that they take much longer
+  than they need to. It writes its report with `--markdown` and `--json` (with
+  `"kind": "rank"`), and to the job's summary on GitHub Actions, but
+  sets no step outputs, so it comments on nothing and leaves a `duel`
+  run's outputs in the same job alone.
+  See [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
+- `Duel.command` registers a command of `duel` from a gem: `duel NAME`
+  requires `duel/command/NAME` and runs what it registered. `duel rank`
+  is registered this way.
+  See [Add a command](docs/plugins.md#add-a-command).
+- Kinds of run, each with files of its own: `config.mode(:check,
+  files:)` declares a plugin's, `c.files(mode, globs)` sets any kind's
+  files (`c.benchmarks` and `c.ranks` set `duel`'s and `duel rank`'s),
+  and each worker knows its kind, `Duel.mode`, and its side,
+  `Duel.side`. `Duel::DSL.only_in` fails a definition in another kind's
+  files. `duel`'s `mode:` and `meta:` define a benchmark of a plugin's
+  kind of run, with what that kind needs to know of it, and
+  `Duel.record` keeps what a DSL method learns as it loads, for the
+  runner. See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
+- `Duel::Judging` judges a benchmark once both versions have measured
+  it: on which timed metrics, against what limit, and whether one that
+  the baseline can't set up is new. A kind of run that judges in its
+  own way subclasses it, as `duel rank` does.
+  See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
+- `Duel::Report` is what Duel's reports build on, for a gem's command
+  to report as Duel does: Markdown's marks, code, escaping and notes,
+  the head that every JSON report starts with (with its own `kind`),
+  and `publish`, which writes the reports where they're asked for and
+  to GitHub Actions' job summary.
+  See [Add a command](docs/plugins.md#add-a-command).
+- A kind of run's runner, a `Duel::Runner` of its own, gives its own
+  sides (`sides`: each side's tree, and its own Ruby and environment,
+  where it gives them) and its own `Duel::Measuring` (`measuring`: how
+  long each sample is, the most pairs it takes, and whether it stops
+  once it's sure). A benchmark keeps what it learns of each sample with
+  `sample_meta`, under its plugin's key, and its Result's `meta` has
+  each version's.
+  See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
+- `Duel::Testing.with_fake_workers` fakes every worker that Duel starts
+  during its block (`Duel::Testing::FakeWorkers`, which Duel's own
+  tests use), to test a plugin's kind of run or command without
+  starting one. See [Test a plugin](docs/plugins.md#test-a-plugin).
 - `c.comment = :changes` comments on a pull request when a benchmark
   failed, Duel couldn't compare, or the run passed with a benchmark
   faster, and `c.comment = :improvements` only when it passed with a
@@ -18,6 +74,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `:never`), and the last comment is never stale. The Duel job has a
   new output, `faster` (on GitLab CI, `DUEL_FASTER`), which the
   workflows that `duel init` writes pass on to `duel comment`.
+
+### Fixed
+
+- A run's time limit (`--time-limit`) bounds the measurements that are
+  still going when it's reached: each one stops after the sample it's
+  taking, as if it hadn't started. Before, each ran to its end, so a run
+  whose benchmarks took hours each (seconds-long iterations, on a busy
+  runner) could run for hours past its limit.
+- Where a benchmark failed and the workers for the next one wouldn't
+  start (one didn't load within `--timeout`, say), the run stopped,
+  reported nothing it had measured, and left the other lanes' workers
+  that were still loading running. Now that benchmark is an error, the
+  next one tries again, and a worker that's stopped before it says
+  hello is killed.
+- A benchmark's name longer than 48 characters no longer pushes its
+  line's columns out of line with the others.
 
 ## [0.3.2] - 2026-12-02
 

@@ -43,7 +43,8 @@ module Duel
       self.copies = {File.join(File.realpath(copies), "") => File.join(root, "lib")} if copies
       config.load_into(root, copies: copies)
       TOPLEVEL_BINDING.receiver.extend(DSL)
-      config.benchmark_files.each { |file| load file }
+      # (A worker loads its kind of run's files alone: see Config#files.)
+      config.files_of(Duel.mode).each { |file| load file }
       Context.check
       stops = Stops.new
       config.in_workers.each { |block| block.call(stops) }
@@ -103,11 +104,12 @@ module Duel
       [made, made.flat_map { |metric| metric.class.specs(measures) }.reject { |spec| skipped.include?(spec.fetch("name")) }]
     end
 
-    # What the runner learns first: the benchmarks, the metrics, whether
-    # peak memory and profiles can be measured here, and which of CRuby's
-    # JITs is on.
+    # What the runner learns first: the benchmarks (and what the DSL
+    # methods recorded besides: see Duel.record), the metrics, whether peak
+    # memory and profiles can be measured here, and which of CRuby's JITs
+    # is on.
     def hello
-      {"benchmarks" => @benchmarks.values.map(&:to_h), "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
+      {"benchmarks" => @benchmarks.values.map(&:to_h), "records" => Duel.records, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
        "memory" => !Native::Memory.used.nil?, "profiler" => Worker.profiler?, "jit" => Worker.jit,
        "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "gem_dirs" => Worker.gem_dirs}
     end
@@ -211,6 +213,31 @@ module Duel
       {"error" => "#{e.class}: #{e}", "backtrace" => e.backtrace.first(5)}
     end
 
+    # One sample of a rank's pair with cases (see DSL#duel_rank), of
+    # +each+ case's: each timed metric's geometric mean (of each at least
+    # 1), so each case counts as much as another, however long it takes,
+    # the counts of them all, and the heap of the case that allocates the
+    # most: each case runs on its own, so it's that case's heap that
+    # HEAP_CAP caps (see Lane#calibrate). Each timed metric's "least"
+    # and "longest" are its quickest case's and its slowest's: samples
+    # are sized, and judged above their floors, by the quickest (see
+    # Lane#calibrate), so every case's own time is long enough to
+    # measure, and an iteration is long by the slowest (see
+    # Ranking#long).
+    def self.mean_of(each)
+      first = each.first
+      timed = first.fetch("timed").to_h do |metric, _|
+        logs = each.sum { |sample| Math.log([sample.fetch("timed").fetch(metric), 1].max) }
+        [metric, Math.exp(logs / each.size).round]
+      end
+      cases = first.fetch("timed").to_h { |metric, _| [metric, each.map { |sample| sample.fetch("timed").fetch(metric) }] }
+      least = cases.transform_values(&:min)
+      longest = cases.transform_values(&:max)
+      counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
+      {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
+       "details" => each.last.fetch("details"), "meta" => each.map { |sample| sample.fetch("meta") }.reduce(:merge)}
+    end
+
     private
 
     # Runs its setup hooks, then (if +trial+) the benchmark once,
@@ -230,6 +257,19 @@ module Duel
     # run's counts.
     def sample(name, n, count, runs)
       harness = @harnesses.fetch(name)
+      cases = harness.definition.cases
+      return sampled(harness, n, count, runs) unless cases
+
+      each = cases.map do |input|
+        harness.input = input
+        sampled(harness, n, count, runs)
+      end
+      Worker.mean_of(each)
+    end
+
+    # A sample of +harness+'s benchmark (see #sample), of its case's, for
+    # a rank's pair with cases.
+    def sampled(harness, n, count, runs)
       leak = harness.leak(@metrics)
       samples = Array.new(runs) do
         harness.sample(@metrics, n: n, counting: count).tap do |sample|
@@ -238,7 +278,8 @@ module Duel
         end
       end
       timed = samples.first.timed.to_h { |metric| [metric, samples.map { |s| s.timed.fetch(metric) }.min] }
-      {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details}
+      {"timed" => timed, "counted" => samples.last.counted, "heap" => samples.last.heap, "details" => samples.last.details,
+       "meta" => samples.map(&:meta).reduce(:merge)}
     end
 
     # The peak memory of +n+ iterations (see MemorySample), in bytes.

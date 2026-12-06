@@ -73,6 +73,19 @@ class ResultTest < DuelTest
     assert_equal({"candidate" => "x"}, r.details.fetch("other"), "only the measure's")
   end
 
+  # What a pair of samples kept, by key: each version's, in turn, where
+  # its sample kept it.
+  def test_keeps
+    r = Duel::Result.new("x")
+
+    assert_empty r.meta
+    assert_empty r.improved
+    r.keep({"meta" => {"check" => 1}}, {"meta" => {"check" => 2, "other" => :a}})
+    r.keep({}, {"meta" => {"check" => 3}})
+
+    assert_equal({"check" => {"baseline" => [1], "candidate" => [2, 3]}, "other" => {"baseline" => [], "candidate" => [:a]}}, r.meta)
+  end
+
   def memory(base, candidate) = Duel::Result.new("x").tap { |r| r.memory = {"baseline" => base, "candidate" => candidate} }
 
   MB = 1 << 20

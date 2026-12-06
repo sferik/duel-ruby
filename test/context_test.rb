@@ -126,6 +126,16 @@ class ContextTest < DuelTest
     assert_equal [3], runs
   end
 
+  # A plugin's benchmark may have "rank" in its meta: it's no rank's
+  # pair, and its block of one parameter still takes n.
+  def test_a_plugins_meta_of_rank_is_no_ranks_pair
+    runs = []
+    harness = Duel::Harness.new(Duel::Definition.new("x", Duel::JUDGE, "/duel/x_check.rb", ->(n) { runs << n }, {}, nil, {"rank" => {}}))
+    harness.run(3, sample(harness))
+
+    assert_equal [3], runs
+  end
+
   def test_untimed_pauses_measuring
     Ticks.now = 0
     harness = Duel::Harness.new(definition do |n|
@@ -216,6 +226,27 @@ class ContextTest < DuelTest
     error = assert_raises(Duel::Error) { harness.untimed { 1 } }
 
     assert_equal "out: untimed outside a sample", error.message
+  end
+
+  # What a benchmark keeps with a sample (Context#sample_meta) is the
+  # sample's (Sample#meta), returned as given: in a trial, or a sample of
+  # its peak memory, nothing is kept, and outside a sample it fails.
+  def test_sample_meta
+    harness = Duel::Harness.new(definition("kept") { @returned = sample_meta("check", [1]) })
+    harness.trial
+    measured = sample(harness)
+    harness.run(1, measured)
+
+    assert_equal({"check" => [1]}, measured.meta)
+    assert_equal [1], harness.context.instance_variable_get(:@returned)
+    harness.context.instance_variable_set(:@returned, nil)
+    memory = Duel::MemorySample.new
+    harness.run_memory(1, memory)
+
+    refute_respond_to memory, :meta
+    assert_equal [1], harness.context.instance_variable_get(:@returned), "returned, kept or not"
+    assert_equal "kept: sample_meta outside a sample", assert_raises(Duel::Error) { harness.sample_meta("check", 1) }.message
+    assert_empty sample(harness).meta, "each sample its own"
   end
 
   def test_a_failing_benchmark_still_ends_the_sample
