@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the
   runner's, and looked for it in the version managers instead.
+- `rake release:all` and `rake release:bump` read the changelogs, the
+  guide and the workflows as UTF-8 whatever the locale is. Under
+  `LANG=C` they failed with `invalid byte sequence in US-ASCII`.
 
 ## [0.3.2] - 2026-12-02
 

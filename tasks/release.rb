@@ -80,7 +80,12 @@ module Release
 
   def flag?(value) = !value.to_s.empty? && !%w[0 false no].include?(value.downcase)
 
-  def version(root, component) = File.read(File.join(root, component.version_file))[VERSION_LINE, 2]
+  def version(root, component) = read(root, component.version_file)[VERSION_LINE, 2]
+
+  # A file of the repository, which is UTF-8 whatever the locale is (a
+  # changelog or a guide read as US-ASCII, under LANG=C, can't be
+  # searched).
+  def read(root, path) = File.read(File.join(root, path), encoding: Encoding::UTF_8)
 
   # Every check's problems, for releasing the gems at Duel's version on
   # +date+: none, and the release can go ahead.
@@ -104,7 +109,7 @@ module Release
 
   def check_pins(root, version)
     pinned(root).flat_map do |path|
-      File.read(File.join(root, path)).scan(PIN).uniq.reject { |found| found == version }.map do |found|
+      read(root, path).scan(PIN).uniq.reject { |found| found == version }.map do |found|
         "#{path} pins Duel #{found}, not #{version} (rake release:bump)"
       end
     end
@@ -114,7 +119,7 @@ module Release
   def pinned(root) = PINNED.flat_map { |pattern| Dir.glob(pattern, base: root).sort }
 
   def check_changelog(root, component, version, date)
-    text = File.read(File.join(root, component.changelog))
+    text = read(root, component.changelog)
     unreleased = section(text, UNRELEASED)
     # "## [0.2.0] - 2026-10-24": " - 2026-10-24".
     heading = text[/^## \[#{Regexp.escape(version)}\](.*)$/, 1]
@@ -279,12 +284,11 @@ module Release
   # Writes the block's change to +path+ (under +root+), if it changes it.
   # The path, if it did.
   def rewrite(root, path)
-    file = File.join(root, path)
-    before = File.read(file)
+    before = read(root, path)
     after = yield before
     return if after == before
 
-    File.write(file, after)
+    File.write(File.join(root, path), after)
     path
   end
 
