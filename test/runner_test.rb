@@ -1028,6 +1028,32 @@ class RunnerTest < DuelTest
     release&.close
   end
 
+  # Ctrl-C as a lane's thread opens a lane (a benchmark before failed,
+  # say) ends that thread before the run stops its lanes: left running,
+  # it would open the lane after, and nothing would stop it.
+  def test_interrupted_while_a_lane_opens
+    runner = Duel::Runner.new(Duel::Config.new(tmpdir), settings, tmpdir, out: StringIO.new)
+    opening = Queue.new
+    release = Queue.new
+    # (Slow to end once killed: the run waits for it.)
+    runner.define_singleton_method(:open_lane) do
+      (opening << Thread.current) && release.pop
+    ensure
+      sleep 0.05
+    end
+    lanes = [nil]
+    measuring = Thread.new { runner.send(:measure_all, lanes, %w[a]) }
+    measuring.report_on_exception = false
+    lane_thread = opening.pop
+    measuring.raise(Interrupt)
+
+    assert_raises(Interrupt) { measuring.join(5) }
+    refute_predicate lane_thread, :alive?, "ended before measure_all raised"
+    assert_equal [nil], lanes
+  ensure
+    release&.close
+  end
+
   # Once a lane's thread fails, the others take no more benchmarks: what
   # they'd measure would be thrown away as the run raises.
   def test_no_more_taken_once_a_lane_fails

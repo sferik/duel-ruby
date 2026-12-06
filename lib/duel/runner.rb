@@ -495,8 +495,9 @@ module Duel
     # lane's next benchmark gets new ones: where they won't start (one
     # doesn't load within the timeout, say, on a runner busy with the
     # other lanes), that benchmark is an error too, and the next tries
-    # again. Every lane's thread ends before what one raised is raised:
-    # one starting workers as the run ended would leave them running.
+    # again. Every lane's thread ends before what one raised is raised,
+    # and is killed where the waiting thread raised (Ctrl-C): one starting
+    # workers as the run ended would leave them running.
     def measure_all(lanes, names)
       queue = Queue.new(names.each_with_index)
       queue.close
@@ -516,7 +517,7 @@ module Duel
               next
             end
 
-            result = results[index] = attempt(name) { (lanes[i] ||= open_lane).compare(name) } || unmeasured(name)
+            result = results[index] = attempt(name) { lane(lanes, i).compare(name) } || unmeasured(name)
             @out.print "#{line(result)}\n" # (in one write: other threads write too)
             next unless result.error
 
@@ -528,10 +529,28 @@ module Duel
           e
         end
       end
-      error = threads.filter_map(&:value).first
-      raise error if error
+      errors = begin
+        threads.filter_map(&:value)
+      ensure
+        # (Where the waiting thread raised, the lanes' threads end before
+        # #with_lanes stops the lanes: one left running could open a lane
+        # after that, and leave its workers running.)
+        threads.each(&:kill).each(&:join)
+      end
+      raise errors.first unless errors.empty?
 
       results
+    end
+
+    # The +i+th of +lanes+, opened where it's gone (see #measure_all). Its
+    # thread killed as the lane opens, the lane stops what it started (see
+    # Lane#initialize). Killed once it's open, it's in +lanes+ first, for
+    # #with_lanes to stop.
+    # mutant:disable -- a kill between the lane opening and its going in +lanes+ can't be timed in a test
+    def lane(lanes, i)
+      Thread.handle_interrupt(Object => :never) do
+        lanes.fetch(i) || Thread.handle_interrupt(Object => :immediate) { open_lane }.tap { |opened| lanes[i] = opened }
+      end
     end
 
     # Measures +name+ as the block does (on a lane, started where it must

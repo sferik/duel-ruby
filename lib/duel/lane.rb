@@ -89,9 +89,12 @@ module Duel
       @profiler = @candidates.first.profiler
       @warm = settings.warm || (started.any?(&:jit) ? CRUBY_JIT_WARM : JIT_WARM)
       check_builds
-    rescue Exception # rubocop:disable Lint/RescueException
-      stop
-      raise
+      opened = true
+    ensure
+      # (An ensure, not a rescue: a thread killed as the lane opens, see
+      # Runner#measure_all, raises nothing. Unset, opened is nil, which
+      # Steep can't tell.)
+      stop unless opened # steep:ignore FallbackAny
     end
 
     @ids = 0
@@ -338,10 +341,18 @@ module Duel
           yield item
         end
       end
-      threads.each do |thread|
-        thread.join
-      rescue
-        nil # (raised by #value, once they're all done)
+      begin
+        threads.each do |thread|
+          thread.join
+        rescue
+          nil # (raised by #value, once they're all done)
+        end
+      ensure
+        # (Where the calling thread is killed, say as its lane opens, its
+        # threads end first, so that what they started is kept for #stop.
+        # Otherwise they've all ended, and what joining one raises, #value
+        # would.)
+        threads.each(&:kill).each(&:join)
       end
       threads.map(&:value)
     end

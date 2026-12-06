@@ -126,3 +126,11 @@ module Open3
   def self.capture3: (Hash[String, String?] env, *String command) -> [String, String, Process::Status]
                    | ...
 end
+
+class Thread
+  # Thread.handle_interrupt takes the block it runs (as Runner#lane
+  # gives it), and returns what the block does, which RBS's core leaves
+  # out.
+  def self.handle_interrupt: [T] (Hash[Module, Symbol] hash) { () -> T } -> T
+                           | ...
+end

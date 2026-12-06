@@ -217,6 +217,41 @@ class LaneTest < DuelTest
     end
   end
 
+  # A lane whose thread is killed as it opens (see Runner#measure_all),
+  # which raises nothing, stops what it started too, once what was still
+  # starting has ended.
+  def test_a_lane_killed_as_it_opens_stops_what_it_started
+    prepared = SharedList.new
+    stopped = SharedList.new
+    ended = SharedList.new
+    starting = Queue.new
+    config.prepare(:worker) do |r|
+      prepared << r.name
+      r.at_stop { stopped << r.name }
+      if r.name == "head-1"
+        begin
+          (starting << true) && sleep
+        ensure
+          # (Slow to end: the lane waits for it.)
+          sleep 0.05
+          ended << r.name
+        end
+      end
+      {}
+    end
+    with_fake_workers do |workers|
+      opening = Thread.new { lane(workers) }
+      starting.pop
+      opening.kill.join
+
+      started = workers.log.map(&:first)
+
+      assert_equal %w[head-1], ended, "what was starting, ended"
+      assert_equal started.map { |label| [label, "stop"] }, workers.log, "every worker started, stopped"
+      assert_equal prepared.sort, stopped.sort, "and every resource"
+    end
+  end
+
   def test_open_yields_the_lane_and_always_stops_it
     with_fake_workers do |workers|
       assert_raises(RuntimeError) { Duel::Lane.open(config, settings, sides(settings), processes: 1, deadline: 1.0) { raise "boom" } }
