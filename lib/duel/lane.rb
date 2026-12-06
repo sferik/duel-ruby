@@ -476,6 +476,8 @@ module Duel
       window_until = monotonic + STEADY
       samples = [] #: Array[Metric::value]
       loop do
+        # (A sample of cases by its geometric mean, not its quickest case,
+        # as #above_floors? reads it: what's steady is what's judged.)
         samples << worker.sample(name, n).fetch("timed").fetch("cpu")
         now = monotonic
         return [samples, now] if now > window_until || now > warm_until
