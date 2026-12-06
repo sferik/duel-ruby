@@ -84,7 +84,10 @@ class EndToEndHooksTest < DuelTest
   end
 
   # A timed metric of a plugin's: judged like CPU time, and sizing samples
-  # too (CPU time too short to judge then goes unjudged).
+  # too (CPU time too short to judge then goes unjudged). CPU time's floor
+  # is raised far above what one iteration takes: at the default 300 µs,
+  # a sample of a few µs was judged once, in CI on Windows on JRuby,
+  # where something inflated its CPU readings.
   def test_a_timed_plugin_metric
     candidate = project(File.join(tmpdir, "candidate"), benchmarks: nil)
     FileUtils.mkdir_p(File.join(candidate, "duel"))
@@ -95,7 +98,10 @@ class EndToEndHooksTest < DuelTest
 
         def stop_sample = 2000
       end
-      Duel.configure { |c| c.metric Steady }
+      Duel.configure do |c|
+        c.metric Steady
+        c.measure("cpu", floor: 100_000_000) # (100 ms)
+      end
     RUBY
     config = Duel.load_config(File.join(candidate, ".duel.rb"))
     result = Duel::Runner.new(config, settings(config_path: File.join(candidate, ".duel.rb")), project(File.join(tmpdir, "base")),
