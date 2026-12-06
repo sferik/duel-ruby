@@ -22,79 +22,159 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: ${{ matrix.ruby-version }}
+  # The builds: each Ruby on each system is a queue of the test files.
+  # `workers` is how many runners take files from it at once, and
+  # `processes` how many each runner runs at once, as a runner has 4 cores
+  # (3 on macOS) (https://github.com/dblock/bored-ci). To give a build
+  # more of either, or fewer, change its number. (The slowest first, so
+  # they start before the rest. At most 5 macOS jobs run at once, so
+  # macOS's add up to 5.)
+  builds:
+    name: builds
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      queues: ${{ steps.builds.outputs.queues }}
+      workers: ${{ steps.builds.outputs.workers }}
+    steps:
+      - id: builds
+        env:
+          BUILDS: |
+            [
+              { "os": "windows-latest", "ruby": "jruby-10.1", "workers": 3, "processes": 2 },
+              { "os": "windows-latest", "ruby": "jruby-10.0", "workers": 3, "processes": 2 },
+              { "os": "macos-latest",   "ruby": "jruby-10.1", "workers": 2, "processes": 2 },
+              { "os": "macos-latest",   "ruby": "jruby-10.0", "workers": 2, "processes": 2 },
+              { "os": "ubuntu-latest",  "ruby": "jruby-head", "workers": 2, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "jruby-10.1", "workers": 2, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "jruby-10.0", "workers": 2, "processes": 3 },
+              { "os": "windows-latest", "ruby": "4.0",        "workers": 1, "processes": 3 },
+              { "os": "macos-latest",   "ruby": "4.0",        "workers": 1, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "3.3",        "workers": 1, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "3.4",        "workers": 1, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "4.0",        "workers": 1, "processes": 3 },
+              { "os": "ubuntu-latest",  "ruby": "ruby-head",  "workers": 1, "processes": 3 }
+            ]
+        # One entry for each worker, with its build's queue, and its name:
+        # the Ruby alone on Linux, and the system alone for its CRuby, as
+        # the jobs were named.
+        run: |
+          echo "queues=$(jq 'length' <<< "$BUILDS")" >> "$GITHUB_OUTPUT"
+          echo "workers=$(jq -c '[.[] | . as $build | range(1; .workers + 1) | $build + {
+            worker: .,
+            queue: "\($build.os | sub("-latest$"; ""))-\($build.ruby)",
+            name: (if $build.os == "ubuntu-latest" then $build.ruby
+                   elif $build.ruby == "4.0" then $build.os
+                   else "\($build.os) \($build.ruby)" end)
+          }]' <<< "$BUILDS")" >> "$GITHUB_OUTPUT"
+
+  # This job holds the queues: it lists the test files of each, the
+  # slowest first by the time they took in the last run, and waits for
+  # the workers below. (At most 2 files at once: there are few, and some
+  # take far longer than the rest.)
+  queues:
+    name: queues
+    if: github.event_name != 'schedule'
+    needs: builds
     runs-on: ubuntu-latest
     # A hang fails the job, rather than running for GitHub's six hours
     timeout-minutes: 45
-    # The development versions (Ruby's, JRuby's and TruffleRuby's) get an
-    # early look, but can't fail the build.
-    strategy:
-      fail-fast: false
-      matrix:
-        # The slowest first, so they start before the rest of the queue
-        # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
-        # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.3", "3.4", "4.0", "ruby-head"]') }}
+    permissions:
+      contents: read
+      # (The queues let in only the jobs of this run, which prove it with
+      # a token GitHub signs. A pull request from a fork gets none: the
+      # queues are open there, with a warning.)
+      id-token: write
     steps:
       - uses: actions/checkout@v7
-      - id: ruby
-        uses: ruby/setup-ruby@v1
-        continue-on-error: ${{ endsWith(matrix.ruby-version, '-head') }}
+      - uses: dblock/bored-ci/coordinator@v0
         with:
-          ruby-version: ${{ matrix.ruby-version }}
-          bundler-cache: true
-      # A development version's failure is advisory: the step's failure
-      # shows, but the job (and its check) passes, with a warning.
-      # The test files in 3 processes at once, given files by the time
-      # they took (test/parallel_runtime.log), so that they finish about
-      # together, with coverage off (the Coverage job checks it).
-      - name: Run tests
-        id: tests
-        continue-on-error: ${{ endsWith(matrix.ruby-version, '-head') }}
-        env:
-          # JRuby's --dev starts each process faster, and the tests start many
-          JRUBY_OPTS: ${{ startsWith(matrix.ruby-version, 'jruby') && '--dev' || '' }}
-        run: bundle exec rake test:parallel
-      - name: Note an advisory failure
-        if: steps.ruby.outcome == 'failure' || steps.tests.outcome == 'failure'
-        run: echo "::warning title=${{ matrix.ruby-version }} (advisory)::A step failed on ${{ matrix.ruby-version }}, a development version"
+          list: files
+          queues: ${{ needs.builds.outputs.queues }}
+          batch: auto:2
+          timeout: 2400
 
-  # The tests on macOS and Windows, on the latest CRuby, and on JRuby 10.0
-  # and 10.1 too.
-  os:
-    # (CRuby's named for the system alone, as they were.)
-    name: ${{ matrix.ruby-version == '4.0' && matrix.os || format('{0} {1}', matrix.os, matrix.ruby-version) }}
+  # The tests: each job is one worker of its build's queue.
+  test:
+    name: ${{ matrix.entry.name }} (${{ matrix.entry.worker }} of ${{ matrix.entry.workers }})
     if: github.event_name != 'schedule'
-    runs-on: ${{ matrix.os }}
+    needs: builds
+    runs-on: ${{ matrix.entry.os }}
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    # The development versions (Ruby's and JRuby's) get an early look, but
+    # can't fail the build.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
-        ruby-version: ["4.0", "jruby-10.0", "jruby-10.1"]
+        entry: ${{ fromJSON(needs.builds.outputs.workers) }}
     steps:
       - uses: actions/checkout@v7
       # (JRuby 10 needs Java 21, and Windows's runner has 17 first.)
-      - if: matrix.os == 'windows-latest' && startsWith(matrix.ruby-version, 'jruby')
+      - if: matrix.entry.os == 'windows-latest' && startsWith(matrix.entry.ruby, 'jruby')
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - uses: ruby/setup-ruby@v1
+      - id: ruby
+        uses: ruby/setup-ruby@v1
+        continue-on-error: ${{ endsWith(matrix.entry.ruby, '-head') }}
         with:
-          ruby-version: ${{ matrix.ruby-version }}
+          ruby-version: ${{ matrix.entry.ruby }}
           bundler-cache: true
-      # (On Windows, in one process, each test named as it runs, so that
-      # one that hangs shows which. Elsewhere, the skipped tests are
-      # named, as what a system can't measure shows there.)
+      # A development version's failure is advisory: the step's failure
+      # shows, but the job (and its check) passes, with a warning.
+      # Each of a worker's processes loads the tests once and runs the files
+      # it takes, with coverage off (the Coverage job checks it). (On
+      # Windows, each test is named as it runs, so that one that hangs
+      # shows which. On macOS, the skipped tests are named, as what a
+      # system can't measure shows there.)
       - name: Run tests
+        id: tests
+        continue-on-error: ${{ endsWith(matrix.entry.ruby, '-head') }}
+        uses: dblock/bored-ci/worker@v0
         env:
           COVERAGE: "false"
-          TESTOPTS: ${{ matrix.os == 'windows-latest' && '-v' || '--show-skips' }}
           # JRuby's --dev starts each process faster, and the tests start many
-          JRUBY_OPTS: ${{ startsWith(matrix.ruby-version, 'jruby') && '--dev' || '' }}
-        run: bundle exec rake ${{ matrix.os == 'windows-latest' && 'test' || 'test:parallel' }}
+          JRUBY_OPTS: ${{ startsWith(matrix.entry.ruby, 'jruby') && '--dev' || '' }}
+        with:
+          queue: ${{ matrix.entry.queue }}
+          workers: ${{ matrix.entry.workers }}
+          processes: ${{ matrix.entry.processes }}
+          serve: minitest ${{ matrix.entry.os == 'windows-latest' && '-v' || matrix.entry.os == 'macos-latest' && '--show-skips' || '' }}
+      - name: Note an advisory failure
+        if: steps.ruby.outcome == 'failure' || steps.tests.outcome == 'failure'
+        run: echo "::warning title=${{ matrix.entry.ruby }} (advisory)::A step failed on ${{ matrix.entry.ruby }}, a development version"
+
+  # TruffleRuby's tests, the slowest, run nightly (on the schedule),
+  # alone: a push or pull request waits for the rest only. Its failure is
+  # advisory, as the other development versions' are.
+  nightly:
+    name: truffleruby-head
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - id: ruby
+        uses: ruby/setup-ruby@v1
+        continue-on-error: true
+        with:
+          ruby-version: truffleruby-head
+          bundler-cache: true
+      # The test files in 3 processes at once, given files by the time
+      # they took (test/parallel_runtime.log), so that they finish about
+      # together, with coverage off.
+      - name: Run tests
+        id: tests
+        continue-on-error: true
+        run: bundle exec rake test:parallel
+      - name: Note an advisory failure
+        if: steps.ruby.outcome == 'failure' || steps.tests.outcome == 'failure'
+        run: echo "::warning title=truffleruby-head (advisory)::A step failed on truffleruby-head, a development version"
 
   coverage:
     name: Coverage (100% line, branch and method)
