@@ -441,9 +441,14 @@ which runs for the first case alone. Prepare what differs between cases
 in `cases:` itself, not in `once`. Duel sizes a sample so that its
 quickest case alone takes the time a sample takes, so each case is
 timed long enough to measure, and a sample takes as long as that
-times the number of cases, or more. The report gives each entry's
-CPU time for an iteration as its cases' geometric mean, which the
-ratio is of, and `LONG` goes by the slowest case.
+times the number of cases, or more. It also stops a sample at a second
+of CPU time for every case together (less with a short `--timeout`), so
+a slow case doesn't take minutes a sample. Cases thousands of times
+apart in size can leave the quickest one too short to judge, so the
+pair isn't judged: give such a rank cases closer in size. The report
+gives each entry's CPU time for an iteration as its cases' geometric
+mean, which the ratio is of, and `LONG` goes by the slowest case,
+and says how long a sample of every case takes.
 
 ### Keep an iteration short
 

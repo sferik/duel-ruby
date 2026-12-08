@@ -6,6 +6,7 @@ module Duel
     RUNS: Integer
     WARMUP: Integer
     HEAP_CAP: Integer
+    CASES_SAMPLE_NS: Float
     STEP: Integer
     MAX_PAIRS: Integer
     # The round of a sample from every worker from which a benchmark
@@ -184,8 +185,14 @@ module Duel
     # Whether both versions' CPU time is below its floor.
     def below_cpu_floor?: (Array[[Worker::sampled, Worker::sampled]] floors) -> bool
 
-    # Whether either version's samples are above a spec's floors.
-    def above_floors?: (Array[[WorkerProcess::reply, WorkerProcess::reply]] floors, Metric::spec spec) -> bool
+    # Fails a sample of cases whose quickest case can't be timed where its geometric mean can.
+    def timeable!: (Array[[Worker::sampled, Worker::sampled]] floors, Integer n) -> void
+
+    # CPU time's spec.
+    def cpu_spec: () -> Metric::spec
+
+    # Whether either version's samples are above a spec's floors (a sample of cases by its quickest case, unless +least+ is false).
+    def above_floors?: (Array[[WorkerProcess::reply, WorkerProcess::reply]] floors, Metric::spec spec, ?least: bool) -> bool
 
     # Each pair's ratio: the candidate's value over the baseline's (at least 1).
     def ratios: (Array[[Metric::value, Metric::value]] pairs) -> Array[Float]
@@ -206,6 +213,13 @@ module Duel
     # The most iterations whose allocations fit HEAP_CAP (infinite when it
     # allocated nothing).
     def most_iterations: (Integer n, Integer heap) -> (Integer | Float)
+
+    # The largest of a sample's metrics that size samples, in nanoseconds.
+    def work_of: (Hash[String, Metric::value] timed, Hash[String, Metric::value] units) -> Metric::value
+
+    # The most iterations of a sample of cases that took +work+
+    # nanoseconds in all (infinite when it took none).
+    def most_for_cases: (Integer n, Metric::value work) -> (Integer | Float)
 
     # The warm-up's pairs, the floors a benchmark's measures are judged
     # above.

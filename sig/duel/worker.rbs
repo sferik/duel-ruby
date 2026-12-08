@@ -9,7 +9,7 @@ module Duel
 
     type ok = { "ok" => true }
 
-    type sampled = { "timed" => Hash[String, Metric::value], ?"least" => Hash[String, Metric::value], ?"longest" => Hash[String, Metric::value],
+    type sampled = { "timed" => Hash[String, Metric::value], ?"least" => Hash[String, Metric::value], ?"longest" => Hash[String, Metric::value], ?"total" => Hash[String, Metric::value],
                      "counted" => Hash[String, Metric::value], "heap" => Integer, ?"details" => Hash[String, String],
                      ?"meta" => Hash[String, untyped] }
 

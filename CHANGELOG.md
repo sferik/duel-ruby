@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ruby can't run, and says why, once. `cases:` runs every case in each
   sample and judges an entry by the geometric mean of the cases' CPU
   times, so that each case counts the same, with each sample sized so
-  that its quickest case alone takes long enough to measure. `duel rank`
+  that its quickest case alone takes long enough to measure, up to a
+  second of every case's (less, with a short `--timeout`). `duel rank`
   says which pairs have an iteration so long that they take much longer
   than they need to. It writes its report with `--markdown` and `--json` (with
   `"kind": "rank"`), and to the job's summary on GitHub Actions, but
@@ -94,6 +95,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hello is killed.
 - A benchmark's name longer than 48 characters no longer pushes its
   line's columns out of line with the others.
+- A sample's size comes from both versions: it takes about the target
+  time on the version that takes longer, and allocates no more than
+  64 MB on the version that allocates more. Before, it came from the
+  candidate alone, so a baseline that took far longer or allocated far
+  more could swap, or go past `--timeout`.
 
 ## [0.3.2] - 2026-12-02
 

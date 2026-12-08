@@ -48,7 +48,7 @@ class RankingTest < DuelTest
         "Ranking 2 pairs, 1 at a time, in #{root} (out of order: a 99.0% interval for the earlier entry's CPU time over the later's " \
         "above 1.02, over pairs: 3 worker processes of each version are too few for an interval over them, which takes 5)",
         "  r leaves w out: it doesn't load here",
-        line("r: x before y", 200, "cpu 0.900 [0.900, 0.900] in order"),
+        line("r: x before y", 100, "cpu 0.900 [0.900, 0.900] in order"),
         line("r: y before z", 100, "cpu 1.020 [1.020, 1.020] too close to call"),
         "",
         "2 pairs in 0s: 0 out of order, 0 errors, 1 too close to the limit to settle"
@@ -280,6 +280,21 @@ class RankingTest < DuelTest
     end
   end
 
+  # A pair with cases is long by its slowest case, and its sample, sized
+  # by its quickest, can be of more than one, of every case: said so.
+  def test_a_long_iteration_of_cases
+    with_fake_workers do |workers|
+      workers.benchmark("r: x before y", judge: %w[timed], meta: {"rank" => rank(cases: %w[a b])}) do |_, n, _|
+        {"timed" => {"cpu" => n * 1_000_000}, "least" => {"cpu" => n * 500_000}, "longest" => {"cpu" => n * 150_000_000},
+         "total" => {"cpu" => n * 150_500_000}, "counted" => {}, "heap" => 0}
+      end
+      _, out, = ranked
+
+      assert_includes out, "\nLONG r: x before y: an iteration of its slowest case takes 0.15s of CPU time, so a sample (of 6, of every case) " \
+        "takes 0.90s at least, where 10 ms would do"
+    end
+  end
+
   # A long iteration is said of the measurement the report shows: a pair
   # cleared by another measurement is long by that one's, not the first's.
   def test_a_long_iteration_of_a_cleared_pair
@@ -295,6 +310,26 @@ class RankingTest < DuelTest
     ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
 
     assert_equal [[first, 200_000_000.0]], ranking.send(:long, [first]), "the confirmation's 2 s over its n of 10"
+  end
+
+  # A cleared pair with cases says its sample as the measurement it's
+  # long by does: that one's n, not the first's.
+  def test_a_long_iteration_of_a_cleared_pair_with_cases
+    first = Duel::Result.new("r: x before y").tap do |r|
+      r.n = 40
+      r.timed["cpu"] = {"verdict" => "slower", "baseline" => 1, "candidate" => 1, "longest" => {"baseline" => 1, "candidate" => 1}}
+    end
+    again = Duel::Result.new("r: x before y").tap do |r|
+      r.n = 10
+      r.timed["cpu"] = {"verdict" => "same", "baseline" => 1, "candidate" => 1,
+                        "longest" => {"baseline" => 1_500_000_000, "candidate" => 1_000_000}}
+    end
+    first.confirm(again)
+    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking.instance_variable_set(:@ranks, {"r: x before y" => rank(cases: %w[a b])})
+
+    assert_equal "an iteration of its slowest case takes 0.15s of CPU time, so a sample (of 10, of every case) takes 1.50s at least",
+      ranking.send(:long_iteration, first, 150_000_000.0)
   end
 
   # A pair that fails is an error: the run fails, and says why.

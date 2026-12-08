@@ -1213,7 +1213,7 @@ class DSLTest < DuelTest
       error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: [:a, "a", :b, :c, :b]) { |entry| entry } }
 
       assert_equal 'duel_rank "r": order: names a, b more than once', error.message
-      [1, 1.0, 0.5, "1.1", false, Float::INFINITY].each do |limit|
+      [1, 1.0, 0.5, "1.1", false, Float::INFINITY, Complex(1.1, 0)].each do |limit|
         error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], limit:) { |entry| entry } }
 
         assert_equal %(duel_rank "r": limit: is a ratio above 1 (1.05, say), not #{limit.inspect}), error.message
@@ -1251,6 +1251,17 @@ class DSLTest < DuelTest
 
         assert_equal %(duel_rank "r": cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}), error.message
       end
+      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cases: {:small => 1, "small" => 2, :large => 3}) { |entry, input| [entry, input] } }
+
+      assert_equal 'duel_rank "r": cases: names small more than once (as a Symbol and a String, say)', error.message
+      error = assert_raises(ArgumentError) do
+        DSL.duel_rank("r", order: %i[a b], cases: {:small => 1, "small" => 2, :large => 3, "large" => 4}) { |entry, input| [entry, input] }
+      end
+
+      assert_equal 'duel_rank "r": cases: names small, large more than once (as a Symbol and a String, say)', error.message
+      twice = Class.new(Hash).new.merge!(:small => 1, "small" => 2)
+
+      assert_raises(ArgumentError, "a Hash's subclass's names too") { DSL.duel_rank("r", order: %i[a b], cases: twice) { |entry, input| [entry, input] } }
       [proc { |a| a }, proc { |a, b, c, d| [a, b, c, d] }].each do |body|
         error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cases: [1], &body) }
 

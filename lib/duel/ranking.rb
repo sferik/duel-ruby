@@ -204,8 +204,8 @@ module Duel
         explanation(r).each { |line| @out.puts "  #{line}" }
       end
       long(results).each do |r, ns|
-        @out.puts format("LONG %s: an iteration takes %.2fs of CPU time, so a sample (of one) does too, where %g ms would do: make an " \
-          "iteration smaller (fewer inputs, or smaller ones), and the pair settles as surely, sooner", r.name, ns / 1e9, Lane::TARGET_NS * 10 / 1e6)
+        @out.puts format("LONG %s: %s, where %g ms would do: make an iteration smaller (fewer inputs, or smaller ones), and the pair settles " \
+          "as surely, sooner", r.name, long_iteration(r, ns), Lane::TARGET_NS * 10 / 1e6)
       end
       # (As the report says it: out of order, it was slower, so settled,
       # and cleared, it's as the measurement that cleared it says.)
@@ -233,6 +233,21 @@ module Duel
       low, high = timed.fetch("interval")
       format("%s %-*s %5.1fs n=%-6d cpu %.3f [%.3f, %.3f] %s", result.worse.empty? ? " " : "!", width, result.name, result.seconds, result.n,
         timed.fetch("median"), low, high, VERDICTS.fetch(timed.fetch("verdict"), "in order"))
+    end
+
+    # How long +result+'s iteration takes, +ns+ of CPU time, and so its
+    # sample. A pair with cases is long by its slowest case (see #long),
+    # and its sample, sized by its quickest (see Lane#calibrate), can be
+    # of more than one, and runs every case: it takes the slowest case's
+    # n iterations at least. (Its n is that of the measurement +ns+ is
+    # of: see #long.)
+    def long_iteration(result, ns)
+      return format("an iteration takes %.2fs of CPU time, so a sample (of one) does too", ns / 1e9) unless ranks.fetch(result.name).fetch("cases")
+
+      # (Measured, so with an n.)
+      n = Ranking.shown(result).n #: Integer
+      format("an iteration of its slowest case takes %.2fs of CPU time, so a sample (of %d, of every case) takes %.2fs at least", ns / 1e9, n,
+        ns * n / 1e9)
     end
 
     # What a pair out of order measured: each entry's CPU time, an

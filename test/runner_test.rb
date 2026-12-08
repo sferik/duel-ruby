@@ -727,7 +727,7 @@ class RunnerTest < DuelTest
       assert_equal %w[cpu], results.first.improved
       assert_equal 3, results.first.rechecks.size
       assert_includes out, "\nMeasuring 1 benchmark that looked faster again, in fresh processes, up to 3 times each:\n" \
-        "#{line("a", 14, "cpu 0.900 [0.900, 0.900] faster  allocations 2")}\n"
+        "#{line("a", 12, "cpu 0.900 [0.900, 0.900] faster  allocations 2")}\n"
       assert_includes out, "\nIMPROVEMENT a: faster cpu in every measurement\n" \
         "1 benchmark in 0s: 0 regressed, 1 faster, 0 errors, 0 with a timing too close to the limit to settle\n"
       assert_equal 24, workers.made.size, "a lane for each of the 4 measurements"

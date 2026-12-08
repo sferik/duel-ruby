@@ -83,6 +83,9 @@ module Duel
     # CPU time an iteration, in nanoseconds.
     def long: (Array[Result] results) -> Array[[Result, Float]]
 
+    # How long a long pair's iteration takes, and so its sample.
+    def long_iteration: (Result result, Float ns) -> String
+
     def report: (Array[Result] results, Float seconds) -> void
 
     # The measurements a pair out of order was slower in: every one, or

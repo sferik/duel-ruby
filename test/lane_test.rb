@@ -750,18 +750,134 @@ class LaneTest < DuelTest
   end
 
   # A pair with cases is above its floors by its quickest case, not by a
-  # case's mean, which can be above them where a case is below.
+  # case's mean, which can be above them where a case is below. Where the
+  # cap holds it there, and its mean is above them, it fails: unjudged,
+  # a rank's pair would pass as not timed, whichever entry is faster.
   def test_cases_below_their_floors_by_their_quickest_case
     with_fake_workers do |workers|
       # (Each iteration allocates the cap: one iteration a sample.)
       workers.benchmark("b") do |_, n, _|
         {"timed" => {"cpu" => n * 400_000}, "least" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP}
       end
+      error = assert_raises(Duel::Failed) { compare(workers) }
+
+      assert_equal "its quickest case takes too little CPU time to be timed, in samples its other cases hold to n=1: give it cases " \
+        "whose times are closer", error.message
+    end
+  end
+
+  # As where its slowest case holds it to a sample of one (see
+  # #most_for_cases): a case of 2 µs and one of 2 s.
+  def test_cases_held_below_their_floors_by_their_slowest
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 2_000_000}, "least" => {"cpu" => n * 2000}, "total" => {"cpu" => n * 2_000_002_000}, "counted" => {}, "heap" => 0}
+      end
+
+      assert_raises(Duel::Failed) { compare(workers) }
+    end
+  end
+
+  # Below its floors by its mean too, it's too quick to time at all: not
+  # timed, as a pair without cases is.
+  def test_cases_below_their_floors_by_their_mean_too
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 1000}, "least" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP}
+      end
       result, = compare(workers)
 
       assert_equal 1, result.n
-      assert_empty result.timed, "below its floor in its quickest case"
+      assert_empty result.timed
     end
+  end
+
+  # A benchmark without cases below its floors isn't timed, and doesn't
+  # fail.
+  def test_below_its_floors_without_cases
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |_, n, _| {"timed" => {"cpu" => n * 1000}, "counted" => {}, "heap" => n * Duel::Lane::HEAP_CAP} }
+
+      assert_empty compare(workers).first.timed
+    end
+  end
+
+  # A sample is sized by the version that takes longer: both run as many
+  # iterations, and in a rank they're different code.
+  def test_sized_by_the_version_that_takes_longer
+    with_fake_workers do |workers|
+      workers.benchmark("b") { |side, n, _| {"timed" => {"cpu" => n * ((side == "baseline") ? 400_000 : 100_000)}, "counted" => {}, "heap" => 0} }
+
+      assert_equal 3, compare(workers).first.n, "the baseline's 400 µs an iteration: 3 make 1.2 ms, where the candidate's would take 12"
+    end
+  end
+
+  # And by the version that allocates more: HEAP_CAP caps the run of
+  # either.
+  def test_sized_by_the_version_that_allocates_more
+    %w[baseline candidate].each do |more|
+      with_fake_workers do |workers|
+        workers.benchmark("b") do |side, n, _|
+          {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => (side == more) ? n * Duel::Lane::HEAP_CAP / 4 : 0}
+        end
+
+        assert_equal 4, compare(workers).first.n, "the #{more}'s quarter of the cap an iteration, where the other allocates nothing"
+      end
+    end
+  end
+
+  # A sample of cases sized by its quickest case is held to
+  # CASES_SAMPLE_NS of every case's time, and well within the timeout:
+  # its slowest case would otherwise run for minutes a sample.
+  def test_cases_held_to_their_total
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 300_000}, "least" => {"cpu" => n * 20_000}, "total" => {"cpu" => n * 50_000_000}, "counted" => {}, "heap" => 0}
+      end
+
+      assert_equal 20, compare(workers).first.n, "a second of 50 ms, where the quickest case's 20 µs would make 60"
+    end
+  end
+
+  # By the version whose cases take longer in all: the candidate's,
+  # here.
+  def test_cases_held_to_the_longer_total
+    %w[baseline candidate].each do |longer|
+      with_fake_workers do |workers|
+        workers.benchmark("b") do |side, n, _|
+          total = (side == longer) ? 50_000_000 : 10_000_000
+          {"timed" => {"cpu" => n * 300_000}, "least" => {"cpu" => n * 20_000}, "total" => {"cpu" => n * total}, "counted" => {}, "heap" => 0}
+        end
+
+        assert_equal 20, compare(workers).first.n, "the #{longer}'s 50 ms, where the other's 10 ms would allow 100"
+      end
+    end
+  end
+
+  # And to the heap cap, where that holds it to fewer.
+  def test_cases_held_to_the_heap_cap_too
+    with_fake_workers do |workers|
+      workers.benchmark("b") do |_, n, _|
+        {"timed" => {"cpu" => n * 300_000}, "least" => {"cpu" => n * 100_000}, "total" => {"cpu" => n * 10_000_000}, "counted" => {},
+         "heap" => n * Duel::Lane::HEAP_CAP / 4}
+      end
+
+      assert_equal 4, compare(workers).first.n, "a quarter of the cap an iteration, where the cases' 10 ms would allow 100"
+    end
+  end
+
+  def test_most_for_cases
+    lane = Duel::Lane.allocate
+    lane.instance_variable_set(:@settings, settings)
+
+    assert_equal Float::INFINITY, lane.send(:most_for_cases, 10, 0), "took nothing"
+    assert_equal 200, lane.send(:most_for_cases, 10, 50_000_000), "5 ms each"
+    assert_same 333, lane.send(:most_for_cases, 10, 30_000_000), "whole iterations"
+    assert_equal 400_000_000, lane.send(:most_for_cases, 1, 2.5), "of work in fractions of a nanosecond"
+    assert_equal 1, lane.send(:most_for_cases, 1, 5_000_000_000), "at least one"
+    lane.instance_variable_set(:@settings, settings(timeout: 2.0))
+
+    assert_equal 3, lane.send(:most_for_cases, 30, 1_000_000_000), "a twentieth of the timeout, for a request of RUNS runs"
   end
 
   # A pair with cases keeps each entry's median of its slowest case.

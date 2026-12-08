@@ -235,7 +235,8 @@ module Duel
     # slowest's: samples are sized, and judged above their floors, by the
     # quickest (see Lane#calibrate), so every case's own time is long
     # enough to measure, and an iteration is long by the slowest (see
-    # Ranking#long). What a metric says of it (Metric#details) is what
+    # Ranking#long). Its "total" is every case's together, the time the
+    # sample took, which caps its size (see Lane#most_for_cases). What a metric says of it (Metric#details) is what
     # it said of each case, by the case's name (of +names+), as its
     # counts are each case's. (Each sample's meta is merged: where cases
     # keep the same key, the last one stays.)
@@ -245,8 +246,9 @@ module Duel
       timed = cases.transform_values { |values| geometric_mean(values) }
       least = cases.transform_values(&:min)
       longest = cases.transform_values(&:max)
+      total = cases.transform_values(&:sum)
       counted = first.fetch("counted").to_h { |metric, _| [metric, each.sum { |sample| sample.fetch("counted").fetch(metric) }] }
-      mean = {"timed" => timed, "least" => least, "longest" => longest, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
+      mean = {"timed" => timed, "least" => least, "longest" => longest, "total" => total, "counted" => counted, "heap" => each.map { |sample| sample.fetch("heap") }.max,
               "details" => case_details(each, names)} #: sampled
       kept = each.filter_map { |sample| sample["meta"] }
       mean["meta"] = kept.reduce(:merge) unless kept.empty?

@@ -713,7 +713,8 @@ module Duel
 
     # Fails unless a rank +name+d has an +order+ (an Array, of entries
     # whose names differ), a +skip+ (nil, or what responds to #call),
-    # +cases+ (nil, or a Hash or an Array, of one case or more), a +limit+
+    # +cases+ (nil, or a Hash, whose names differ, or an Array, of one
+    # case or more), a +limit+
     # (nil, or a finite ratio above 1), a +cpu+ (:thread or :process) and a
     # +body+ that takes the entry (and the case, with cases, and the
     # iterations, at most).
@@ -731,7 +732,13 @@ module Duel
       unless cases.nil? || given
         raise ArgumentError, "duel_rank #{name.inspect}: cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}"
       end
-      ratio = limit.nil? || (limit.is_a?(Numeric) && limit > 1 && limit.finite?)
+      # (A list's names, its places, can't repeat.)
+      if cases
+        twice = case_names(cases).tally.select { |_, count| count > 1 }.keys
+        raise ArgumentError, "duel_rank #{name.inspect}: cases: names #{twice.join(", ")} more than once (as a Symbol and a String, say)" unless twice.empty?
+      end
+      # (A Complex is Numeric, but not above or below anything.)
+      ratio = limit.nil? || (limit.is_a?(Numeric) && limit.real? && limit > 1 && limit.finite?)
       raise ArgumentError, "duel_rank #{name.inspect}: limit: is a ratio above 1 (1.05, say), not #{limit.inspect}" unless ratio
       raise ArgumentError, "duel_rank #{name.inspect}: cpu: is :thread or :process, not #{cpu.inspect}" unless %i[thread process].include?(cpu)
       return if body && (cases ? [2, 3] : [1, 2]).include?(body.arity)

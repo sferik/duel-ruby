@@ -264,7 +264,7 @@ class WorkerTest < DuelTest
     assert_equal 4, reply.fetch("counted").fetch("calls"), "of every case"
     assert_equal({"fake" => "small: 3 left / large: 2 left", "calls" => "small: 2 calls / large: 2 calls"}, reply.fetch("details"), "what was said of each case, by its name")
     assert_equal 1, worker.handle("op" => "sample", "name" => "r: a before b", "n" => 1).fetch("timed").fetch("fake"), "0 as the least case, 1"
-    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "counted" => {"c" => 5}, "heap" => 4,
+    assert_equal({"timed" => {"t" => 3}, "least" => {"t" => 2}, "longest" => {"t" => 5}, "total" => {"t" => 7}, "counted" => {"c" => 5}, "heap" => 4,
                   "details" => {"d" => "small: 1 / large: 2", "e" => "large: 3"}, "meta" => {"k" => 2, "first" => 1}},
       Duel::Worker.mean_of([{"timed" => {"t" => 2}, "counted" => {"c" => 2}, "heap" => 4, "details" => {"d" => "1"}, "meta" => {"k" => 1, "first" => 1}},
         {"timed" => {"t" => 5}, "counted" => {"c" => 3}, "heap" => 3, "details" => {"d" => "2", "e" => "3"}, "meta" => {"k" => 2}}], %w[small large]),

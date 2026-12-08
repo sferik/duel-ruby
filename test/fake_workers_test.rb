@@ -63,7 +63,7 @@ class FakeWorkersTest < DuelTest
 
   # A benchmark's own measures are its block's, given the version, the
   # iterations and the worker's label, with what else it gives (each
-  # case's least and longest, details, and what the sample kept), and its
+  # case's least, longest and total, details, and what the sample kept), and its
   # own judge, process and meta.
   def test_a_benchmark_of_its_own
     w = workers
@@ -71,10 +71,10 @@ class FakeWorkersTest < DuelTest
     w.benchmark("b", judge: %w[timed], meta: {"check" => {"budget" => 1}}) do |side, n, label|
       given << [side, n, label]
       {"timed" => {"cpu" => n}, "counted" => {"allocations" => 1}, "heap" => 2, "least" => {"cpu" => 1}, "longest" => {"cpu" => 3},
-       "details" => {"cpu" => "why"}, "meta" => {"check" => n}}
+       "total" => {"cpu" => 5}, "details" => {"cpu" => "why"}, "meta" => {"check" => n}}
     end
 
-    assert_equal({"timed" => {"cpu" => 4}, "least" => {"cpu" => 1}, "longest" => {"cpu" => 3}, "counted" => {"allocations" => 1}, "heap" => 2,
+    assert_equal({"timed" => {"cpu" => 4}, "least" => {"cpu" => 1}, "longest" => {"cpu" => 3}, "total" => {"cpu" => 5}, "counted" => {"allocations" => 1}, "heap" => 2,
                   "details" => {"cpu" => "why"}, "meta" => {"check" => 4}}, w.make("head-2", "/h", "/h", "/d").sample("b", 4, count: true))
     assert_equal [["candidate", 4, "head-2"]], given
     assert_equal({"name" => "b", "judge" => %w[timed], "process" => nil, "meta" => {"check" => {"budget" => 1}}}, w.benchmarks.fetch("b"))

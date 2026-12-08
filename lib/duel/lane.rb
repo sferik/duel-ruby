@@ -38,6 +38,10 @@ module Duel
     # The most a run may allocate, in bytes (see Sample#heap): it all stays
     # until the run is over, as the garbage collector is held off.
     HEAP_CAP = 64 << 20
+    # The most CPU time (or a plugin's timed metric's equivalent) a run of
+    # a sample of cases (see DSL#duel_rank) takes, every case's, where its
+    # quickest case would have it take more (see Lane#most_for_cases).
+    CASES_SAMPLE_NS = 1e9
     # Pairs are taken in rounds of STEP until the verdict is clear (a
     # process benchmark's: see #judge).
     STEP = 10
@@ -392,6 +396,7 @@ module Duel
         n = sized
         floors = warm_up_pairs(name, n)
       end
+      timeable!(floors, n)
       result.n = n
       peak_memory(name, n, result) if judge.include?("peak_memory")
       judge(name, n, floors, result)
@@ -656,19 +661,33 @@ module Duel
 
     # Whether both versions' CPU time in +floors+ is below its floor: then
     # it wouldn't be judged at all.
-    def below_cpu_floor?(floors)
-      cpu = metrics.find { |spec| spec.fetch("name") == "cpu" } #: Metric::spec
-      !above_floors?(floors, cpu)
+    def below_cpu_floor?(floors) = !above_floors?(floors, cpu_spec)
+
+    # Fails a sample of cases (see Worker.mean_of) whose quickest case is
+    # below CPU time's floors in +floors+ where its geometric mean isn't:
+    # its other cases hold it to +n+ iterations (see #most_for_cases and
+    # #most_iterations), too few to time its quickest. Left unjudged, a
+    # rank's pair would pass as not timed (see Ranking.verdict), whichever
+    # entry is faster.
+    def timeable!(floors, n)
+      # (A sample without cases, below them, is below them by its mean: it
+      # has no other.)
+      return unless below_cpu_floor?(floors) && above_floors?(floors, cpu_spec, least: false)
+
+      raise Failed, "its quickest case takes too little CPU time to be timed, in samples its other cases hold to n=#{n}: " \
+        "give it cases whose times are closer"
     end
+
+    def cpu_spec = metrics.find { |spec| spec.fetch("name") == "cpu" } #: Metric::spec
 
     # Whether either version's samples in +floors+ (its timed measures)
     # are above +spec+'s floors (the median): its own, and its share of
-    # CPU time.
-    def above_floors?(floors, spec)
+    # CPU time. A sample of cases is above them by its quickest case, so
+    # that each is (see Worker.mean_of), unless +least+ is false: then by
+    # its geometric mean.
+    def above_floors?(floors, spec, least: true)
       floors.transpose.any? do |side|
-        # (A sample of cases by its quickest case, so that each is above
-        # them: see Worker.mean_of.)
-        samples = side.map { |sample| sample["least"] || sample.fetch("timed") }
+        samples = side.map { |sample| (sample["least"] if least) || sample.fetch("timed") }
         values = samples.map { |sample| sample.fetch(spec.fetch("name")) }
         cpu = samples.map { |sample| sample.fetch("cpu") }
         median = Stats.median(values)
@@ -692,22 +711,27 @@ module Duel
     def verdict(ratios, spec) = Stats.verdict(ratios, limit: limit(spec), confidence: @settings.confidence)
 
     # The iterations per sample (from +n+ up) whose fastest run takes
-    # about +target+ on the first candidate, by its largest timed metric
-    # that sizes samples (CPU time does), found while warming up (twice in
-    # a row: a cold run may look like enough), and that allocate no more
-    # than HEAP_CAP a run.
+    # about +target+ on the version that takes longer, by its largest
+    # timed metric that sizes samples (CPU time does), found while warming
+    # up (twice in a row: a cold run may look like enough), and that
+    # allocate no more than HEAP_CAP a run on the version that allocates
+    # more. Both versions run as many iterations, and in a rank they're
+    # different code (see DSL#duel_rank): one may take or allocate many
+    # times what the other does. A sample of cases takes no longer than
+    # #most_for_cases allows.
     def calibrate(name, target, n)
       units = metrics.select { |spec| spec.fetch("size_samples") }.to_h { |spec| [spec.fetch("name"), spec.fetch("unit_ns")] }
       reached = 0
       until reached == 2
-        sample = pair(name, n, 0, runs: 3).last
+        samples = pair(name, n, 0, runs: 3)
         # (CPU time sizes samples, and is always measured. A sample of
         # cases is sized by its quickest case, so that each case's own
         # time, which its geometric mean is of, reaches +target+: see
         # Worker.mean_of.)
-        timed = sample["least"] || sample.fetch("timed")
-        work = units.filter_map { |metric, unit| timed[metric]&.*(unit) }.max #: Metric::value
-        most = most_iterations(n, sample.fetch("heap"))
+        work = samples.map { |sample| work_of(sample["least"] || sample.fetch("timed"), units) }.max #: Metric::value
+        most = most_iterations(n, samples.map { |sample| sample.fetch("heap") }.max)
+        totals = samples.filter_map { |sample| sample["total"] }
+        most = [most, most_for_cases(n, totals.map { |total| work_of(total, units) }.max)].min unless totals.empty?
         if most <= n
           # (Finite, when it's at most n.)
           return most #: Integer
@@ -720,6 +744,23 @@ module Duel
         n = [(n * (target * 1.2 / work).clamp(2, 100)).ceil, most].min #: Integer
       end
       n
+    end
+
+    # The largest of +timed+'s metrics that size samples, in nanoseconds
+    # (by +units+, each metric's nanoseconds a unit).
+    def work_of(timed, units) = units.filter_map { |metric, unit| timed[metric]&.*(unit) }.max #: Metric::value
+
+    # The most iterations of a sample of cases that took +work+
+    # nanoseconds in all, every case's, over +n+ (at least one): as many
+    # as take CASES_SAMPLE_NS, and well within the timeout for a request
+    # of RUNS runs. Sized by its quickest case alone, a sample would run
+    # its slowest for as many times longer as the slowest is: one of 2 µs
+    # and one of 50 ms would take minutes a sample, past the timeout.
+    def most_for_cases(n, work)
+      return Float::INFINITY unless work.positive?
+
+      budget = [CASES_SAMPLE_NS, @settings.timeout * 1e9 / (RUNS * 4)].min
+      [(n * budget / work).floor, 1].max
     end
 
     # The most iterations whose allocations fit HEAP_CAP, by +heap+ bytes
