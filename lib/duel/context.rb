@@ -32,12 +32,19 @@ module Duel
     # Object's own: a def at the top of a file) has the name of a method
     # Duel gives them, a Context's or the DSL's: Duel's would hide it, and
     # its callers would call Duel's instead.
+    # (By the method Object has, where it's its own: JRuby's
+    # private_method_defined? can still say true of one removed.)
     # @api private
     def self.check
       (public_instance_methods(false) + DSL.instance_methods).each do |name|
-        next unless Object.method_defined?(name, false) || Object.private_method_defined?(name, false)
+        helper = begin
+          Object.instance_method(name)
+        rescue NameError
+          next
+        end
+        next unless helper.owner == Object
 
-        raise Error, "#{Duel.where(Object.instance_method(name))}: a helper can't be named #{name}, Duel's is: rename it"
+        raise Error, "#{Duel.where(helper)}: a helper can't be named #{name}, Duel's is: rename it"
       end
     end
   end

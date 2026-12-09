@@ -89,6 +89,11 @@ class HarnessTest < DuelTest
     assert_raises(Duel::Error) { helpers([:untimed], visibility: :public) { Duel::Context.check } }
     helpers([:untimed], owner: Kernel) { Duel::Context.check }
     helpers([:untimed], owner: Kernel, visibility: :public) { Duel::Context.check }
+    # (Kernel's methods of the other names, checked first, whatever the
+    # order, don't stop the check.)
+    *others, last = Duel::Context.public_instance_methods(false) + Duel::DSL.instance_methods
+
+    helpers(others, owner: Kernel) { assert_raises(Duel::Error) { helpers([last]) { Duel::Context.check } } }
   end
 
   # A plugin's own DSL methods (its DSL module's public ones): each is
