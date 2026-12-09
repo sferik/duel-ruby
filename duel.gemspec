@@ -34,5 +34,5 @@ Gem::Specification.new do |spec|
   # run (duel-rank's, say) defines benchmarks of `duel`'s, where the
   # globs overlap: a default gem on CRuby and TruffleRuby, but not on
   # JRuby
-  spec.add_dependency "prism", "~> 1.0"
+  spec.add_dependency "prism", ">= 1", "< 3"
 end
