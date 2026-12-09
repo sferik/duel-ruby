@@ -70,10 +70,10 @@ module Duel
       attr_reader :left_out
 
       # An iteration whose CPU time (the slower entry's) is more than this
-      # many nanoseconds is long: a sample of one takes that long, where
-      # one of 10 ms would do as well (see Lane::TARGET_NS), so the pair
-      # takes much longer than it must.
-      LONG_ITERATION_NS = Lane::TARGET_NS * 100
+      # many samples' is long: a sample of one takes that long, where one
+      # of the length that the run's measuring aims for would do as well
+      # (see #sample_ns), so the pair takes much longer than it must.
+      LONG_ITERATION = 10
 
       # How a lane of `duel rank` judges a pair (see Duel::Judging): on its
       # CPU time alone (an entry's instructions, say, are no timing of the
@@ -171,8 +171,12 @@ module Duel
 
       def judging = JUDGING
 
+      # The CPU time, in nanoseconds, that a sample of the pair of +result+
+      # aims for, as its measuring says (see Duel::Measuring#sample_ns).
+      def sample_ns(result) = measuring.sample_ns(benchmarks.fetch(result.name))
+
       # The pairs of +results+ whose iterations are long (see
-      # LONG_ITERATION_NS), each with its slower entry's CPU time an
+      # LONG_ITERATION), each with its slower entry's CPU time an
       # iteration, in nanoseconds: for a pair with cases, its slowest
       # case's (see Worker.mean_of).
       def long(results)
@@ -188,7 +192,7 @@ module Duel
           n = shown.n #: Integer
           each = timed["longest"] || timed
           ns = [each.fetch("baseline"), each.fetch("candidate")].max.fdiv(n)
-          [result, ns] if ns > LONG_ITERATION_NS
+          [result, ns] if ns > sample_ns(result) * LONG_ITERATION
         end
       end
 
@@ -209,7 +213,7 @@ module Duel
         end
         long(results).each do |r, ns|
           out.puts format("LONG %s: %s, where %g ms would do: make an iteration smaller (fewer inputs, or smaller ones), and the pair settles " \
-            "as surely, sooner", r.name, long_iteration(r, ns), Lane::TARGET_NS * 10 / 1e6)
+            "as surely, sooner", r.name, long_iteration(r, ns), sample_ns(r) / 1e6)
         end
         # (As the report says it: out of order, it was slower, so settled,
         # and cleared, it's as the measurement that cleared it says.)

@@ -87,7 +87,7 @@ module Duel
         # side, the later on the base's: see Duel.side.)
         head = Duel.side == "head"
         pairs = DSL.pairs(name, kept)
-        taken = pairs.each_key.find { |pair| Duel.benchmarks.key?(pair) }
+        taken = pairs.each_key.find { |pair| Duel.benchmark?(pair) }
         raise ArgumentError, "duplicate benchmark #{taken.inspect}" if taken
 
         names = cases && Definition.case_names(cases)

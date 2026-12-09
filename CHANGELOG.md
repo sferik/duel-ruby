@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same, with each sample sized so that its quickest case alone
   takes long enough to measure, and `cpu:` says whose CPU time it
   takes, the benchmark thread's (`:thread`) or the process's
-  (`:process`).
+  (`:process`). `Duel::Definition.case_names` names cases as Duel does,
+  and `Duel.benchmark?` says whether a name is taken, for a DSL method
+  that defines several benchmarks at once.
   See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `Duel.command` registers a command of `duel` from a gem: `duel NAME`
   requires `duel/command/NAME` and runs what it registered, as

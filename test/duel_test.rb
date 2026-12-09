@@ -934,6 +934,7 @@ class DSLTest < DuelTest
   cover "Duel.file_hook"
   cover "Duel.hook"
   cover "Duel.defining"
+  cover "Duel.benchmark?"
   cover "Duel.defining_file"
   cover "Duel::DSL.add"
   cover "Duel::DSL.define"
@@ -1008,7 +1009,11 @@ class DSLTest < DuelTest
   end
 
   def test_names_are_unique
+    refute Duel.benchmark?("one")
     duel("one") { nil }
+
+    assert Duel.benchmark?("one"), "taken"
+    refute Duel.benchmark?(:one), "by its name, a String"
     error = assert_raises(ArgumentError) { duel("one") { nil } }
 
     assert_equal 'duplicate benchmark "one"', error.message

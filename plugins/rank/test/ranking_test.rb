@@ -20,11 +20,19 @@ class RankingTest < PluginTest
     end
   end
 
-  def ranked(config: rank_config(root), **overrides)
-    ranking = Duel::Rank::Ranking.new(config, settings(**overrides), out: (out = StringIO.new))
+  def ranked(config: rank_config(root), kind: Duel::Rank::Ranking, **overrides)
+    ranking = kind.new(config, settings(**overrides), out: (out = StringIO.new))
     results = elsewhere { ranking.run }
     out = out.string.gsub(/ +\d+\.\ds n=/) { |time| "#{" " * (time.size - 7)}0.0s n=" }
     [results, out.gsub(/^(\d+ pairs? in )\d+s: /) { "#{Regexp.last_match(1)}0s: " }, ranking]
+  end
+
+  # A ranking that hasn't run, as if its workers had said that each pair
+  # +name+d is judged on its timings alone.
+  def unrun(*names, out: StringIO.new)
+    Duel::Rank::Ranking.new(rank_config(root), settings, out:).tap do |ranking|
+      ranking.instance_variable_set(:@benchmarks, names.to_h { |name| [name, {"judge" => %w[timed]}] })
+    end
   end
 
   def line(name, n, measures, mark: " ") = format("%s %-48s %5.1fs n=%-6d %s", mark, name, 0.0, n, measures)
@@ -197,7 +205,7 @@ class RankingTest < PluginTest
   # A pair's iteration, from a sample of more than one, is long by its
   # share.
   def test_long_by_the_iteration
-    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
+    ranking = unrun("r")
     result = Duel::Result.new("r").tap do |r|
       r.n = 2
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 250_000_000, "candidate" => 150_000_000}
@@ -222,14 +230,14 @@ class RankingTest < PluginTest
   # together. Out of order, it's explained by its geometric mean, which
   # its ratio is of.
   def test_long_by_the_slowest_case
-    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
+    ranking = unrun("r")
     result = Duel::Result.new("r").tap do |r|
       r.n = 1
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 50_000_000, "candidate" => 40_000_000, "longest" => {"baseline" => 200_000_000, "candidate" => 160_000_000}}
     end
 
     assert_equal [[result, 200_000_000.0]], ranking.send(:long, [result])
-    ranking.instance_variable_set(:@benchmarks, {"r" => {"meta" => {"rank" => rank(cases: %w[a b])}}})
+    ranking.instance_variable_set(:@benchmarks, {"r" => {"judge" => %w[timed], "meta" => {"rank" => rank(cases: %w[a b])}}})
     result.timed["cpu"].merge!("median" => 1.25, "unit" => "ns")
     result.define_singleton_method(:regressed) { ["cpu"] }
 
@@ -275,7 +283,27 @@ class RankingTest < PluginTest
       assert_includes out, "\nLONG r: x before y: an iteration takes 0.15s of CPU time, so a sample (of one) does too, where 10 ms would do: " \
         "make an iteration smaller (fewer inputs, or smaller ones), and the pair settles as surely, sooner\n" \
         "LONG r: y before z: an iteration takes 0.10s of CPU time"
-      assert_equal 100_000_000, Duel::Rank::Ranking::LONG_ITERATION_NS
+      assert_equal 10, Duel::Rank::Ranking::LONG_ITERATION
+    end
+  end
+
+  # Long is ten samples' worth, of the length its measuring aims for
+  # (see Duel::Measuring#sample_ns): a runner that measures shorter
+  # samples finds shorter iterations long, and says so.
+  def test_long_by_the_measuring
+    measuring = Class.new(Duel::Measuring) { def sample_ns(benchmark) = (benchmark.fetch("judge") == ["timed"]) ? 2_000_000 : 0 }.new
+    kind = Class.new(Duel::Rank::Ranking) { define_method(:measuring) { measuring } }
+    with_fake_workers do |workers|
+      workers.benchmark("r: x before y", judge: %w[timed], meta: {"rank" => rank}) do |_, n, _|
+        {"timed" => {"cpu" => n * 20_000_001}, "counted" => {}, "heap" => 0}
+      end
+      workers.benchmark("r: y before z", judge: %w[timed], meta: {"rank" => rank(earlier: "y", later: "z")}) do |_, n, _|
+        {"timed" => {"cpu" => n * 20_000_000}, "counted" => {}, "heap" => 0}
+      end
+      _, out, = ranked(kind:)
+
+      assert_includes out, "\nLONG r: x before y: an iteration takes 0.02s of CPU time, so a sample (of one) does too, where 2 ms would do: "
+      refute_includes out, "LONG r: y before z", "ten samples' worth, no more"
     end
   end
 
@@ -306,7 +334,7 @@ class RankingTest < PluginTest
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 1_000_000, "candidate" => 2_000_000_000}
     end
     first.confirm(again)
-    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
+    ranking = unrun("r: x before y")
 
     assert_equal [[first, 200_000_000.0]], ranking.send(:long, [first]), "the confirmation's 2 s over its n of 10"
   end
@@ -469,8 +497,7 @@ class RankingTest < PluginTest
   # looked out of order, and that a measurement too close to call
   # cleared, is too close to call, as that measurement says.
   def test_too_close_to_call_as_the_report_says
-    out = StringIO.new
-    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out:)
+    ranking = unrun("r", out: (out = StringIO.new))
     timed = ->(verdict) { Duel::Result.new("r").tap { |r| (r.n = 1) && (r.timed["cpu"] = {"verdict" => verdict, "baseline" => 1, "candidate" => 1}) } }
     close = timed.call("slower")
     (Duel::Runner::CONFIRM + 1).times { close.confirm(timed.call("unsettled")) }

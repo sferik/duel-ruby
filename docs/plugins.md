@@ -429,6 +429,13 @@ duel(pair, mode: :rank, judge: :timed, entry: backend, cases: {"small" => small,
 end
 ```
 
+`Duel::Definition.case_names(cases)` names cases as Duel does (a
+Hash's keys, as strings, or a list's places, from `"1"`), for a DSL
+method that gives them in its `meta` or its errors. A DSL method that
+defines more than one benchmark checks each name with
+`Duel.benchmark?(name)` before it defines any, so that a name that's
+taken leaves none of them defined, as `duel_rank` does with its pairs.
+
 Once both versions have measured a benchmark, a `Duel::Judging` judges
 it. `duel`'s, `Duel::Judging::DUEL`, judges every timed metric that
 both versions measured, and skips a benchmark that the baseline can't

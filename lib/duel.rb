@@ -73,8 +73,13 @@ module Duel
     # @api private
     def case_names = cases && Definition.case_names(cases)
 
-    # The names of +cases+ (a Hash's keys, or a list's places, from 1).
-    # @api private
+    # The names of +cases+, as #duel's cases: takes them: a Hash's keys,
+    # as strings, or a list's places, from "1". For a DSL method that
+    # gives #duel cases, to name them as Duel does, in its meta or its
+    # errors.
+    #
+    #   Duel::Definition.case_names({small: "<a/>", big: "<b/>"}) # => ["small", "big"]
+    #   Duel::Definition.case_names(%w[x y])                     # => ["1", "2"]
     def self.case_names(cases) = cases.is_a?(Hash) ? cases.keys.map(&:to_s) : (1..cases.size).map(&:to_s)
 
     # Whether it's judged on its timings.
@@ -216,6 +221,11 @@ module Duel
     # Every benchmark defined, by name.
     # @api private
     def benchmarks = @benchmarks ||= {}
+
+    # Whether a benchmark +name+d is defined: for a DSL method that
+    # defines more than one (see DSL#duel), to check each name before it
+    # defines any, so that one taken leaves none of them defined.
+    def benchmark?(name) = benchmarks.key?(name)
 
     # What a plugin's DSL methods recorded as the worker loaded its
     # files, beside the benchmarks they defined, under the plugin's own
@@ -523,7 +533,7 @@ module Duel
     #   end
     def duel(name, judge: JUDGE, mode: :duel, meta: {}, entry: (no_entry = true), cases: nil, cpu: nil, **hooks, &body)
       DSL.only_in(mode, "duel", name)
-      raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
+      raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmark?(name)
       raise ArgumentError, "duel #{name.inspect}: meta: #{meta.inspect}: give a Hash" unless meta.instance_of?(Hash)
 
       given = DSL.given(name, !no_entry, cases, cpu, body)
@@ -611,7 +621,7 @@ module Duel
     # fails.
     def duel_process(name, *command, code: nil, runs: nil, **options)
       DSL.only_in(:duel, "duel_process", name)
-      raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
+      raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmark?(name)
       if options.key?(:ruby)
         raise ArgumentError, "duel_process #{name.inspect}: give the code to run as code:, not ruby: (the Ruby it runs on is c.ruby's)"
       end

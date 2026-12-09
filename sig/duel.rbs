@@ -122,7 +122,6 @@ module Duel
     def case_names: () -> Array[String]?
 
     # The names of +cases+: a Hash's keys, or a list's places, from 1.
-    # @api private
     def self.case_names: (cases cases) -> Array[String]
 
     # Whose CPU time it takes: its clock's, or the benchmark thread's, or
@@ -262,6 +261,9 @@ module Duel
   # Every benchmark defined, by name.
   # @api private
   def self.benchmarks: () -> Hash[String, Definition]
+
+  # Whether a benchmark of this name is defined.
+  def self.benchmark?: (String name) -> bool
 
   # What a plugin's DSL methods recorded under one key: what a worker
   # can send.

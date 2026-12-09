@@ -40,7 +40,9 @@ module Duel
 
       @left_out: Array[left]
 
-      LONG_ITERATION_NS: Integer
+      # How many samples' CPU time an iteration takes, at most, before
+      # it's long.
+      LONG_ITERATION: Integer
 
       # How a lane of `duel rank` judges a pair: on its CPU time alone,
       # against its rank's limit, and broken where the baseline can't set
@@ -85,6 +87,10 @@ module Duel
       def kind: () -> String
 
       def judging: () -> Duel::Judging
+
+      # The CPU time, in nanoseconds, that a sample of a result's pair
+      # aims for, as its measuring says.
+      def sample_ns: (Result result) -> Integer
 
       # The pairs whose iterations are long, each with its slower entry's
       # CPU time an iteration, in nanoseconds.
