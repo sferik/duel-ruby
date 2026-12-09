@@ -147,6 +147,7 @@ module Duel
     @sides: Hash[String, Side]
     # What the first lane learned of the benchmarks.
     @benchmarks: Hash[String, Definition::summary]
+    @records: Hash[String, Duel::record]
 
     @rubies: Hash[String, String]
     @seconds: Float
@@ -172,6 +173,16 @@ module Duel
 
     # What the run left undone when it reached its time limit, or nil.
     def cut_short: () -> cut_short?
+
+    # The configuration, the run's settings and where it prints.
+    attr_reader config: Config
+    attr_reader settings: Settings
+    attr_reader out: _Output
+
+    # What the workers said of each benchmark, and what their DSL methods
+    # recorded. Set by #run.
+    attr_reader benchmarks: Hash[String, Definition::summary]
+    attr_reader records: Hash[String, Duel::record]
 
     def initialize: (Config config, Settings settings, String base_root, ?out: _Output) -> void
 
@@ -210,6 +221,13 @@ module Duel
 
     # What #run does.
     def compare_all: () -> Array[Result]
+
+    # Says what the run measures, as it starts.
+    def announce: (Array[String] names) -> void
+
+    # What the run does with the results, once it has confirmed what
+    # looked worse, before it reports.
+    def conclude: (Array[Result] results, Array[String] names) -> void
 
     # Each side, prepared once for the run.
     def prepare: () -> Hash[String, Side]

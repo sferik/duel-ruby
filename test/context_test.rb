@@ -126,11 +126,11 @@ class ContextTest < DuelTest
     assert_equal [3], runs
   end
 
-  # A plugin's benchmark may have "rank" in its meta: it's no rank's
-  # pair, and its block of one parameter still takes n.
-  def test_a_plugins_meta_of_rank_is_no_ranks_pair
+  # A benchmark with a clock of its own (see DSL#duel's cpu:) but no
+  # entry is given none: its block of one parameter still takes n.
+  def test_a_clock_of_its_own_gives_no_entry
     runs = []
-    harness = Duel::Harness.new(Duel::Definition.new("x", Duel::JUDGE, "/duel/x_check.rb", ->(n) { runs << n }, {}, nil, {"rank" => {}}))
+    harness = Duel::Harness.new(Duel::Definition.new("x", %i[timed], "/duel/x_check.rb", ->(n) { runs << n }, {}, nil, {}, nil, nil, :thread))
     harness.run(3, sample(harness))
 
     assert_equal [3], runs

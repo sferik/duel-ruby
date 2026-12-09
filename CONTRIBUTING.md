@@ -217,6 +217,7 @@ plugins/memcached     duel-memcached
 plugins/mysql         duel-mysql
 plugins/postgresql    duel-postgresql
 plugins/rails         duel-rails
+plugins/rank          duel-rank
 plugins/redis         duel-redis
 plugins/retained      duel-retained
 ```

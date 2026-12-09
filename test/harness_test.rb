@@ -39,12 +39,15 @@ class HarnessTest < DuelTest
   # A benchmark in /duel/x_duel.rb, with its own +hooks+.
   def definition(name = "x", **hooks, &body) = Duel::Definition.new(name, Duel::JUDGE, "/duel/x_duel.rb", body, hooks)
 
-  # A rank's pair in /duel/x_duel.rb (see DSL#duel_rank), with its own
-  # +hooks+, whose side runs +entry+.
+  # A benchmark in /duel/x_duel.rb given +entry+ (see DSL#duel's
+  # entry:), with its own +hooks+.
   def ranked(entry, cases: nil, **hooks, &body)
-    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => nil}
-    Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, "/duel/x_rank.rb", body, hooks, nil, {"rank" => rank}, entry, cases, :thread)
+    Duel::Definition.new("r: a before b", %i[timed], "/duel/x_rank.rb", body, hooks, nil, {}, entry, cases, :thread, true)
   end
+
+  # A benchmark in /duel/x_duel.rb with +cases+ and no entry, with its own
+  # +hooks+.
+  def cased(cases, **hooks, &body) = Duel::Definition.new("c", Duel::JUDGE, "/duel/x_duel.rb", body, hooks, nil, {}, nil, cases)
 
   # The configuration's hooks: +hooks+, by name, and none of the rest.
   def config_hooks(**hooks) = Duel::NO_HOOKS.merge(hooks)
@@ -327,6 +330,38 @@ class HarnessTest < DuelTest
 
     assert_equal "r: a before b: around_iteration runs around each iteration: give the benchmark's block the entry and the case's input alone",
       error.message
+  end
+
+  # A benchmark with cases and no entry gives its block its case's
+  # input alone: each iteration, inside around_iteration hooks too, or
+  # with the iterations, once a sample.
+  def test_cases_without_an_entry
+    seen = []
+    each = Duel::Harness.new(cased({"small" => "x", "big" => "y"}) { |input| (Ticks.now += 1) && (seen << input) })
+
+    assert_equal "x", each.input
+    assert_equal 2, ticks(each, 2)
+    each.input = "y"
+
+    assert_equal 1, ticks(each, 1)
+    assert_equal %w[x x y], seen
+    seen.clear
+    around = Duel::Harness.new(cased([1], around_iteration: ->(iteration) { (seen << :around) && iteration.call }) { |input| seen << input })
+    around.run(2, Duel::Trial.new)
+
+    assert_equal [:around, 1, :around, 1], seen
+    seen.clear
+    once = Duel::Harness.new(cased(%w[x y]) { |input, n| (Ticks.now += n) && (seen << [input, n]) })
+
+    assert_equal 3, ticks(once, 3)
+    once.trial
+
+    assert_equal [["x", 3], ["x", 1], ["y", 1]], seen
+    error = assert_raises(Duel::Error) do
+      Duel::Harness.new(cased(%w[x]) { |_input, n| n }, config_hooks(around_iteration: [->(iteration) { iteration.call }]))
+    end
+
+    assert_equal "c: around_iteration runs around each iteration: give the benchmark's block the case's input alone", error.message
   end
 
   # In a rank's pair with cases, its once blocks run in the first case's

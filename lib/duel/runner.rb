@@ -104,10 +104,16 @@ module Duel
   end
 
   # Measures every benchmark, confirms what looks worse, and reports. A
-  # kind of run (see Config#mode) subclasses it, as `duel rank` does
-  # (see Ranking): made with .new, run with #run, and judged with
-  # #passed?, it overrides #mode, #sides, #judging and #measuring, where
-  # it does them its own way. The rest is @api private.
+  # kind of run (see Config#mode) subclasses it, as duel-rank's `duel
+  # rank` does: made with .new, run with #run, and judged with #passed?,
+  # it overrides what it does its own way: #mode, #sides, #judging and
+  # #measuring, what it says as it starts (#announce), what it does with
+  # the results once it has confirmed what looked worse (#conclude), its
+  # report (#report, #line and #explanation), and its words (#kind,
+  # #suspected and #more_times). It builds them on #config, #settings,
+  # #out, #benchmarks, #records, #width, #interval_over, #amount,
+  # #cut_short, #cut_short_note and Runner.count. The rest is @api
+  # private.
   class Runner
     # Measurements again, from scratch, of each benchmark that looked
     # worse, before it fails, and of each that looked faster, before it
@@ -160,6 +166,15 @@ module Duel
       {"unmeasured" => @unmeasured, "unconfirmed" => @unconfirmed, "across" => @across_cut, "unimproved" => @unimproved}
     end
 
+    # The configuration, the run's settings (see Settings) and where it
+    # prints.
+    attr_reader :config, :settings, :out
+
+    # What the workers said of each benchmark (see Definition#to_h), by
+    # name, and what their DSL methods recorded (see Duel.record), by key.
+    # Set by #run, as it starts measuring.
+    attr_reader :benchmarks, :records
+
     def initialize(config, settings, base_root, out: $stdout)
       @config = config
       @settings = settings
@@ -173,6 +188,7 @@ module Duel
       @ended = {} #: Hash[String, Float]
       @across_cut = false
       @unimproved = [] #: Array[String]
+      @across = {}
     end
 
     # Returns the Results.
@@ -240,30 +256,49 @@ module Duel
 
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    # What #run does, with its versions prepared in its directory.
+    # What #run does, with its versions prepared in its directory: it
+    # measures the benchmarks that --filter matches, after it says what
+    # it measures (#announce), confirms what looked worse (see #confirm),
+    # judges the rest (#conclude), and reports (#report).
     def compare_all
       @sides = prepare
       fit
       names, results = with_lanes do |lanes|
         first = lanes.first #: Lane
-        found = fit_names(first.benchmarks.keys.grep(@settings.filter))
         @benchmarks = first.benchmarks
-        @out.puts "Comparing #{Runner.count(found.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
-          "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
-          "#{(@settings.confidence * 100).round(1)}% interval above #{@settings.limit}, #{interval_over})"
-        rubies = @rubies = first.rubies
-        rubies.each { |side, ruby| @out.puts "  #{side} on #{ruby}" } if rubies.values.uniq.size > 1
-        @out.puts "  with plugins #{plugins.join(", ")}" unless plugins.empty?
+        @records = first.records
+        @rubies = first.rubies
+        found = fit_names(@benchmarks.keys.grep(@settings.filter))
+        announce(found)
         [found, measure_all(lanes, found)]
       end
       confirm(results.select { |r| r.worse.any? })
+      conclude(results, names)
+      report(results, @seconds = monotonic - @started)
+      results
+    end
+
+    # Says what the run measures, the benchmarks +names+d, as it starts.
+    def announce(names)
+      @out.puts "Comparing #{Runner.count(names.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
+        "against candidate #{File.expand_path(@settings.candidate_dir || @config.root)} (slower: a " \
+        "#{(@settings.confidence * 100).round(1)}% interval above #{@settings.limit}, #{interval_over})"
+      rubies = @rubies #: Hash[String, String]
+      rubies.each { |side, ruby| @out.puts "  #{side} on #{ruby}" } if rubies.values.uniq.size > 1
+      @out.puts "  with plugins #{plugins.join(", ")}" unless plugins.empty?
+    end
+
+    # What the run does with +results+, those of the benchmarks +names+d,
+    # once it has confirmed what looked worse, before it reports: `duel`
+    # judges them across the board (see #judge_across), profiles what
+    # regressed, and, where it passed, measures again what looked faster
+    # (see #improve).
+    def conclude(results, names)
       @across = judge_across(results, names)
       profile(results.select { |r| (r.regressed & r.timed.keys).any? && !@benchmarks.fetch(r.name).fetch("process") })
       # (Last, and only for a run that passes: what failed is reported
       # without waiting for what got faster.)
       improve(results.select(&:better?)) if passed?(results)
-      report(results, @seconds = monotonic - @started)
-      results
     end
 
     # What a benchmark's interval is over (see Lane#judge_processes): the
@@ -322,8 +357,8 @@ module Duel
     # them, its own Ruby (+ruby+, a choice as Config#ruby takes, over the
     # run's) and more of its environment (+env+). `duel`'s are the
     # baseline's tree and the candidate's. A kind of run that measures
-    # something else on each side gives its own, as `duel rank` gives one
-    # tree twice (see Ranking#initialize).
+    # something else on each side gives its own, or one tree as both's
+    # base_root (see .new), as duel-rank's `duel rank` does.
     def sides
       {"baseline" => Side.new("baseline", File.expand_path(@base_root)),
        "candidate" => Side.new("candidate", File.expand_path(@settings.candidate_dir || @config.root))}
@@ -474,8 +509,8 @@ module Duel
     def open_lane = Lane.new(@config, @settings, @sides, deadline:, judging:, measuring:)
 
     # How its lanes judge a benchmark (see Judging): `duel`'s way. A kind
-    # of run that judges in its own way gives its own (see
-    # Ranking#judging).
+    # of run that judges in its own way gives its own, as duel-rank's
+    # `duel rank` does.
     def judging = Judging::DUEL
 
     # How its lanes measure a benchmark (see Measuring): `duel`'s way. A

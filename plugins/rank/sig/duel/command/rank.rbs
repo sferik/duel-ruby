@@ -4,6 +4,9 @@ module Duel
     # `duel rank`: ranks the pairs of every rank in one tree.
     # @api private
     class Rank < CLI
+      # What `duel rank --help` says first.
+      USAGE: String
+
       def run: () -> Integer
 
       private
@@ -14,12 +17,14 @@ module Duel
       # DUEL_BASE and DUEL_FORCE, unchecked.
       def left_out_variables: () -> Array[String]
 
+      def usage: () -> String
+
       # Builds the tree, and ranks it.
       def perform: (Config config, Settings settings) -> Integer
 
       # Says there's nothing to rank, and why, and what the ranks left out,
       # and passes.
-      def nothing_to_rank: (Ranking ranking, Settings settings) -> Integer
+      def nothing_to_rank: (Duel::Rank::Ranking ranking, Settings settings) -> Integer
 
       def verb: () -> String
 

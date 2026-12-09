@@ -69,10 +69,6 @@ module Duel
     def benchmarks: () -> (String | Array[String])
     def benchmarks=: (String | Array[String] globs) -> (String | Array[String])
 
-    # A glob, from the root, of the files defining ranks, or a list of
-    # them: `duel rank` loads these alone, and `duel` never does.
-    def ranks: () -> (String | Array[String])
-    def ranks=: (String | Array[String] globs) -> (String | Array[String])
 
     # The files of a kind of run: a glob, from the root, or a list of
     # them. Given globs, sets them.

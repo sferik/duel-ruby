@@ -9,34 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `duel_rank` and `duel rank`, to check an order that your code claims,
-  fastest first, such as a list of backends it prefers: `duel rank`
-  measures each entry against every later one, in one tree, and fails
-  if a later one is faster than an earlier one, by more than the limit
-  (CPU time's, or the rank's own `limit:`), as surely as `duel` fails a
-  regression, confirmed from scratch in fresh processes. A pair is
-  judged on its CPU time alone, the benchmark thread's, or with
-  `cpu: :process` the whole process's. Ranks go in files of their own
-  (`c.ranks`, `duel/**/*_rank.rb` by default), which only `duel rank`
-  loads, and it loads no others. `skip:` leaves out an entry that this
-  Ruby can't run, and says why, once. `cases:` runs every case in each
-  sample and judges an entry by the geometric mean of the cases' CPU
-  times, so that each case counts the same, with each sample sized so
-  that its quickest case alone takes long enough to measure, up to a
-  second of every case's (less, with a short `--timeout`). `duel rank`
-  says which pairs have an iteration so long that they take much longer
-  than they need to. It writes its report with `--markdown` and `--json` (with
-  `"kind": "rank"`), and to the job's summary on GitHub Actions, but
-  sets no step outputs, so it comments on nothing and leaves a `duel`
-  run's outputs in the same job alone.
-  See [Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
+- The duel-rank plugin (`c.use :rank`), whose `duel_rank` and `duel
+  rank` check an order that your code claims, fastest first, such as a
+  list of backends it prefers: `duel rank` measures each entry against
+  every later one, in one tree, and fails if a later one is faster than
+  an earlier one. It's a gem of its own, built on what follows, which
+  any plugin can build on. See [duel-rank](plugins/rank).
+- `duel`'s `entry:`, `cases:` and `cpu:`, for a plugin's kind of run:
+  `entry:` is what this side runs, which the block is given first (a
+  kind of run that measures one tree runs something else on each side,
+  as `duel rank` does), `cases:` (a Hash of inputs by name, or a list
+  of them) runs every case in each sample and judges the benchmark by
+  the geometric mean of the cases' timings, so that each case counts
+  the same, with each sample sized so that its quickest case alone
+  takes long enough to measure, and `cpu:` says whose CPU time it
+  takes, the benchmark thread's (`:thread`) or the process's
+  (`:process`).
+  See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `Duel.command` registers a command of `duel` from a gem: `duel NAME`
-  requires `duel/command/NAME` and runs what it registered. `duel rank`
-  is registered this way.
+  requires `duel/command/NAME` and runs what it registered, as
+  duel-rank's `duel rank` is. A command that runs as `duel` does
+  subclasses `Duel::CLI`, and gives its own usage, settings, run,
+  reports and outputs.
   See [Add a command](docs/plugins.md#add-a-command).
 - Kinds of run, each with files of its own: `config.mode(:check,
   files:)` declares a plugin's, `c.files(mode, globs)` sets any kind's
-  files (`c.benchmarks` and `c.ranks` set `duel`'s and `duel rank`'s),
+  files (`c.benchmarks` sets `duel`'s),
   and each worker knows its kind, `Duel.mode`, and its side,
   `Duel.side`. `Duel::DSL.only_in` fails a definition in another kind's
   files. `duel`'s `mode:` and `meta:` define a benchmark of a plugin's
@@ -46,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Duel::Judging` judges a benchmark once both versions have measured
   it: on which timed metrics, against what limit, and whether one that
   the baseline can't set up is new. A kind of run that judges in its
-  own way subclasses it, as `duel rank` does.
+  own way subclasses it, as duel-rank's `duel rank` does.
   See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).
 - `Duel::Report` is what Duel's reports build on, for a gem's command
   to report as Duel does: Markdown's marks, code, escaping and notes,
@@ -56,9 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [Add a command](docs/plugins.md#add-a-command).
 - A kind of run's runner, a `Duel::Runner` of its own, gives its own
   sides (`sides`: each side's tree, and its own Ruby and environment,
-  where it gives them) and its own `Duel::Measuring` (`measuring`: how
+  where it gives them), its own `Duel::Measuring` (`measuring`: how
   long each sample is, the most pairs it takes, and whether it stops
-  once it's sure). A benchmark keeps what it learns of each sample with
+  once it's sure), what it says as it starts (`announce`), what it does
+  once it has confirmed what looked worse (`conclude`), and its report,
+  built on the run's `config`, `settings`, `out`, `benchmarks` and
+  `records`. A benchmark keeps what it learns of each sample with
   `sample_meta`, under its plugin's key, and its Result's `meta` has
   each version's.
   See [Add a kind of run](docs/plugins.md#add-a-kind-of-run).

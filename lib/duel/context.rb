@@ -21,10 +21,10 @@ module Duel
     # Harness#trial), or, in a worker that ran none, its first peak
     # memory sample (see Harness#run_memory), as an untimed block. Never
     # when it's measured otherwise. (Not the setup hook, which runs
-    # before the benchmark, outside its block: see HOOKS.) In a rank's
-    # pair with cases, it runs in the first case's trial alone: what it
-    # sets up is shared by every case, whose samples take turns, so it
-    # can't depend on the case's input.
+    # before the benchmark, outside its block: see HOOKS.) In a benchmark
+    # with cases, it runs in the first case's trial alone: what it sets up
+    # is shared by every case, whose samples take turns, so it can't
+    # depend on the case's input.
     def once(&) = @__duel_harness.once(&)
 
     # Runs the block with measuring paused (see DSL#duel), and returns
@@ -79,8 +79,8 @@ module Duel
 
     attr_reader :definition, :context
 
-    # The input of the case its samples run, for a rank's pair with cases
-    # (see DSL#duel_rank): the first, until it's told another.
+    # The input of the case its samples run, for a benchmark with cases
+    # (see DSL#duel's cases:): the first, until it's told another.
     attr_accessor :input
 
     # +hooks+: the configuration's (Config#hooks), by name.
@@ -89,16 +89,14 @@ module Duel
       @context = Context.new(self)
       body = definition.body
       @body = bound(body)
-      # (A rank's pair gives its body the entry first, and then its case's
-      # input, where it has cases: see DSL#duel_rank. Only a rank's pair
-      # has a clock of its own: a plugin's benchmark may have "rank" in
-      # its meta.)
-      @ranked = !definition.clock.nil?
+      # (Its body is given the entry first, where it was given one, and
+      # then its case's input, where it has cases: see DSL#duel.)
+      @entered = definition.entered
       @entry = definition.entry
-      @cases = definition.cases
+      @cases = definition.inputs
       @input = @cases&.first
       # (Its parameters but n: the entry, and the case's input, if any.)
-      @given_n = body.arity == [@ranked, @cases].count(&:itself) + 1
+      @given_n = body.arity == [@entered, @cases].count(&:itself) + 1
       @setup = plain_hooks(:setup, hooks)
       @teardown = plain_hooks(:teardown, hooks).reverse
       @before_sample = plain_hooks(:before_sample, hooks)
@@ -108,7 +106,7 @@ module Duel
       iteration = nil #: Iteration?
       hooks(:around_iteration, hooks).reverse_each { |hook| iteration = Iteration.new(self, hook, iteration) }
       @iteration = iteration
-      raise Error, "#{definition.name}: #{DSL.around_with_n(body.arity)}" if @given_n && @iteration
+      raise Error, "#{definition.name}: #{DSL.around_with_n([("the entry" if @entered), ("the case's input" if @cases)].compact)}" if @given_n && @iteration
     end
 
     # (See Context#once.)
@@ -143,7 +141,7 @@ module Duel
     # first).
     def finish = @teardown.each(&:call)
 
-    # Runs the benchmark once (each case, for a rank's pair with cases),
+    # Runs the benchmark once (each case, for a benchmark with cases),
     # measuring nothing, with its once blocks (in the first case's alone:
     # see Context#once): one that this version (or this entry) can't run
     # fails here.
@@ -221,8 +219,8 @@ module Duel
       Duel.measured(!@trial) do
         sample = @sample #: _Sample
         sample.unpause do
-          done = if @cases then @body.call(@entry, @input)
-          elsif @ranked then @body.call(@entry)
+          done = if @cases then @entered ? @body.call(@entry, @input) : @body.call(@input)
+          elsif @entered then @body.call(@entry)
           else @body.call
           end
           @after.each(&:call)
@@ -307,11 +305,11 @@ module Duel
       end
 
       if @given_n
-        if @cases then @body.call(@entry, @input, n)
-        elsif @ranked then @body.call(@entry, n)
+        if @cases then @entered ? @body.call(@entry, @input, n) : @body.call(@input, n)
+        elsif @entered then @body.call(@entry, n)
         else @body.call(n)
         end
-      elsif @cases
+      elsif @cases && @entered
         entry = @entry
         input = @input
         i = 0
@@ -319,7 +317,14 @@ module Duel
           @body.call(entry, input)
           i += 1
         end
-      elsif @ranked
+      elsif @cases
+        input = @input
+        i = 0
+        while i < n
+          @body.call(input)
+          i += 1
+        end
+      elsif @entered
         entry = @entry
         i = 0
         while i < n

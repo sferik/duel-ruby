@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
-require "duel/rank_report"
 
-# A `duel rank` run's report (see Duel::RankReport), in Markdown and as
+# A `duel rank` run's report (see Duel::Rank::Report), in Markdown and as
 # JSON, from results made by hand.
-class RankReportTest < DuelTest
-  cover "Duel::RankReport*"
+class ReportTest < PluginTest
+  cover "Duel::Rank::Report*"
 
   def root = File.join(tmpdir, "tree")
 
@@ -14,7 +13,7 @@ class RankReportTest < DuelTest
   # names ({pair => [rank, earlier, later, clock]}, the thread's CPU time
   # where it names no clock).
   def ranking(ranks, ruby: "ruby 4.0", seconds: 1.5, unmeasured: [], left_out: [])
-    Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).tap do |r|
+    Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new).tap do |r|
       benchmarks = ranks.to_h do |pair, (rank, earlier, later, clock)|
         [pair, {"meta" => {"rank" => {"name" => rank, "earlier" => earlier, "later" => later, "limit" => nil, "cpu" => clock || "thread", "cases" => nil}}}]
       end
@@ -46,7 +45,7 @@ class RankReportTest < DuelTest
 
   def test_a_ranking_that_passed
     results = [result("r: a before b", "same"), result("r: b before c", "unsettled"), result("s: `x` before y", "faster")]
-    report = Duel::RankReport.new(ranking(RANKS), results, settings: settings, exit: 0)
+    report = Duel::Rank::Report.new(ranking(RANKS), results, settings: settings, exit: 0)
 
     assert_predicate report, :passed?
     assert_equal <<~MARKDOWN, report.markdown
@@ -84,7 +83,7 @@ class RankReportTest < DuelTest
   # A name with a pipe or a line break stays in its own cell.
   def test_names_in_a_tables_cells
     ranks = {"p|q: a|b before c" => ["p|q", "a|b", "c\nd"]}
-    report = Duel::RankReport.new(ranking(ranks), [result("p|q: a|b before c")], settings: settings, exit: 0)
+    report = Duel::Rank::Report.new(ranking(ranks), [result("p|q: a|b before c")], settings: settings, exit: 0)
 
     assert_includes report.markdown, "| `p\\|q`: `a\\|b` before `c d` | in order |"
   end
@@ -95,7 +94,7 @@ class RankReportTest < DuelTest
     results = [result("r: a before b", "slower", confirmations: 3, processes: nil), result("r: b before c", error: "Duel::Failed: <oops>\n  more"),
       result("s: `x` before y").tap { |r| r.timed.clear }]
     left_out = [{"rank" => "r", "entry" => "d", "reason" => "LoadError: <no d>"}, {"rank" => "s", "entry" => "z", "reason" => "no"}]
-    report = Duel::RankReport.new(ranking(RANKS, unmeasured: ["t: p before q"], left_out:), results, settings: settings, exit: 1)
+    report = Duel::Rank::Report.new(ranking(RANKS, unmeasured: ["t: p before q"], left_out:), results, settings: settings, exit: 1)
 
     refute_predicate report, :passed?
     assert_equal <<~MARKDOWN, report.markdown
@@ -124,8 +123,8 @@ class RankReportTest < DuelTest
     assert_equal({"unmeasured" => ["t: p before q"], "unconfirmed" => [], "across" => false, "unimproved" => []}, json.fetch("cut_short"))
     assert_equal left_out, json.fetch("left_out")
     assert_equal "### 🔻 Duel: 2 pairs out of order\n",
-      Duel::RankReport.new(ranking(RANKS), Array.new(2) { result("r: a before b", "slower") }, settings: settings, exit: 1).markdown.lines.first
-    assert_equal "### 🔻 Duel: 1 error\n", Duel::RankReport.new(ranking(RANKS), results[1, 1], settings: settings, exit: 1).markdown.lines.first
+      Duel::Rank::Report.new(ranking(RANKS), Array.new(2) { result("r: a before b", "slower") }, settings: settings, exit: 1).markdown.lines.first
+    assert_equal "### 🔻 Duel: 1 error\n", Duel::Rank::Report.new(ranking(RANKS), results[1, 1], settings: settings, exit: 1).markdown.lines.first
   end
 
   # A run that didn't rank.
@@ -135,7 +134,7 @@ class RankReportTest < DuelTest
   def test_cpu_of_cases_by_their_geometric_mean
     result = result("r: a before b")
     result.timed["cpu"]["longest"] = {"baseline" => 12_000, "candidate" => 13_200}
-    report = Duel::RankReport.new(ranking(RANKS), [result], settings: settings, exit: 0)
+    report = Duel::Rank::Report.new(ranking(RANKS), [result], settings: settings, exit: 0)
 
     assert_equal [1100.0, 1000.0], report.send(:cpu, result).values_at("earlier", "later")
   end
@@ -151,7 +150,7 @@ class RankReportTest < DuelTest
       r.timed["cpu"].merge!("median" => 1.0, "interval" => [0.98, 1.01], "baseline" => 8000, "candidate" => 8000)
     end
     result.confirm(again)
-    report = Duel::RankReport.new(ranking(RANKS), [result], settings: settings, exit: 0)
+    report = Duel::Rank::Report.new(ranking(RANKS), [result], settings: settings, exit: 0)
 
     assert_includes report.markdown, "| `r`: `a` before `b` | in order (measured again) | 1.000 [0.980, 1.010], limit 1.02 |"
     pair = report.to_h.fetch("pairs").first
@@ -164,9 +163,9 @@ class RankReportTest < DuelTest
     assert_equal({"schema" => 2, "duel_version" => Duel::VERSION, "status" => "error", "exit" => 2, "passed_anyway" => nil,
                   "message" => "duel: oops", "settings" => Duel::Report.head("x", 0, settings).fetch("settings"), "kind" => "rank",
                   "seconds" => nil, "root" => nil, "ruby" => nil, "pairs" => [], "left_out" => [], "cut_short" => nil},
-      Duel::RankReport.note("error", 2, "duel: oops", settings))
+      Duel::Rank::Report.note("error", 2, "duel: oops", settings))
     left_out = [{"rank" => "r", "entry" => "y", "reason" => "no"}]
 
-    assert_equal left_out, Duel::RankReport.note("nothing_to_compare", 0, "duel: none", settings, left_out).fetch("left_out")
+    assert_equal left_out, Duel::Rank::Report.note("nothing_to_compare", 0, "duel: none", settings, left_out).fetch("left_out")
   end
 end

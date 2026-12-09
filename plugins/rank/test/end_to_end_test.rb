@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
-require_relative "support/end_to_end"
-require "duel/ranking"
+require_relative "test_helper"
 
 # Ranking one tree (`duel rank`): entries that do the same work are in
 # order either way, one that does four times the work, ranked before the
 # other, is out of order, and one with cases is judged on them all.
-class EndToEndRankingTest < DuelTest
-  include EndToEnd
+class EndToEndTest < PluginTest
+  # Real workers: with a JIT that needs one (JRuby's, TruffleRuby's),
+  # warmed up a little (the tests' code is quick to warm up).
+  def settings(**overrides) = super(warm: Duel::JIT_WARM.zero? ? 0.0 : 1.5, **overrides)
 
   RANKS = <<~RUBY
     require "sample"
@@ -37,14 +38,15 @@ class EndToEndRankingTest < DuelTest
   def test_ranking
     dir = ranked_project(File.join(tmpdir, "tree"))
     out = StringIO.new
-    ranking = Duel::Ranking.new(Duel::Config.new(dir), settings, out:)
+    file = Duel::ConfigFile.find(dir)
+    ranking = Duel::Rank::Ranking.new(file.load, settings(config_path: file.path), out:)
     results = ranking.run
 
     assert_equal ["same: one before other", "wrong: 12000 before 3000", "cases: 1 before 4"], results.map(&:name)
     assert_predicate results.first, :passed?, out.string
-    assert_equal "out of order", Duel::Ranking.verdict(results[1]), out.string
+    assert_equal "out of order", Duel::Rank::Ranking.verdict(results[1]), out.string
     assert_includes out.string, "OUT OF ORDER wrong: 12000 before 3000: 3000 is faster than 12000, in every measurement"
-    assert_equal "in order", Duel::Ranking.verdict(results[2]), out.string
+    assert_equal "in order", Duel::Rank::Ranking.verdict(results[2]), out.string
     assert_equal [{"rank" => "same", "entry" => "gone", "reason" => "no gone here"}], ranking.left_out
     assert_includes out.string, "\n  same leaves gone out: no gone here\n"
   end
@@ -54,8 +56,8 @@ class EndToEndRankingTest < DuelTest
     base = ranked_project(File.join(tmpdir, "base"))
     candidate = ranked_project(File.join(tmpdir, "candidate"))
     File.write(File.join(candidate, "duel", "sample_rank.rb"), %(raise "a rank's file, loaded by `duel`"))
-    results, out = compare(base, candidate)
+    compared = Duel::Testing.compare(base, candidate)
 
-    assert_equal ["work"], results.map(&:name), out
+    assert_equal ["work"], compared.results.map(&:name), compared.output
   end
 end

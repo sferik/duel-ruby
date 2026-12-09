@@ -19,10 +19,13 @@ require_relative "spawn"
 module Duel
   # The `duel` command (and `duel init`, `duel comment`, `duel
   # mark-passed` and `duel badge`: see Init, Comment, MarkPassed and
-  # Badge, and the commands registered, such as `duel rank`: see
-  # Duel.command and Command::Rank). A command that runs as `duel` does
-  # subclasses it, and overrides #settle, #perform, #verb, #note and
-  # #outputs. What a run behind a rake task or a CI expression can't pass
+  # Badge, and the commands gems register: see Duel.command). A command
+  # that runs as `duel` does (with its options, .duel.rb, the project's
+  # lock and its reports), as duel-rank's `duel rank` does, subclasses
+  # it: its #run calls #execute, and it overrides #usage, #settle,
+  # #perform, #verb, #note, #outputs and #left_out_variables, building
+  # them on #out, #publish and Baseline.build. The rest is @api
+  # private. What a run behind a rake task or a CI expression can't pass
   # as an option can be set in the environment (DUEL_BASE, DUEL_FILTER,
   # DUEL_FORCE...: see ENV_OPTIONS), and options win. On CI, the baseline
   # is what the run's event says (see #event_base), unless one of them
@@ -34,15 +37,15 @@ module Duel
   # passed, where it's to be (see Config#push_base). --markdown writes the Markdown to a file, and
   # --json the report as JSON (see JSONReport), whatever the run's
   # outcome, but not for a command line that isn't valid.
-  # @api private
   class CLI
-    USAGE = "Usage: duel [options]\n       duel rank [options]\n       duel base [options]\n       duel init [options]\n" \
+    # @api private
+    USAGE = "Usage: duel [options]\n       duel base [options]\n       duel init [options]\n" \
       "       duel clean [--config PATH]\n       duel comment [options]\n       duel mark-passed BRANCH\n" \
-      "       duel badge BRANCH [options]\n\n" \
-      "Fails if this tree is slower than a baseline at any benchmark. `duel rank` fails if a later entry of a rank\n" \
-      "(duel_rank) is faster than an earlier one, in this tree. `duel base` prints the commit `duel` would compare\n" \
-      "with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git worktree,\n" \
-      "and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n\n"
+      "       duel badge BRANCH [options]\n       duel COMMAND [options]\n\n" \
+      "Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit `duel` would\n" \
+      "compare with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git\n" \
+      "worktree, and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n" \
+      "`duel COMMAND` runs a command a gem adds (duel/command/COMMAND: duel-rank's `duel rank`, say).\n\n"
 
     # Where GitHub Actions has a step set its outputs.
     STEP_OUTPUT = "GITHUB_OUTPUT"
@@ -95,6 +98,10 @@ module Duel
       @err = err
     end
 
+    # Where it prints.
+    attr_reader :out
+    private :out
+
     # Runs, and returns the exit status: 0 not slower (or nothing to compare),
     # 1 slower (or a benchmark failed), 2 couldn't compare, 3 slower but
     # warned (see WARNED).
@@ -138,7 +145,8 @@ module Duel
       end
     end
 
-    # What #run does for `duel`, and for a command that subclasses it:
+    # What #run does for `duel`, and for a command that subclasses it
+    # (whose #run calls it):
     # parses the options, loads .duel.rb, and #perform's the run, holding
     # the project's lock (see Lock).
     def execute
@@ -190,8 +198,9 @@ module Duel
     private
 
     # +settings+, parsed, as the command takes them: for `duel`, with the
-    # baseline the run's event says, and what CI says of the run (a
-    # command that subclasses CLI overrides it: see Command::Rank).
+    # baseline the run's event says, and what CI says of the run. A
+    # command that subclasses CLI checks its own here, and fails what it
+    # doesn't take (raising OptionParser::InvalidOption, say).
     def settle(settings)
       # (A base given that's the event's is the event's too: the workflows
       # duel init wrote before give DUEL_BASE as the event says.)
@@ -472,9 +481,9 @@ module Duel
     # +status+ as the comment's marker has it (MARKED), and "faster",
     # true where the run passed with a benchmark faster (which the marker
     # says instead of passed), and for the job that marks a push passed,
-    # "passed", the branch that marks it (see #marks_passed?). `duel rank`
-    # sets none (see Command::Rank#outputs): it comments on nothing, and
-    # would overwrite the outputs of a `duel` run in the same job.
+    # "passed", the branch that marks it (see #marks_passed?). A command
+    # that comments on nothing sets none, as duel-rank's `duel rank` does:
+    # it would overwrite the outputs of a `duel` run in the same job.
     def outputs(status)
       comment = commenting(status)
       text = "comment=#{comment}\nstatus=#{MARKED.fetch(status)}\n#{"faster=true\n" if @faster}#{"passed=#{@passed}\n" if @passed}"
@@ -636,8 +645,8 @@ module Duel
     def variables = @env.reject { |name, value| value.empty? || left_out_variables.include?(name) }
 
     # The DUEL_* variables the command leaves out, unchecked: none of
-    # `duel`'s (a command that subclasses CLI overrides it: see
-    # Command::Rank).
+    # `duel`'s. (A command that subclasses CLI leaves out those it doesn't
+    # take, which a job that runs `duel` too may set.)
     def left_out_variables = []
 
     # Sets +settings+' +name+d setting (one of Config::RUN_SETTINGS) to
@@ -659,9 +668,12 @@ module Duel
       settings.fit -= [name]
     end
 
+    # What --help says first: `duel`'s usage, or the command's.
+    def usage = USAGE
+
     def parser(settings)
       OptionParser.new do |o|
-        o.banner = USAGE
+        o.banner = usage
         o.on("--base REF|DIR", "Baseline: a commit (default: where HEAD left the main branch), last-release (the newest",
           "release tag), or a directory, already built") do |v|
           # (A directory is one, whatever else it could name, and the last given wins.)

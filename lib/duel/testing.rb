@@ -169,7 +169,7 @@ module Duel
       return in_worker(config) { measure(config, n: n, judge: judge, **hooks, &block) } unless STOPS.key?(config)
 
       body = -> { block.call(self) } #: ^() [self: Context] -> void
-      benchmark = Definition.new("test", DSL.judged("test", judge), __FILE__, body, DSL.hooks("test", hooks, body))
+      benchmark = Definition.new("test", DSL.judged("test", judge), __FILE__, body, DSL.hooks("test", hooks, body, given: []))
       harness = Harness.new(benchmark, config.hooks)
       metrics = metrics(config)
       sample = harness.sample(metrics, n: n)

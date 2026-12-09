@@ -5,8 +5,7 @@ module Duel
   # so most projects need no configuration at all:
   #
   # - benchmarks are in files named *_duel.rb in duel/ (see
-  #   Duel::DSL#duel), and ranks in files named *_rank.rb there (see
-  #   Duel::DSL#duel_rank)
+  #   Duel::DSL#duel)
   # - the library is the gem the project's .gemspec names, required from
   #   each version's lib/ (so benchmarks needn't require it)
   # - a project with ext/ is built with `bundle exec rake compile` when
@@ -56,21 +55,11 @@ module Duel
       set_files(:duel, globs, :benchmarks)
     end
 
-    # A glob, from the root, of the files defining ranks (see
-    # DSL#duel_rank), or a list of them (#files of :rank): `duel rank`
-    # loads these, and no others, and `duel` never does.
-    #
-    #   c.ranks = "perf/**/*_rank.rb"
-    def ranks = files(:rank)
-
-    def ranks=(globs)
-      set_files(:rank, globs, :ranks)
-    end
-
     # The files of a kind of run, its +mode+ (see Duel.mode: :duel,
-    # `duel`'s, :rank, `duel rank`'s, or a plugin's: see #mode): a glob,
-    # from the root, or a list of them. Each of its workers loads these,
-    # and no others. Given +globs+, sets them, and returns them.
+    # `duel`'s, or a plugin's: see #mode): a glob, from the root, or a
+    # list of them. Each of its workers loads these, and no others. Given
+    # +globs+, sets them (before the plugin declares its kind of run, or
+    # after), and returns them.
     #
     #   c.files(:rank, "perf/**/*_rank.rb")
     def files(mode, globs = nil)
@@ -91,9 +80,7 @@ module Duel
       unless mode.instance_of?(Symbol) && mode.match?(/\A[a-z][a-z0-9_]*\z/)
         raise Error, "config.mode(#{mode.inspect}): give a Symbol of lowercase letters, digits and underscores"
       end
-      if %i[duel rank].include?(mode)
-        raise Error, "config.mode(#{mode.inspect}): is Duel's own kind of run, whose files .duel.rb sets (c.#{(mode == :duel) ? "benchmarks" : "ranks"})"
-      end
+      raise Error, "config.mode(:duel): is Duel's own kind of run, whose files .duel.rb sets (c.benchmarks)" if mode == :duel
       return mode if @files_set.include?(mode)
 
       @files[mode] = Config.given("mode(#{mode.inspect}, files:)", files, "a glob, or a list of them") { Config.strings?(files) }
@@ -437,7 +424,7 @@ module Duel
     # plugin's tests make one to use it in).
     def initialize(root = Dir.pwd)
       @root = root
-      @files = {duel: "duel/**/*_duel.rb", rank: "duel/**/*_rank.rb"} #: Hash[Symbol, String | Array[String]]
+      @files = {duel: "duel/**/*_duel.rb"} #: Hash[Symbol, String | Array[String]]
       @files_set = [] #: Array[Symbol]
       @watch = %w[lib ext]
       @library = :conventional
@@ -697,7 +684,8 @@ module Duel
     # The files a worker of +mode+ loads (see #files), in order: those its
     # globs match, but for `duel`'s (:duel), the files of every other
     # kind of run, which are theirs, so a glob of benchmarks as broad as
-    # "duel/**/*.rb" doesn't load a rank in a worker of `duel`. A file
+    # "duel/**/*.rb" doesn't load a rank (duel-rank's) in a worker of
+    # `duel`. A file
     # that two other kinds of run match is an Error: it can't be both's.
     # So is one that a glob of `duel`'s and another kind of run's match
     # where `duel`'s isn't the broader (it names the file, with no
@@ -850,15 +838,15 @@ module Duel
     # Fails where one of +files+, which a glob of `duel`'s leaves to
     # +other+'s kind of run (see #files_of), defines one of `duel`'s
     # benchmarks (see .duel_call_in): it holds them (a page_rank.rb, say,
-    # that the default c.ranks matches), and `duel` would leave them out
+    # that duel-rank's glob matches), and `duel` would leave them out
     # without a word, and pass. (It looks for a call, not the name: one in
     # a comment or a string isn't one. And it looks for duel's, not
-    # duel_rank's or a plugin's, so that a file of ranks can define them
+    # a plugin's (duel-rank's duel_rank, say), so that a file of ranks can define them
     # through a helper of its own.)
     def unduelled(other, files)
       files.each do |file|
         method = Config.duel_call(file) or next
-        setting = (other == :rank) ? "c.ranks" : "c.files(#{other.inspect})"
+        setting = "c.files(#{other.inspect})"
         raise Error, "#{file} is a file of #{other.inspect} (#{setting}: #{Config.list(@files.fetch(other)).join(", ")}), but calls #{method}, " \
           "so `duel` would leave out its benchmarks: give #{setting} a glob that doesn't match it"
       end

@@ -1,0 +1,107 @@
+module Duel
+  module Rank
+    # `duel rank`: measures each pair of every rank in one tree, its later
+    # entry as the baseline and its earlier as the candidate, and fails one
+    # whose earlier entry is slower, as surely as `duel` fails a regression.
+    # @api private
+    class Ranking < Runner
+      # What a pair's measurement says of it, by its CPU time's verdict.
+      VERDICTS: Hash[String, String]
+
+      # A pair's verdict, from every measurement of it.
+      def self.verdict: (Result result) -> String
+
+      # The measurement of a pair that its report shows: the first, or the
+      # one that cleared it.
+      def self.shown: (Result result) -> Result
+
+      # Whether a pair looked out of order, and another measurement
+      # cleared it.
+      def self.cleared?: (Result result) -> bool
+
+      def initialize: (Config config, Settings settings, out: _Output) -> void
+
+      # The tree it ranks.
+      def root: () -> String
+
+      # Each pair's rank, by the pair's name.
+      def ranks: () -> Hash[String, Rank::rank]
+
+      @ranks: Hash[String, Rank::rank]?
+
+      # The rank a benchmark is a pair of, from its meta.
+      def self.rank_of: (Definition::summary benchmark) -> Rank::rank
+
+      # An entry a rank left out, and why.
+      type left = { "rank" => String, "entry" => String, "reason" => String }
+
+      # The entries the ranks it ranked left out. Set by #run.
+      attr_reader left_out: Array[left]
+
+      @left_out: Array[left]
+
+      LONG_ITERATION_NS: Integer
+
+      # How a lane of `duel rank` judges a pair: on its CPU time alone,
+      # against its rank's limit, and broken where the baseline can't set
+      # it up.
+      class Judging < Duel::Judging
+        def metrics: (Definition::summary benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+
+        def new_on_baseline?: (Definition::summary benchmark) -> bool
+      end
+
+      # A ranking's judging.
+      JUDGING: Judging
+
+      private
+
+      # The limit of a pair whose rank gives none: CPU time's, or the run's.
+      def cpu_limit: () -> (Float | Integer)
+
+      # The limits the pairs +name+d are judged against, as the run says
+      # them.
+      def limits: (Array[String] names) -> String
+
+      # What the ranks left out, of those with a pair +name+d, or whose own
+      # name --filter matches.
+      def left_out_of: (Hash[String, Rank::ranked] left, Array[String] names) -> Array[left]
+
+      # The kind of run it is.
+      def mode: () -> Symbol
+
+      def compare_all: () -> Array[Result]
+
+      # Says what it ranks, and what the ranks left out.
+      def announce: (Array[String] names) -> void
+
+      # Nothing.
+      def conclude: (Array[Result] _results, Array[String] _names) -> void
+
+      def suspected: (Integer count) -> String
+
+      def more_times: () -> String
+
+      def kind: () -> String
+
+      def judging: () -> Duel::Judging
+
+      # The pairs whose iterations are long, each with its slower entry's
+      # CPU time an iteration, in nanoseconds.
+      def long: (Array[Result] results) -> Array[[Result, Float]]
+
+      # How long a long pair's iteration takes, and so its sample.
+      def long_iteration: (Result result, Float ns) -> String
+
+      def report: (Array[Result] results, Float seconds) -> void
+
+      # The measurements a pair out of order was slower in: every one, or
+      # every one so far, where the run reached its time limit first.
+      def every: (Result result) -> String
+
+      def line: (Result result) -> String
+
+      def explanation: (Result result) -> Array[String]
+    end
+  end
+end

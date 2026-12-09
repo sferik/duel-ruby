@@ -16,6 +16,7 @@ on:
       - "duel-mysql"
       - "duel-postgresql"
       - "duel-rails"
+      - "duel-rank"
       - "duel-redis"
       - "duel-retained"
       - "Plugins"

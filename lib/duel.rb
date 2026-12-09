@@ -52,17 +52,31 @@ module Duel
   # +judge+ says (see JUDGED), whose hooks (those of its file, and its
   # own, +hooks+, by name) it gets. Or a benchmark of a whole +process+
   # (see DSL#duel_process), with no +body+. Its +meta+ is what its kind
-  # of run knows of it (see DSL#duel's meta:): a rank's pair's (see
-  # DSL#duel_rank) is {"rank" => which pair it is}, and its +entry+ is the
-  # entry this worker's side runs, which its +body+ is given (with each
-  # of its rank's +cases+, where it has them), timed by its +clock+ (see
-  # #cpu). What a metric sees of it (Sample#benchmark) is its +name+ and
-  # +judge+, and #timed?, #counted? and #peak_memory?. Its +file+,
-  # +body+, +hooks+, +process+, +meta+, +entry+, +cases+ and +clock+,
-  # and its writers, are @api private.
-  Definition = Struct.new(:name, :judge, :file, :body, :hooks, :process, :meta, :entry, :cases, :clock)
+  # of run knows of it (see DSL#duel's meta:). Where it was given an
+  # +entry+ (+entered+), its +body+ is given that first, and then, where
+  # it has +cases+ (a Hash of inputs by name, or an Array of them), each
+  # case's input, timed by its +clock+ (see #cpu). What a metric sees of
+  # it (Sample#benchmark) is its +name+ and +judge+, and #timed?,
+  # #counted? and #peak_memory?. Its +file+, +body+, +hooks+, +process+,
+  # +meta+, +entry+, +cases+, +clock+ and +entered+, and its writers, are
+  # @api private.
+  Definition = Struct.new(:name, :judge, :file, :body, :hooks, :process, :meta, :entry, :cases, :clock, :entered)
 
   class Definition
+    # The inputs of its cases (see DSL#duel's cases:), in order, or nil
+    # where it has none.
+    # @api private
+    def inputs = cases.is_a?(Hash) ? cases.values : cases
+
+    # The names of its cases, or nil where it has none: a Hash's keys, or
+    # a list's places, from 1.
+    # @api private
+    def case_names = cases && Definition.case_names(cases)
+
+    # The names of +cases+ (a Hash's keys, or a list's places, from 1).
+    # @api private
+    def self.case_names(cases) = cases.is_a?(Hash) ? cases.keys.map(&:to_s) : (1..cases.size).map(&:to_s)
+
     # Whether it's judged on its timings.
     def timed? = judge.include?(:timed)
 
@@ -72,13 +86,9 @@ module Duel
     # Whether it's judged on its peak memory too.
     def peak_memory? = judge.include?(:peak_memory)
 
-    # Whose CPU time it takes: its +clock+'s, where it has one, or else
-    # the benchmark thread's, or (judged on its timings alone, as work on
-    # threads of its own is) the process's. A rank's pair is judged on
-    # its timings alone, but on the clock its rank says (DSL#duel_rank's
-    # cpu:): the thread's by default, as a JIT's compiler threads, still
-    # at an entry measured before in the same worker, would make that
-    # entry's work the next one's.
+    # Whose CPU time it takes: its +clock+'s, where it has one (see
+    # DSL#duel's cpu:), or else the benchmark thread's, or (judged on its
+    # timings alone, as work on threads of its own is) the process's.
     # @api private
     def cpu = clock || (counted? ? :thread : :process)
 
@@ -105,11 +115,6 @@ module Duel
   # time, and its peak memory.
   # @api private
   PROCESS_JUDGE = %i[timed peak_memory].freeze #: Array[judged]
-
-  # What a rank's pairs are judged on (see DSL#duel_rank): their timings
-  # alone, as two entries' counts are theirs to differ in.
-  # @api private
-  RANK_JUDGE = %i[timed].freeze #: Array[judged]
 
   # The variable that tells a worker the kind of run it's of (see
   # Duel.mode).
@@ -217,9 +222,6 @@ module Duel
     # +key+: a Hash, made the first time, which the runner learns (see
     # Duel.records). Its keys and values are what a worker can send: a
     # String, a number, true, false, nil, and Arrays and Hashes of them.
-    # `duel rank` records each rank (see DSL#duel_rank) under "ranks", by
-    # name: {"order" => its entries' names, "left_out" => {an entry's
-    # name => why its skip: left it out}}.
     #
     #   Duel.record("checks")[name] = {"skipped" => why}
     def record(key)
@@ -233,15 +235,15 @@ module Duel
 
     # The kind of run this worker is of, which loads its files alone
     # (see Config#files): :duel, `duel`'s (and outside a worker, as in a
-    # plugin's tests), :rank, `duel rank`'s, or a plugin's (see
-    # Config#mode). A plugin's DSL method checks it with DSL.only_in.
+    # plugin's tests), or a plugin's (see Config#mode). A plugin's DSL
+    # method checks it with DSL.only_in.
     def mode = ENV.fetch(MODE, "duel").to_sym
 
     # This worker's side: "head", the candidate's, or "base", the
     # baseline's, or nil outside a worker. A kind of run that measures one
-    # tree runs something else on each side: `duel rank` runs the earlier
-    # entry of each of a rank's pairs on the head's side, and the later
-    # on the base's.
+    # tree runs something else on each side: duel-rank's `duel rank` runs
+    # the earlier entry of each of a rank's pairs on the head's side, and
+    # the later on the base's (see DSL#duel's entry:).
     def side = ENV.fetch(SIDE, nil)
 
     # Each file's hooks (see DSL#setup, say), by its path, then by name.
@@ -345,12 +347,11 @@ module Duel
     #     end
     #   end
     #
-    # Duel's own `duel rank` is registered so too, and runs as `duel` does
-    # (with its options, .duel.rb, the project's lock and its reports), as
-    # a subclass of CLI (see Command::Rank). CLI's hooks for that are
-    # Duel's own for now, not for a gem. Duel's commands that aren't
-    # registered (init, comment, mark-passed, badge, clean and base) are
-    # never looked up, so a command can't take one's name.
+    # A command that runs as `duel` does (with its options, .duel.rb, the
+    # project's lock and its reports) subclasses CLI, and overrides its
+    # hooks, as duel-rank's `duel rank` does (see CLI). Duel's commands
+    # that aren't registered (init, comment, mark-passed, badge, clean
+    # and base) are never looked up, so a command can't take one's name.
     def command(name, command)
       commands[name] = command
       name
@@ -501,17 +502,54 @@ module Duel
     # benchmark's "meta".
     #
     #   duel(name, mode: :check, meta: {"check" => {"limit" => 1.1}}) { ... }
-    def duel(name, judge: JUDGE, mode: :duel, meta: {}, **hooks, &body)
-      if mode == :rank
-        raise ArgumentError, "duel #{name.inspect}: mode: :rank: a rank's pairs are duel_rank's, which gives each its rank: call duel_rank"
-      end
-
+    #
+    # A kind of run that measures something else on each side of one
+    # tree (see Duel.side) gives each worker's benchmark its +entry+,
+    # what that side runs, which the block is given first, as duel-rank's
+    # pairs are given the entry they run. +cases+, a Hash of inputs by
+    # name (or a list of them), makes each sample run every case, the
+    # block given the case's input (after the entry, where it has one,
+    # and then the iterations, with a parameter more), and judges it by
+    # the geometric mean of its cases' timings: each case counts as much
+    # as another, however long it takes. Each timed metric of a sample of
+    # cases has its quickest case's too, as "least", its slowest's, as
+    # "longest", and every case's together, as "total" (see
+    # Worker.mean_of). +cpu+ says whose CPU time it takes: the benchmark
+    # thread's (:thread) or the whole process's (:process), where that
+    # isn't what +judge+ says (see JUDGE).
+    #
+    #   duel(pair, mode: :rank, judge: :timed, entry: backend, cases: {"small" => small, "big" => big}, cpu: :thread) do |backend, input|
+    #     MyLib.parse(input, backend: backend)
+    #   end
+    def duel(name, judge: JUDGE, mode: :duel, meta: {}, entry: (no_entry = true), cases: nil, cpu: nil, **hooks, &body)
       DSL.only_in(mode, "duel", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmarks.key?(name)
       raise ArgumentError, "duel #{name.inspect}: meta: #{meta.inspect}: give a Hash" unless meta.instance_of?(Hash)
 
+      given = DSL.given(name, !no_entry, cases, cpu, body)
       Duel.benchmarks[name] = Definition.new(name, DSL.judged(name, judge), Duel.defining_file || body.source_location.first, body,
-        DSL.hooks(name, hooks, body), nil, meta)
+        DSL.hooks(name, hooks, body, given:), nil, meta, (entry unless no_entry), cases, cpu, (true unless no_entry))
+    end
+
+    # What a benchmark +name+d's block is given before the iterations
+    # (see #duel): the entry, where it's +entered+, and the case's input,
+    # where it has +cases+. Fails unless its +cases+ are nil, or a Hash,
+    # whose names differ, or an Array, of one case or more, its +cpu+ is
+    # nil, :thread or :process, and its +body+, given one of them or
+    # both, takes them (and the iterations, at most).
+    # @api private
+    def self.given(name, entered, cases, cpu, body)
+      listed = (cases.is_a?(Hash) || cases.is_a?(Array)) && !cases.empty?
+      raise ArgumentError, "duel #{name.inspect}: cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}" unless cases.nil? || listed
+      # (A list's names, its places, can't repeat.)
+      twice = cases && Definition.case_names(cases).tally.select { |_, count| count > 1 }.keys
+      raise ArgumentError, "duel #{name.inspect}: cases: names #{twice.join(", ")} more than once (as a Symbol and a String, say)" if twice&.any?
+      raise ArgumentError, "duel #{name.inspect}: cpu: is :thread or :process, not #{cpu.inspect}" unless [nil, :thread, :process].include?(cpu)
+
+      given = [("the entry" if entered), ("the case's input" if cases)].compact
+      return given if given.empty? || [given.size, given.size + 1].include?(body.arity)
+
+      raise ArgumentError, "duel #{name.inspect}: give the block #{given.join(" and ")} to run, and the iterations, at most"
     end
 
     # What a benchmark +name+d is judged on, given +judge+ (one of JUDGED,
@@ -530,26 +568,25 @@ module Duel
     # A benchmark's own hooks (+hooks+, by name), each one a hook there
     # is (see Duel.hook): an around_iteration one runs around each
     # iteration, so +body+ (the benchmark's block) can't take them, as it
-    # does with +batch+ parameters (one, n: a rank's take the entry too).
-    # +method+ and +options+ name the DSL method and its other options,
-    # for an error.
+    # does after what it's +given+ (see DSL.given): the entry, and the
+    # case's input.
     # @api private
-    def self.hooks(name, hooks, body, batch: 1, method: "duel", options: "judge, mode, meta")
+    def self.hooks(name, hooks, body, given:)
       unknown = hooks.keys - HOOKS
-      raise ArgumentError, "#{method} #{name.inspect}: no option #{unknown.join(", ")} (#{options}, #{HOOKS.join(", ")})" unless unknown.empty?
+      raise ArgumentError, "duel #{name.inspect}: no option #{unknown.join(", ")} (judge, mode, meta, entry, cases, cpu, #{HOOKS.join(", ")})" unless unknown.empty?
 
       hooks.each { |hook, block| Duel.hook(hook, block) }
-      raise ArgumentError, "#{method} #{name.inspect}: #{around_with_n(batch)}" if hooks.key?(:around_iteration) && body.arity == batch
+      raise ArgumentError, "duel #{name.inspect}: #{around_with_n(given)}" if hooks.key?(:around_iteration) && body.arity == given.size + 1
 
       hooks
     end
 
-    # What's wrong with a benchmark's block that takes +batch+ parameters,
-    # n among them, where around_iteration runs (see DSL.hooks): it can't
-    # take n.
+    # What's wrong with a benchmark's block that takes n, after what it's
+    # +given+ (see DSL.given), where around_iteration runs (see DSL.hooks):
+    # it can't take n.
     # @api private
-    def self.around_with_n(batch) = "around_iteration runs around each iteration: give the benchmark's block " \
-      "#{{1 => "no parameter", 2 => "the entry alone", 3 => "the entry and the case's input alone"}.fetch(batch)}"
+    def self.around_with_n(given) = "around_iteration runs around each iteration: give the benchmark's block " \
+      "#{given.empty? ? "no parameter" : "#{given.join(" and ")} alone"}"
 
     # Defines a benchmark of a whole process, booting an app or requiring
     # a library, say: each of its samples is a fresh process for each
@@ -590,102 +627,6 @@ module Duel
       Duel.benchmarks[name] = Definition.new(name, PROCESS_JUDGE, Duel.defining_file || caller_locations.fetch(0).path, nil, {}, process)
     end
 
-    # Defines a rank: +order+, the entries it claims are fastest first
-    # (a backend's name, say), each run by the block, given it. `duel
-    # rank` measures each entry against every one after it (a pair, a
-    # benchmark of its own: "+name+: a before b"), and fails if a later
-    # one is faster than an earlier one, by more than +limit+ (a ratio,
-    # CPU time's limit by default: c.measure("cpu", limit:), or the run's
-    # --limit) as surely as `duel` fails a regression. A pair within it is
-    # in order, whichever is faster: so +limit+ is how close two entries
-    # may be and sit in either order. (Being within it isn't transitive,
-    # so neighbors alone wouldn't do: each within it of the next, the
-    # last could be faster than the first by much more.)
-    #
-    #   duel_rank "parse: backends", order: MyLib::BACKENDS, skip: ->(backend) { MyLib.missing(backend) } do |backend|
-    #     once { @input = File.read("doc.json") } # not timed
-    #     MyLib.parse(@input, backend: backend)   # timed
-    #   end
-    #
-    # Ranks go in files of their own (Config#ranks: duel/**/*_rank.rb, by
-    # default), which `duel rank` loads, in each of its workers, and
-    # nothing else: `duel` never does, so neither a rank's cost to load nor
-    # a benchmark's that this Ruby can't load gets in the other's way. A
-    # rank anywhere else fails, as a benchmark in a rank's file does.
-    #
-    # +skip+, a lambda (or anything that responds to #call), leaves out
-    # what this Ruby can't run: given each entry, it returns why it can't
-    # (a String), or nil. `duel rank` says what was left out, and why,
-    # once, and so does its report. Each entry is named by its #to_s, and
-    # each name must be its own.
-    #
-    # Pairs are judged on their timings alone (CPU time), never their
-    # counts: +cpu+ says whose, the benchmark thread's (:thread, the
-    # default) or the whole process's (:process). The thread's leaves out
-    # what an entry does on other threads, a JVM's garbage collection
-    # among it, and neither counts time it spends waiting. With a second
-    # parameter, the block is run once a sample, given the entry and how
-    # many iterations to do (see #duel).
-    #
-    # +cases+, a Hash of inputs by name (or a list of them), makes each
-    # sample run every case, the block given the entry and the case's
-    # input (and then the iterations, with a third parameter), and judges
-    # an entry by the geometric mean of its cases' CPU times: each case
-    # counts as much as another, however long it takes, as a benchmark
-    # script's mean over its inputs does. The hooks are #duel's, and run
-    # for each entry.
-    def duel_rank(name, order:, skip: nil, cases: nil, limit: nil, cpu: :thread, **hooks, &body)
-      DSL.only_in(:rank, "duel_rank", name)
-      DSL.check_rank(name, order, skip, cases, limit, cpu, body)
-      DSL.hooks(name, hooks, body, batch: cases ? 3 : 2, method: "duel_rank", options: "order, skip, cases, limit, cpu")
-      raise ArgumentError, "duplicate rank #{name.inspect}" if Duel.record("ranks").key?(name)
-
-      file = Duel.defining_file || body.source_location.first
-      left_out = {} #: Hash[String, String]
-      kept = order.reject do |entry|
-        why = skip&.call(entry)
-        left_out[entry.to_s] = why.to_s if why
-      end
-      inputs = cases.is_a?(Hash) ? cases.values : cases
-      # (A worker of `duel rank` runs the earlier entry on the head's side,
-      # the later on the base's: see Duel.side.)
-      head = Duel.side == "head"
-      pairs = DSL.rank_pairs(name, kept)
-      taken = pairs.each_key.find { |pair| Duel.benchmarks.key?(pair) }
-      raise ArgumentError, "duplicate benchmark #{taken.inspect}" if taken
-
-      pairs.each do |pair, (earlier, after)|
-        rank = {"name" => name, "earlier" => earlier.to_s, "later" => after.to_s, "limit" => limit&.to_f, "cpu" => cpu.to_s,
-                "cases" => cases && DSL.case_names(cases)} #: Definition::rank
-        Duel.benchmarks[pair] = Definition.new(pair, RANK_JUDGE, file, body, hooks, nil, {"rank" => rank}, head ? earlier : after, inputs, cpu)
-      end
-      Duel.record("ranks")[name] = {"order" => order.map(&:to_s), "left_out" => left_out}
-    end
-
-    # Each pair of a rank +name+d, of the entries it +kept+, by its name
-    # ("+name+: a before b"): every earlier entry with every later one.
-    # Fails where two pairs would have one name, as entries with
-    # " before " in theirs can make.
-    # @api private
-    def self.rank_pairs(name, kept)
-      pairs = {} #: Hash[String, [untyped, untyped]]
-      kept.combination(2) do |earlier, after|
-        pair = "#{name}: #{earlier} before #{after}"
-        if (other = pairs[pair])
-          raise ArgumentError, "duel_rank #{name.inspect}: #{other.map(&:to_s)} and #{[earlier, after].map(&:to_s)} " \
-            "would both be the pair #{pair.inspect}: give the entries names that don't have \" before \" in them"
-        end
-
-        pairs[pair] = [earlier, after]
-      end
-      pairs
-    end
-
-    # The names of a rank's +cases+ (see #duel_rank): a Hash's keys, or a
-    # list's places, from 1.
-    # @api private
-    def self.case_names(cases) = cases.is_a?(Hash) ? cases.keys.map(&:to_s) : (1..cases.size).map(&:to_s)
-
     # Fails unless this is a worker of +mode+'s, the kind of run (see
     # Duel.mode) whose files a definition of a DSL method +method+, +name+d,
     # goes in, saying which they are, as a plugin's DSL method for its own
@@ -710,43 +651,6 @@ module Duel
     # The command a kind of run is (see Duel.mode), as an error says it.
     # @api private
     def self.run_of(mode) = (mode == :duel) ? "`duel`" : "`duel #{mode}`"
-
-    # Fails unless a rank +name+d has an +order+ (an Array, of entries
-    # whose names differ), a +skip+ (nil, or what responds to #call),
-    # +cases+ (nil, or a Hash, whose names differ, or an Array, of one
-    # case or more), a +limit+
-    # (nil, or a finite ratio above 1), a +cpu+ (:thread or :process) and a
-    # +body+ that takes the entry (and the case, with cases, and the
-    # iterations, at most).
-    # @api private
-    def self.check_rank(name, order, skip, cases, limit, cpu, body)
-      raise ArgumentError, "duel_rank #{name.inspect}: order: is an Array of the entries, fastest first, not #{order.inspect}" unless order.is_a?(Array)
-
-      twice = order.map(&:to_s).tally.select { |_, count| count > 1 }.keys
-      raise ArgumentError, "duel_rank #{name.inspect}: order: names #{twice.join(", ")} more than once" unless twice.empty?
-      unless skip.nil? || skip.respond_to?(:call)
-        raise ArgumentError, "duel_rank #{name.inspect}: skip: is a lambda, given an entry, that says why it's left out, or nil, " \
-          "not #{skip.inspect}"
-      end
-      given = (cases.is_a?(Hash) || cases.is_a?(Array)) && !cases.empty?
-      unless cases.nil? || given
-        raise ArgumentError, "duel_rank #{name.inspect}: cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}"
-      end
-      # (A list's names, its places, can't repeat.)
-      if cases
-        twice = case_names(cases).tally.select { |_, count| count > 1 }.keys
-        raise ArgumentError, "duel_rank #{name.inspect}: cases: names #{twice.join(", ")} more than once (as a Symbol and a String, say)" unless twice.empty?
-      end
-      # (A Complex is Numeric, but not above or below anything.)
-      ratio = limit.nil? || (limit.is_a?(Numeric) && limit.real? && limit > 1 && limit.finite?)
-      raise ArgumentError, "duel_rank #{name.inspect}: limit: is a ratio above 1 (1.05, say), not #{limit.inspect}" unless ratio
-      raise ArgumentError, "duel_rank #{name.inspect}: cpu: is :thread or :process, not #{cpu.inspect}" unless %i[thread process].include?(cpu)
-      return if body && (cases ? [2, 3] : [1, 2]).include?(body.arity)
-
-      given = cases ? "the entry and the case's input to run: { |entry, input| ... }, or { |entry, input, n| ... }" :
-        "the entry to run: { |entry| ... }, or { |entry, n| ... }"
-      raise ArgumentError, "duel_rank #{name.inspect}: give the block #{given}"
-    end
 
     # En garde.
     # @api private

@@ -6,8 +6,8 @@ module Duel
   # This, `duel`'s (DUEL), judges every timed metric measured on both
   # versions, and skips a benchmark the baseline can't set up, as new. A
   # kind of run that judges in its own way (see Config#mode) subclasses
-  # it, and its runner gives its own (see Runner#judging), as `duel rank`
-  # does (see Ranking::Judging).
+  # it, and its runner gives its own (see Runner#judging), as duel-rank's
+  # `duel rank` does.
   #
   #   class Check < Duel::Judging
   #     # On CPU time alone, against the limit that its definition gave.

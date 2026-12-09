@@ -44,7 +44,7 @@ class DuelModuleTest < DuelTest
   # says: by default, `duel`'s, and no side (outside a worker).
   def test_mode_and_side
     assert_equal [:duel, nil], [Duel.mode, Duel.side]
-    with_env(Duel::MODE => "rank", Duel::SIDE => "base") { assert_equal [:rank, "base"], [Duel.mode, Duel.side] }
+    with_env(Duel::MODE => "check", Duel::SIDE => "base") { assert_equal [:check, "base"], [Duel.mode, Duel.side] }
     assert_equal %w[DUEL_MODE DUEL_SIDE], [Duel::MODE, Duel::SIDE]
   end
 
@@ -186,7 +186,6 @@ class ConfigTest < DuelTest
 
     assert_equal "/project", config.root
     assert_equal "duel/**/*_duel.rb", config.benchmarks
-    assert_equal "duel/**/*_rank.rb", config.ranks
     assert_equal %w[lib ext], config.watch
     assert_nil config.build, "no ext/"
     assert_nil config.main_branch, "origin/HEAD's"
@@ -348,7 +347,7 @@ class ConfigTest < DuelTest
     config = Duel::Config.new
     loads = ->(root) { root }
     kind_of_proc = Class.new(Proc).new { |root| root }
-    {benchmarks: ["perf/*_duel.rb", %w[a/*.rb b/*.rb]], ranks: ["perf/*_rank.rb", %w[a/*.rb b/*.rb]], watch: ["app", %w[app lib], []], release_tags: ["v*", %w[v* my_gem-v*]],
+    {benchmarks: ["perf/*_duel.rb", %w[a/*.rb b/*.rb]], watch: ["app", %w[app lib], []], release_tags: ["v*", %w[v* my_gem-v*]],
      library: ["my_gem", loads, kind_of_proc, nil], build: ["make", nil], main_branch: ["origin/trunk", nil],
      ruby: ["/opt/ruby/bin/ruby", :version_file, loads, kind_of_proc, nil]}.each do |name, values|
       values.each do |value|
@@ -359,7 +358,7 @@ class ConfigTest < DuelTest
       end
     end
     {benchmarks: [[42, "a glob, or a list of them"], [[], "a glob, or a list of them"], [["a", :b], "a glob, or a list of them"]],
-     ranks: [[42, "a glob, or a list of them"], [[], "a glob, or a list of them"]],
+
      watch: [[:lib, "a path, or a list of them"], [[1], "a path, or a list of them"]],
      release_tags: [[[], "a glob, or a list of them"], [/v/, "a glob, or a list of them"]],
      library: [[:my_gem, "a library's name, a lambda (->(root) { ... }), or nil"]],
@@ -653,19 +652,24 @@ class ConfigTest < DuelTest
     assert_equal %w[duel/sub/*_duel.rb duel/**/*_duel.rb], [config.benchmarks, config.files(:duel)].uniq.first
   end
 
-  # A file of ranks: one that calls duel_rank.
+  # A file of ranks: one that calls duel-rank's duel_rank.
   RANK = %(duel_rank("parse", order: %i[a b]) { |entry| entry }\n)
 
-  # The ranks' files are their own: named *_rank.rb, or as c.ranks says.
+  # A configuration of the project at +root+ whose ranks (a plugin's
+  # kind of run, as duel-rank's is) are in files named *_rank.rb.
+  def ranks(root) = Duel::Config.new(root).tap { |config| config.mode(:rank, files: "duel/**/*_rank.rb") }
+
+  # A plugin's kind of run's files are its own: named as it declares
+  # them, or as c.files says.
   def test_rank_files
     root = project(tmpdir, benchmarks: "")
     File.write(File.join(root, "duel", "parse_rank.rb"), RANK)
     File.write(File.join(root, "duel", "a_rank.rb"), RANK)
-    config = Duel::Config.new(root)
+    config = ranks(root)
 
     assert_equal %w[duel/a_rank.rb duel/parse_rank.rb].map { |f| File.join(root, f) }, config.files_of(:rank)
     assert_equal [File.join(root, "duel", "sample_duel.rb")], config.files_of(:duel)
-    config.ranks = %w[duel/parse_rank.rb duel/*_rank.rb]
+    config.files(:rank, %w[duel/parse_rank.rb duel/*_rank.rb])
 
     assert_equal %w[duel/parse_rank.rb duel/a_rank.rb].map { |f| File.join(root, f) }, config.files_of(:rank)
     assert_equal %w[duel/parse_rank.rb duel/*_rank.rb], config.files(:rank)
@@ -678,7 +682,7 @@ class ConfigTest < DuelTest
     assert_equal "#{File.join(root, "duel", "a_rank.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)", error.message,
       "a file of benchmarks named, with no wildcard, isn't left out without a word"
     config.benchmarks = "duel/**/*_duel.rb"
-    config.ranks = "duel/**/*.rb"
+    config.files(:rank, "duel/**/*.rb")
     error = assert_raises(Duel::Error) { config.files_of(:rank) }
 
     assert_equal "#{File.join(root, "duel", "sample_duel.rb")} is a file of :duel and of :rank: give it one kind of run's files (c.files)",
@@ -690,8 +694,8 @@ class ConfigTest < DuelTest
     File.write(File.join(root, "duel", "sample_duel.rb"), %(duel("sample") { 1 }\n))
     error = assert_raises(Duel::Error) { config.files_of(:duel) }
 
-    assert_equal "#{File.join(root, "duel", "sample_duel.rb")} is a file of :rank (c.ranks: duel/**/*.rb), but calls duel, " \
-      "so `duel` would leave out its benchmarks: give c.ranks a glob that doesn't match it",
+    assert_equal "#{File.join(root, "duel", "sample_duel.rb")} is a file of :rank (c.files(:rank): duel/**/*.rb), but calls duel, " \
+      "so `duel` would leave out its benchmarks: give c.files(:rank) a glob that doesn't match it",
       error.message, "a glob no broader than the ranks' doesn't leave duel none without a word"
   end
 
@@ -701,7 +705,7 @@ class ConfigTest < DuelTest
     root = project(tmpdir, benchmarks: nil)
     FileUtils.mkdir_p(File.join(root, "duel"))
     File.write(File.join(root, "duel", "a_rank.rb"), RANK)
-    config = Duel::Config.new(root)
+    config = ranks(root)
     config.benchmarks = "duel/**/*.rb"
 
     assert_empty config.files_of(:duel)
@@ -714,19 +718,19 @@ class ConfigTest < DuelTest
     root = project(tmpdir, benchmarks: "")
     File.write(File.join(root, "duel", "a_rank.rb"), RANK)
     File.write(File.join(root, "duel", "page_rank.rb"), %(duel("page rank") { 1 }\n))
-    config = Duel::Config.new(root)
+    config = ranks(root)
 
     assert_equal [File.join(root, "duel", "sample_duel.rb")], config.files_of(:duel), "a glob of benchmarks that doesn't match it"
     config.benchmarks = "duel/**/*.rb"
     error = assert_raises(Duel::Error) { config.files_of(:duel) }
 
-    assert_equal "#{File.join(root, "duel", "page_rank.rb")} is a file of :rank (c.ranks: duel/**/*_rank.rb), but calls duel, " \
-      "so `duel` would leave out its benchmarks: give c.ranks a glob that doesn't match it", error.message
+    assert_equal "#{File.join(root, "duel", "page_rank.rb")} is a file of :rank (c.files(:rank): duel/**/*_rank.rb), but calls duel, " \
+      "so `duel` would leave out its benchmarks: give c.files(:rank) a glob that doesn't match it", error.message
     assert_raises(Duel::Error, "and duel rank says so too") { config.files_of(:rank) }
-    config.ranks = "duel/a_rank.rb"
+    config.files(:rank, "duel/a_rank.rb")
 
     assert_equal %w[duel/page_rank.rb duel/sample_duel.rb].map { |f| File.join(root, f) }, config.files_of(:duel)
-    config.ranks = "duel/**/*_rank.rb"
+    config.files(:rank, "duel/**/*_rank.rb")
     File.write(File.join(root, "duel", "page_rank.rb"), %(# unlike duel_rank, it's\nduel("page rank") { "duel_rank" }\n))
     error = assert_raises(Duel::Error, "a duel_rank in a comment or a string isn't a call") { config.files_of(:duel) }
 
@@ -742,7 +746,7 @@ class ConfigTest < DuelTest
   # method of another object's named duel holds none.
   def test_a_file_of_ranks_with_benchmarks_of_other_kinds
     root = project(tmpdir, benchmarks: "")
-    config = Duel::Config.new(root)
+    config = ranks(root)
     config.benchmarks = "duel/**/*.rb"
     page = File.join(root, "duel", "page_rank.rb")
     {%(duel_process "boot", code: "1"\n) => "duel_process", %(⚔️("sword") { 1 }\n) => "⚔️", %(⚔ { 1 }\n) => "⚔", %(duel("x", "mode" => :check) { 1 }\n) => "duel",
@@ -750,8 +754,8 @@ class ConfigTest < DuelTest
       File.write(page, code)
       error = assert_raises(Duel::Error, code) { config.files_of(:duel) }
 
-      assert_equal "#{page} is a file of :rank (c.ranks: duel/**/*_rank.rb), but calls #{method}, " \
-        "so `duel` would leave out its benchmarks: give c.ranks a glob that doesn't match it", error.message
+      assert_equal "#{page} is a file of :rank (c.files(:rank): duel/**/*_rank.rb), but calls #{method}, " \
+        "so `duel` would leave out its benchmarks: give c.files(:rank) a glob that doesn't match it", error.message
     end
     File.write(page, %(duel_rank("fight", order: %w[a b]) { |w| Arena.new.duel(w) }\nFencing.duel\n))
 
@@ -762,7 +766,7 @@ class ConfigTest < DuelTest
   # it calls, as Prism would: the same files fail, and the same pass.
   def test_a_file_of_ranks_with_benchmarks_without_prism
     root = project(tmpdir, benchmarks: "")
-    config = Duel::Config.new(root)
+    config = ranks(root)
     config.benchmarks = "duel/**/*.rb"
     page = File.join(root, "duel", "page_rank.rb")
     stub(Duel::Config, :prism?, -> { false }) do
@@ -772,8 +776,8 @@ class ConfigTest < DuelTest
         File.write(page, code)
         error = assert_raises(Duel::Error, code) { config.files_of(:duel) }
 
-        assert_equal "#{page} is a file of :rank (c.ranks: duel/**/*_rank.rb), but calls #{method}, " \
-          "so `duel` would leave out its benchmarks: give c.ranks a glob that doesn't match it", error.message
+        assert_equal "#{page} is a file of :rank (c.files(:rank): duel/**/*_rank.rb), but calls #{method}, " \
+          "so `duel` would leave out its benchmarks: give c.files(:rank) a glob that doesn't match it", error.message
       end
       File.write(page, %(duel_rank("fight", order: %w[a b]) { |w| Arena.new.duel(w) }\nFencing.duel\n))
 
@@ -827,7 +831,7 @@ class ConfigTest < DuelTest
   # splatted) is the plugin's.
   def test_a_file_of_a_plugins_kind_with_duels_benchmarks
     root = project(tmpdir, benchmarks: "")
-    config = Duel::Config.new(root)
+    config = ranks(root)
     config.benchmarks = "duel/**/*.rb"
     config.mode(:check, files: "duel/*_check.rb")
     check = File.join(root, "duel", "a_check.rb")
@@ -849,13 +853,13 @@ class ConfigTest < DuelTest
     File.write(File.join(root, "duel", "a_rank.rb"), RANK)
     File.write(File.join(root, "perf", "b_rank.rb"), RANK)
     File.write(File.join(root, "perf", "b_duel.rb"), "")
-    config = Duel::Config.new(root)
+    config = ranks(root)
     config.benchmarks = %w[duel/**/*.rb perf/**/*.rb]
-    config.ranks = "{duel,perf}/**/*_rank.rb"
+    config.files(:rank, "{duel,perf}/**/*_rank.rb")
 
     assert_equal %w[duel/sample_duel.rb perf/b_duel.rb].map { |f| File.join(root, f) }, config.files_of(:duel)
     assert_equal %w[duel/a_rank.rb perf/b_rank.rb].map { |f| File.join(root, f) }, config.files_of(:rank)
-    config.ranks = %w[{duel,perf}/**/*_rank.rb duel/other/*.rb]
+    config.files(:rank, %w[{duel,perf}/**/*_rank.rb duel/other/*.rb])
     FileUtils.mkdir_p(File.join(root, "duel", "other"))
     File.write(File.join(root, "duel", "other", "c.rb"), RANK)
 
@@ -876,7 +880,7 @@ class ConfigTest < DuelTest
     root = project(tmpdir, benchmarks: "")
     File.write(File.join(root, "duel", "a_check.rb"), "")
     File.write(File.join(root, "duel", "b_rank.rb"), RANK)
-    config = Duel::Config.new(root)
+    config = ranks(root)
 
     assert_equal :check, config.mode(:check, files: "duel/*_check.rb")
     assert_equal [File.join(root, "duel", "a_check.rb")], config.files_of(:check)
@@ -901,7 +905,7 @@ class ConfigTest < DuelTest
     config.mode(:check, files: "duel/*_check.rb")
     error = assert_raises(Duel::Error) { config.files(:nope) }
 
-    assert_equal "c.files(:nope): no such kind of run (:duel, :rank, :check)", error.message
+    assert_equal "c.files(:nope): no such kind of run (:duel, :check)", error.message
     assert_raises(Duel::Error) { config.files_of(:nope) }
     error = assert_raises(Duel::Error) { config.files(:check, 3) }
 
@@ -916,12 +920,10 @@ class ConfigTest < DuelTest
     end
     assert_equal :a9_b, config.mode(:a9_b, files: %w[x y])
     assert_equal %w[x y], config.files(:a9_b)
-    {duel: "benchmarks", rank: "ranks"}.each do |mode, setting|
-      error = assert_raises(Duel::Error, mode.inspect) { config.mode(mode, files: "checks/**/*.rb") }
+    error = assert_raises(Duel::Error) { config.mode(:duel, files: "checks/**/*.rb") }
 
-      assert_equal "config.mode(#{mode.inspect}): is Duel's own kind of run, whose files .duel.rb sets (c.#{setting})", error.message
-    end
-    assert_equal ["duel/**/*_duel.rb", "duel/**/*_rank.rb"], [config.benchmarks, config.ranks], "a plugin's can't change them"
+    assert_equal "config.mode(:duel): is Duel's own kind of run, whose files .duel.rb sets (c.benchmarks)", error.message
+    assert_equal "duel/**/*_duel.rb", config.benchmarks, "a plugin's can't change them"
   end
 end
 
@@ -1067,43 +1069,6 @@ class DSLTest < DuelTest
     assert_empty Duel.benchmarks
   end
 
-  # As a worker of `duel rank`, on +side+'s side (see Duel.mode and
-  # Duel.side).
-  def ranking(side = "base", &) = with_env(Duel::MODE => "rank", Duel::SIDE => side, &)
-
-  # A rank's pairs: each entry and every later one, named for them,
-  # judged on their timings alone (but the thread's CPU time, as a
-  # benchmark judged on its counts too is, unless cpu: says the
-  # process's), each running its later entry on its base's side, or its
-  # earlier, on its head's (see Duel.side).
-  def test_duel_rank_defines_a_pair_of_each_entry_and_every_later_one
-    body = proc { |entry| entry }
-    hooks = {setup: -> {}}
-    ranking { DSL.duel_rank("parse", order: [:ox, "libxml", 3], limit: 1.1, **hooks, &body) }
-    rank = {"name" => "parse", "earlier" => "ox", "later" => "libxml", "limit" => 1.1, "cpu" => "thread", "cases" => nil}
-    first = Duel.benchmarks.fetch("parse: ox before libxml")
-
-    assert_equal ["parse: ox before libxml", "parse: ox before 3", "parse: libxml before 3"], Duel.benchmarks.keys
-    assert_equal Duel::Definition.new("parse: ox before libxml", %i[timed], __FILE__, body, hooks, nil, {"rank" => rank}, "libxml", nil, :thread), first
-    assert_equal [:thread, true, false, false], [first.cpu, first.timed?, first.counted?, first.peak_memory?]
-    assert_equal({"name" => "parse: ox before libxml", "judge" => %w[timed], "process" => nil, "meta" => {"rank" => rank}}, first.to_h)
-    assert_equal [3, "3", 1.1], Duel.benchmarks.fetch("parse: libxml before 3").then { |d| [d.entry, d.meta.fetch("rank").fetch("later"), d.meta.fetch("rank").fetch("limit")] }
-    assert_equal({"parse" => {"order" => %w[ox libxml 3], "left_out" => {}}}, Duel.record("ranks"))
-    {"head" => [:ox, :ox, "libxml"], "base" => ["libxml", 3, 3]}.each do |side, entries|
-      [Duel.benchmarks, Duel.records].each(&:clear)
-      ranking(side) { DSL.duel_rank("parse", order: [:ox, "libxml", 3], &body) }
-
-      assert_equal entries, Duel.benchmarks.values.map(&:entry), side
-      assert_nil Duel.benchmarks.values.first.meta.fetch("rank").fetch("limit")
-    end
-    [Duel.benchmarks, Duel.records].each(&:clear)
-    ranking { DSL.duel_rank("parse", order: %i[ox libxml], cpu: :process, &body) }
-    process = Duel.benchmarks.fetch("parse: ox before libxml")
-
-    assert_equal [:process, "process", {}], [process.cpu, process.meta.fetch("rank").fetch("cpu"), process.hooks]
-    assert_equal %i[timed], Duel::RANK_JUDGE
-  end
-
   # A plugin's DSL method, out of its kind of run, says where it goes,
   # even where this run doesn't declare that kind (no c.use), and so has
   # no files to name.
@@ -1113,19 +1078,14 @@ class DSLTest < DuelTest
     assert_equal 'duel_check "c": goes in a file of `duel check`, which `duel check` loads, and `duel` doesn\'t', error.message
   end
 
-  # A rank goes in a file of ranks, which only `duel rank` loads, and a
-  # benchmark in a file of benchmarks, which it doesn't: each elsewhere
-  # fails, saying where it goes.
-  def test_ranks_and_benchmarks_go_in_files_of_their_own
-    error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b]) { |entry| entry } }
-
-    assert_equal 'duel_rank "r": goes in a file of `duel rank` (c.files(:rank): duel/**/*_rank.rb), which `duel rank` loads, ' \
-      "and `duel` doesn't", error.message
-    ranking do
+  # A benchmark goes in a file of its kind of run: elsewhere it fails,
+  # saying where it goes.
+  def test_benchmarks_go_in_files_of_their_own
+    with_env(Duel::MODE => "check") do
       error = assert_raises(ArgumentError) { duel("b") { 1 } }
 
       assert_equal 'duel "b": goes in a file of `duel` (c.files(:duel): duel/**/*_duel.rb), which `duel` loads, ' \
-        "and `duel rank` doesn't", error.message
+        "and `duel check` doesn't", error.message
       error = assert_raises(ArgumentError) { DSL.duel_process("p", code: "1") }
 
       assert_match(/\Aduel_process "p": goes in a file of `duel` /, error.message)
@@ -1135,186 +1095,64 @@ class DSLTest < DuelTest
 
     assert_equal 'duel "b": goes in a file of `duel` (c.files(:duel): a.rb, b.rb), which `duel` loads, and `duel check` doesn\'t', error.message
     assert_nil Duel::DSL.only_in(:duel, "duel", "b"), "in a worker of its own kind of run"
-    error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cpu: :wall) { |entry| entry } }
+    error = assert_raises(ArgumentError) { duel("c", mode: :check, cpu: :wall) { 1 } }
 
-    assert_match(/\Aduel_rank "r": goes in a file of `duel rank` /, error.message, "before what else is wrong with it")
-    ranking do
-      error = assert_raises(ArgumentError) { duel("probe", mode: :rank) { 1 } }
-
-      assert_equal 'duel "probe": mode: :rank: a rank\'s pairs are duel_rank\'s, which gives each its rank: call duel_rank', error.message
-    end
+    assert_match(/\Aduel "c": goes in a file of `duel check`/, error.message, "before what else is wrong with it")
     assert_empty Duel.benchmarks
-    assert_empty Duel.record("ranks")
   end
 
-  # Its skip: leaves out what it says why it can't run (given each
-  # entry), which no pair has, and the rank says why.
-  def test_duel_rank_skips
-    given = []
-    skip = ->(entry) { (given << entry) && ("#{entry} isn't here" if entry != :b) && (:missing if entry == :d) }
-    ranking { DSL.duel_rank("r", order: %i[a b c d e], skip:) { |entry| entry } }
+  # A kind of run's benchmark given an entry (as each side of one tree
+  # runs one: see Duel.side), cases, and whose CPU time it takes, has
+  # them: its block is given the entry, and then each case's input.
+  def test_duel_with_an_entry_cases_and_a_clock
+    body = proc { |entry, input| [entry, input] }
+    definition = duel("parse", judge: :timed, entry: :ox, cases: {small: "<a/>", big: "<b/>"}, cpu: :process, &body)
 
-    assert_equal %i[a b c d e], given
-    assert_equal({"r" => {"order" => %w[a b c d e], "left_out" => {"d" => "missing"}}}, Duel.record("ranks"))
-    assert_equal ["r: a before b", "r: a before c", "r: a before e", "r: b before c", "r: b before e", "r: c before e"], Duel.benchmarks.keys
-    ranking { DSL.duel_rank("s", order: %i[a b], skip: ->(_) { "no" }) { |entry| entry } }
+    assert_equal Duel::Definition.new("parse", %i[timed], __FILE__, body, {}, nil, {}, :ox, {small: "<a/>", big: "<b/>"}, :process, true), definition
+    assert_equal [%w[<a/> <b/>], %w[small big], :process], [definition.inputs, definition.case_names, definition.cpu]
+    listed = duel("listed", cases: %w[x y z]) { |input| input }
 
-    assert_equal({"order" => %w[a b], "left_out" => {"a" => "no", "b" => "no"}}, Duel.record("ranks").fetch("s"), "nothing left to rank")
-    error = assert_raises(ArgumentError) { ranking { DSL.duel_rank("s", order: %i[a b]) { |entry| entry } } }
+    assert_equal [%w[x y z], %w[1 2 3], nil, nil, :thread], [listed.inputs, listed.case_names, listed.entered, listed.entry, listed.cpu]
+    falsy = duel("nil", entry: nil) { |entry| entry }
 
-    assert_equal 'duplicate rank "s"', error.message
+    assert_equal [true, nil, nil, nil], [falsy.entered, falsy.entry, falsy.inputs, falsy.case_names], "nil is an entry too"
+    assert_equal [nil, nil], duel("plain") { 1 }.then { |plain| [plain.entered, plain.case_names] }
+    assert_equal :thread, duel("thread", judge: :timed, cpu: :thread) { 1 }.cpu, "not the process's, as its judge would say"
+    named = duel("named", cases: Class.new(Hash).new.merge!("small" => "x")) { |input| input }
+    numbered = duel("numbered", cases: Class.new(Array).new([1])) { |input| input }
+
+    assert_equal [%w[x], %w[small], [1], %w[1]], [named.inputs, named.case_names, numbered.inputs, numbered.case_names], "a Hash's or an Array's kind"
+    assert_equal "splat", duel("splat") { |*args| args }.name, "given nothing, its block takes what it will"
   end
 
-  # Its cases: each pair has their inputs, and its rank their names (a
-  # Hash's keys, or a list's places).
-  def test_duel_rank_cases
-    ranking do
-      DSL.duel_rank("r", order: %i[a b], cases: Class.new(Hash).new.merge!(small: "<a/>", big: "<b/>")) { |entry, input| [entry, input] }
-      DSL.duel_rank("s", order: %i[a b], cases: Class.new(Array).new(%w[x y z])) { |entry, input, n| [entry, input, n] }
+  # Its cases are a Hash, or an Array, of some, whose names differ, its
+  # cpu nil, :thread or :process, and its block takes what it's given,
+  # and the iterations, at most: what isn't fails, saying why, and
+  # defines nothing.
+  def test_duel_checks_its_entry_cases_and_clock
+    [{}, [], "x", 3].each do |cases|
+      error = assert_raises(ArgumentError, cases.inspect) { duel("c", cases:) { |input| input } }
+
+      assert_equal %(duel "c": cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}), error.message
     end
-    r = Duel.benchmarks.fetch("r: a before b")
-    s = Duel.benchmarks.fetch("s: a before b")
+    error = assert_raises(ArgumentError) { duel("c", cases: {:a => 1, "a" => 2, :b => 3, "b" => 4}) { |input| input } }
 
-    assert_equal [["<a/>", "<b/>"], %w[small big]], [r.cases, r.meta.fetch("rank").fetch("cases")]
-    assert_equal [%w[x y z], %w[1 2 3]], [s.cases, s.meta.fetch("rank").fetch("cases")]
-  end
+    assert_equal 'duel "c": cases: names a, b more than once (as a Symbol and a String, say)', error.message
+    error = assert_raises(ArgumentError) { duel("c", cpu: :wall) { 1 } }
 
-  # Fewer than two entries make no pair, and a rank's pairs are its
-  # file's, as a benchmark is.
-  def test_duel_rank_of_its_file
-    ranking do
-      in_file("/duel/parse_rank.rb", <<~RUBY)
-        duel_rank("none", order: []) { |entry| entry }
-        duel_rank("one", order: [:a]) { |entry| entry }
-        duel_rank("two", order: %i[a b]) { |entry, n| [entry, n] }
-      RUBY
+    assert_equal 'duel "c": cpu: is :thread or :process, not :wall', error.message
+    {{entry: 1} => [proc { 1 }, proc { |a, b, c| [a, b, c] }, "the entry"],
+     {cases: [1]} => [proc { 1 }, proc { |a, b, c| [a, b, c] }, "the case's input"],
+     {entry: 1, cases: [1]} => [proc { |a| a }, proc { |a, b, c, d| [a, b, c, d] }, "the entry and the case's input"]}.each do |given, (fewer, more, said)|
+      [fewer, more].each do |body|
+        error = assert_raises(ArgumentError, given.inspect) { duel("c", **given, &body) }
 
-      assert_equal [["two: a before b", "/duel/parse_rank.rb"]], Duel.benchmarks.values.map { |d| [d.name, d.file] }
-      Duel.defining("/duel/caller_rank.rb") { DSL.duel_rank("three", order: Class.new(Array).new(%i[a b])) { |entry| entry } }
-
-      assert_equal "/duel/caller_rank.rb", Duel.benchmarks.fetch("three: a before b").file, "a DSL method's caller's, as #duel's"
-      assert_equal %w[none one two three], Duel.record("ranks").keys
+        assert_equal %(duel "c": give the block #{said} to run, and the iterations, at most), error.message
+      end
     end
-  end
+    error = assert_raises(ArgumentError) { duel("c", entry: 1, around_iteration: ->(iteration) { iteration.call }) { |entry, n| [entry, n] } }
 
-  # Its order is an Array of entries whose names differ, its skip nil or
-  # what responds to #call, its cases a Hash or an Array of some, its
-  # limit a finite ratio above 1, its cpu :thread or :process, and its block
-  # takes the entry (and the case's input, with cases, and the
-  # iterations, at most): what isn't fails, saying why, and defines
-  # nothing.
-  def test_duel_rank_checks_what_its_given
-    ranking do
-      [nil, "a b", {a: 1}].each do |order|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order:) { |entry| entry } }
-
-        assert_equal %(duel_rank "r": order: is an Array of the entries, fastest first, not #{order.inspect}), error.message
-      end
-      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: [:a, "a", :b, :c, :b]) { |entry| entry } }
-
-      assert_equal 'duel_rank "r": order: names a, b more than once', error.message
-      [1, 1.0, 0.5, "1.1", false, Float::INFINITY, Complex(1.1, 0)].each do |limit|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], limit:) { |entry| entry } }
-
-        assert_equal %(duel_rank "r": limit: is a ratio above 1 (1.05, say), not #{limit.inspect}), error.message
-      end
-      [nil, "thread", :wall].each do |cpu|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cpu:) { |entry| entry } }
-
-        assert_equal %(duel_rank "r": cpu: is :thread or :process, not #{cpu.inspect}), error.message
-      end
-      [proc {}, proc { |a, b, c| [a, b, c] }, proc { |*entries| entries }].each do |body|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], &body) }
-
-        assert_equal 'duel_rank "r": give the block the entry to run: { |entry| ... }, or { |entry, n| ... }', error.message
-      end
-      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b]) }
-
-      assert_equal 'duel_rank "r": give the block the entry to run: { |entry| ... }, or { |entry, n| ... }', error.message, "no block"
-      assert_empty Duel.benchmarks
-      assert_empty Duel.record("ranks")
-    end
-  end
-
-  # Its skip is nil or what responds to #call, its cases a Hash or an
-  # Array of some, and with cases, its block takes the entry and the
-  # case's input (and the iterations, at most).
-  def test_duel_rank_checks_its_skip_and_cases
-    ranking do
-      ["no", :a, true].each do |skip|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], skip:) { |entry| entry } }
-
-        assert_equal %(duel_rank "r": skip: is a lambda, given an entry, that says why it's left out, or nil, not #{skip.inspect}), error.message
-      end
-      [{}, [], "a", 1].each do |cases|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cases:) { |entry, input| [entry, input] } }
-
-        assert_equal %(duel_rank "r": cases: is a Hash of inputs by name, or an Array of them, not #{cases.inspect}), error.message
-      end
-      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cases: {:small => 1, "small" => 2, :large => 3}) { |entry, input| [entry, input] } }
-
-      assert_equal 'duel_rank "r": cases: names small more than once (as a Symbol and a String, say)', error.message
-      error = assert_raises(ArgumentError) do
-        DSL.duel_rank("r", order: %i[a b], cases: {:small => 1, "small" => 2, :large => 3, "large" => 4}) { |entry, input| [entry, input] }
-      end
-
-      assert_equal 'duel_rank "r": cases: names small, large more than once (as a Symbol and a String, say)', error.message
-      twice = Class.new(Hash).new.merge!(:small => 1, "small" => 2)
-
-      assert_raises(ArgumentError, "a Hash's subclass's names too") { DSL.duel_rank("r", order: %i[a b], cases: twice) { |entry, input| [entry, input] } }
-      [proc { |a| a }, proc { |a, b, c, d| [a, b, c, d] }].each do |body|
-        error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], cases: [1], &body) }
-
-        assert_equal "duel_rank \"r\": give the block the entry and the case's input to run: { |entry, input| ... }, or " \
-          "{ |entry, input, n| ... }", error.message
-      end
-      assert_empty Duel.benchmarks
-    end
-  end
-
-  # Its options are its order, its skip, its cases, its limit, its cpu
-  # and the hooks (around_iteration around a block given the entry
-  # alone, and the case's input, with cases), and its pairs' names are
-  # unique, as any benchmark's are.
-  def test_duel_rank_options
-    ranking do
-      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], judge: :timed, drain: -> {}) { |entry| entry } }
-
-      assert_equal 'duel_rank "r": no option judge, drain (order, skip, cases, limit, cpu, setup, teardown, before_sample, around_iteration, ' \
-        "after_iterations)", error.message
-      error = assert_raises(ArgumentError) { DSL.duel_rank("r", order: %i[a b], around_iteration: ->(i) { i.call }) { |entry, n| [entry, n] } }
-
-      assert_equal 'duel_rank "r": around_iteration runs around each iteration: give the benchmark\'s block the entry alone', error.message
-      error = assert_raises(ArgumentError) do
-        DSL.duel_rank("r", order: %i[a b], cases: [1], around_iteration: ->(i) { i.call }) { |entry, input, n| [entry, input, n] }
-      end
-
-      assert_equal "duel_rank \"r\": around_iteration runs around each iteration: give the benchmark's block the entry and the case's " \
-        "input alone", error.message
-      assert_empty Duel.benchmarks
-      ranking do
-        DSL.duel_rank("r", order: %i[a b], limit: 2, around_iteration: ->(i) { i.call }) { |entry| entry }
-        DSL.duel_rank("s", order: %i[a b], limit: 1.01, cases: [1], around_iteration: ->(i) { i.call }) { |entry, input| [entry, input] }
-      end
-
-      assert_equal [[2.0, Float], [1.01, Float]], Duel.benchmarks.values.map { |d| d.meta.fetch("rank").fetch("limit").then { |l| [l, l.class] } }
-      Duel.benchmarks["u: a before b"] = :taken
-      error = assert_raises(ArgumentError) { ranking { DSL.duel_rank("u", order: %i[c a b]) { |entry| entry } } }
-
-      assert_equal 'duplicate benchmark "u: a before b"', error.message
-      refute Duel.record("ranks").key?("u"), "defined once its pairs are"
-    end
-  end
-
-  # Entries with " before " in their names can make two pairs of one
-  # name, which fails, saying which, and defines none of the rank's.
-  def test_duel_rank_pairs_of_one_name
-    error = assert_raises(ArgumentError) do
-      ranking { DSL.duel_rank("r", order: ["a before b", "c", "a", "b before c"]) { |entry| entry } }
-    end
-
-    assert_equal 'duel_rank "r": ["a before b", "c"] and ["a", "b before c"] would both be the pair "r: a before b before c": ' \
-      'give the entries names that don\'t have " before " in them', error.message
+    assert_equal 'duel "c": around_iteration runs around each iteration: give the benchmark\'s block the entry alone', error.message
     assert_empty Duel.benchmarks
   end
 
@@ -1336,7 +1174,7 @@ class DSLTest < DuelTest
     assert_equal hooks, definition.hooks
     error = assert_raises(ArgumentError) { duel("x", around: -> {}, drain: -> {}) { nil } }
 
-    assert_equal 'duel "x": no option around, drain (judge, mode, meta, setup, teardown, before_sample, around_iteration, after_iterations)',
+    assert_equal 'duel "x": no option around, drain (judge, mode, meta, entry, cases, cpu, setup, teardown, before_sample, around_iteration, after_iterations)',
       error.message
     error = assert_raises(ArgumentError) { duel("x", setup: :prepare) { nil } }
 

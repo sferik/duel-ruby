@@ -187,10 +187,9 @@ such as your app's boot. For more information, see
 [Write benchmarks](docs/benchmarks.md).
 
 Where your code picks one of several ways to do the same work, fastest
-first, such as a list of backends, `duel_rank` and `duel rank` check
-that order in one tree, and fail when a later entry is faster than an
-earlier one. See
-[Rank alternatives in one version](docs/benchmarks.md#rank-alternatives-in-one-version).
+first, such as a list of backends, the [duel-rank](plugins/rank)
+plugin's `duel_rank` and `duel rank` check that order in one tree, and
+fail when a later entry is faster than an earlier one.
 
 ## Run Duel
 
@@ -441,6 +440,7 @@ plugins are available:
 | [Memcached](https://github.com/sferik/duel-ruby/tree/main/plugins/memcached) | [![duel-memcached](https://github.com/sferik/duel-ruby/actions/workflows/plugin-memcached.yml/badge.svg)](https://github.com/sferik/duel-ruby/actions/workflows/plugin-memcached.yml) | A memcached server for each worker, and the operations, misses, and bytes that each benchmark took of it. |
 | [GVL](https://github.com/sferik/duel-ruby/tree/main/plugins/gvl) | [![duel-gvl](https://github.com/sferik/duel-ruby/actions/workflows/plugin-gvl.yml/badge.svg)](https://github.com/sferik/duel-ruby/actions/workflows/plugin-gvl.yml) | How long the threads of a benchmark with threads of its own waited for the GVL, on CRuby. |
 | [Retained](https://github.com/sferik/duel-ruby/tree/main/plugins/retained) | [![duel-retained](https://github.com/sferik/duel-ruby/actions/workflows/plugin-retained.yml/badge.svg)](https://github.com/sferik/duel-ruby/actions/workflows/plugin-retained.yml) | The objects that each benchmark left alive (for example, a leak, or a cache that grows with every call), on CRuby. |
+| [Rank](https://github.com/sferik/duel-ruby/tree/main/plugins/rank) | [![duel-rank](https://github.com/sferik/duel-ruby/actions/workflows/plugin-rank.yml/badge.svg)](https://github.com/sferik/duel-ruby/actions/workflows/plugin-rank.yml) | `duel rank`, which checks an order your code claims, fastest first (for example, the backends it prefers), in one version: it fails where a later alternative is faster than an earlier one. |
 
 To use a plugin, add its gem to your `Gemfile`, and call `c.use` in
 `.duel.rb` with the plugin's name and any of its options:
@@ -463,8 +463,7 @@ The [Duel guide](docs/README.md) covers the rest:
 
 - [Write benchmarks](docs/benchmarks.md): hooks, undoing each
   iteration, sharing code, giving both versions the same work, choosing
-  what a benchmark is judged on, benchmarking a whole process, and
-  ranking alternatives in one version.
+  what a benchmark is judged on, and benchmarking a whole process.
 - [Configure Duel](docs/configuration.md): `.duel.rb`, preparing each
   worker and each version, each version's own Ruby, your own metrics,
   and plugins.

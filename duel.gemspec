@@ -31,7 +31,7 @@ Gem::Specification.new do |spec|
   # Instruction counts and memory, from the operating system
   spec.add_dependency "fiddle", "~> 1.1"
   # Whether a file that a glob of benchmarks leaves to another kind of
-  # run (`duel rank`'s, say) defines benchmarks of `duel`'s, where the
+  # run (duel-rank's, say) defines benchmarks of `duel`'s, where the
   # globs overlap: a default gem on CRuby and TruffleRuby, but not on
   # JRuby
   spec.add_dependency "prism", "~> 1.0"

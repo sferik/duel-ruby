@@ -55,6 +55,12 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: bundler
+    directory: /plugins/rank
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+  - package-ecosystem: bundler
     directory: /plugins/redis
     schedule:
       interval: daily

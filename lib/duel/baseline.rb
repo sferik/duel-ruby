@@ -222,8 +222,11 @@ module Duel
     # incremental, so one already done costs little.
     def build(dir, what) = Baseline.build(@config, dir, what)
 
-    # Builds the tree in +dir+ as +config+ says (see #build): a tree with
-    # no baseline, as `duel rank` ranks, too.
+    # Builds the tree in +dir+ as +config+ says (see #build), +what+ it is
+    # as a failure says it ("the tree", say): a tree with no baseline too,
+    # as a command that measures one tree builds it (duel-rank's `duel
+    # rank`, say). A command's to build on (see CLI), though the rest of
+    # Baseline is Duel's own.
     def self.build(config, dir, what)
       command = config.build
       return unless command

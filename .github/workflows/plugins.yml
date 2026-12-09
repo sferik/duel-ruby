@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        plugin: [activerecord, gvl, memcached, mysql, postgresql, rails, redis, retained]
+        plugin: [activerecord, gvl, memcached, mysql, postgresql, rails, rank, redis, retained]
         # What each plugin's tests need installed, as its own workflow
         # installs it (gvl's extension: `rake test` builds it): on Linux
         # with apt, on macOS with Homebrew. Windows's runners have

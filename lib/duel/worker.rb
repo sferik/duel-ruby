@@ -224,7 +224,7 @@ module Duel
       values.all?(Integer) ? mean.round : mean
     end
 
-    # One sample of a rank's pair with cases (see DSL#duel_rank), of
+    # One sample of a benchmark with cases (see DSL#duel's cases:), of
     # +each+ case's: each timed metric's geometric mean (see
     # .geometric_mean: rounded where every case's is an Integer,
     # as CPU time's nanoseconds are), so each case counts as much as
@@ -234,10 +234,11 @@ module Duel
     # timed metric's "least" and "longest" are its quickest case's and its
     # slowest's: samples are sized, and judged above their floors, by the
     # quickest (see Lane#calibrate), so every case's own time is long
-    # enough to measure, and an iteration is long by the slowest (see
-    # Ranking#long). Its "total" is every case's together, the time the
-    # sample took, which caps its size (see Lane#most_for_cases). What a metric says of it (Metric#details) is what
-    # it said of each case, by the case's name (of +names+), as its
+    # enough to measure, and an iteration is long by the slowest (as
+    # duel-rank's report says a pair's is). Its "total" is every case's
+    # together, the time the sample took, which caps its size (see
+    # Lane#most_for_cases). What a metric says of it (Metric#details) is
+    # what it said of each case, by the case's name (of +names+), as its
     # counts are each case's. (Each sample's meta is merged: where cases
     # keep the same key, the last one stays.)
     def self.mean_of(each, names)
@@ -284,22 +285,21 @@ module Duel
     # run's counts.
     def sample(name, n, count, runs)
       harness = @harnesses.fetch(name)
-      cases = harness.definition.cases
+      definition = harness.definition
+      cases = definition.inputs
       return sampled(harness, n, count, runs) unless cases
 
       each = cases.map do |input|
         harness.input = input
         sampled(harness, n, count, runs)
       end
-      # (Only a rank's pair has cases, and their names: see DSL#duel_rank.)
-      meta = harness.definition.meta #: Definition::meta
-      rank = meta.fetch("rank") #: Definition::rank
-      names = rank.fetch("cases") #: Array[String]
+      # (With cases, so with their names.)
+      names = definition.case_names #: Array[String]
       Worker.mean_of(each, names)
     end
 
     # A sample of +harness+'s benchmark (see #sample), of its case's, for
-    # a rank's pair with cases.
+    # a benchmark with cases.
     def sampled(harness, n, count, runs)
       leak = harness.leak(@metrics)
       samples = Array.new(runs) do

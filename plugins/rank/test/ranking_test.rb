@@ -1,14 +1,12 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
-require_relative "support/fake_workers"
-require "duel/ranking"
 
 # Whole `duel rank` runs, with their worker processes faked (see
-# FakeWorkers): each pair's earlier entry is the candidate's, and its
+# Duel::Testing::FakeWorkers): each pair's earlier entry is the candidate's, and its
 # later the baseline's.
-class RankingTest < DuelTest
-  cover "Duel::Ranking*"
+class RankingTest < PluginTest
+  cover "Duel::Rank::Ranking*"
 
   def root = File.join(tmpdir, "tree")
 
@@ -22,8 +20,8 @@ class RankingTest < DuelTest
     end
   end
 
-  def ranked(config: Duel::Config.new(root), **overrides)
-    ranking = Duel::Ranking.new(config, settings(**overrides), out: (out = StringIO.new))
+  def ranked(config: rank_config(root), **overrides)
+    ranking = Duel::Rank::Ranking.new(config, settings(**overrides), out: (out = StringIO.new))
     results = elsewhere { ranking.run }
     out = out.string.gsub(/ +\d+\.\ds n=/) { |time| "#{" " * (time.size - 7)}0.0s n=" }
     [results, out.gsub(/^(\d+ pairs? in )\d+s: /) { "#{Regexp.last_match(1)}0s: " }, ranking]
@@ -63,7 +61,7 @@ class RankingTest < DuelTest
       assert_equal({}, ranking.across)
       assert_equal({"baseline" => RUBY_DESCRIPTION, "candidate" => RUBY_DESCRIPTION}, ranking.rubies)
       assert_includes 0.0..60.0, ranking.seconds
-      assert_equal %w[in\ order too\ close\ to\ call], results.map { |r| Duel::Ranking.verdict(r) }
+      assert_equal %w[in\ order too\ close\ to\ call], results.map { |r| Duel::Rank::Ranking.verdict(r) }
       refute_empty workers.requests("sample")
       assert_empty workers.requests("profile")
     end
@@ -72,7 +70,7 @@ class RankingTest < DuelTest
   # A pair whose rank gives no limit has CPU time's (c.measure), where
   # .duel.rb sets one, not the run's, and the run says so.
   def test_cpu_times_limit
-    config = Duel::Config.new(root)
+    config = rank_config(root)
     config.measure("cpu", floor: 1)
     with_fake_workers do |workers|
       pair(workers, "r: x before y", 90_000)
@@ -82,12 +80,12 @@ class RankingTest < DuelTest
     config.measure("cpu", limit: 1.07)
     with_fake_workers do |workers|
       # (As a worker's spec has it, from .duel.rb: see Worker.made.)
-      workers.metrics = [FakeWorkers::CPU.merge("limit" => 1.07)]
+      workers.metrics = [Duel::Testing::FakeWorkers::CPU.merge("limit" => 1.07)]
       pair(workers, "r: x before y", 105_000)
       results, out, ranking = ranked(config:)
 
       assert_includes out.lines.first, "CPU time over the later's above 1.07, "
-      assert_equal [["in order", 1.07]], results.map { |r| [Duel::Ranking.verdict(r), r.timed.fetch("cpu").fetch("limit")] }
+      assert_equal [["in order", 1.07]], results.map { |r| [Duel::Rank::Ranking.verdict(r), r.timed.fetch("cpu").fetch("limit")] }
       assert ranking.passed?(results)
     end
   end
@@ -113,7 +111,7 @@ class RankingTest < DuelTest
         "2 pairs in 0s: 1 out of order, 0 errors, 0 too close to the limit to settle"
       ], out.lines(chomp: true).drop(1)
       refute ranking.passed?(results)
-      assert_equal ["out of order", "in order"], results.map { |r| Duel::Ranking.verdict(r) }
+      assert_equal ["out of order", "in order"], results.map { |r| Duel::Rank::Ranking.verdict(r) }
       assert_equal [["cpu"], 3], [results.first.regressed, results.first.confirmations.size]
     end
   end
@@ -133,6 +131,7 @@ class RankingTest < DuelTest
       results.first.confirmations << Duel::Result.new("r: x before y")
 
       assert_equal "in every measurement so far (2 measurements: the run reached its time limit)", ranking.send(:every, results.first)
+      assert_equal "in every measurement", ranking.send(:every, Duel::Result.new("r: y before z")), "measured as often as usual"
     end
   end
 
@@ -198,7 +197,7 @@ class RankingTest < DuelTest
   # A pair's iteration, from a sample of more than one, is long by its
   # share.
   def test_long_by_the_iteration
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
     result = Duel::Result.new("r").tap do |r|
       r.n = 2
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 250_000_000, "candidate" => 150_000_000}
@@ -223,7 +222,7 @@ class RankingTest < DuelTest
   # together. Out of order, it's explained by its geometric mean, which
   # its ratio is of.
   def test_long_by_the_slowest_case
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
     result = Duel::Result.new("r").tap do |r|
       r.n = 1
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 50_000_000, "candidate" => 40_000_000, "longest" => {"baseline" => 200_000_000, "candidate" => 160_000_000}}
@@ -240,9 +239,9 @@ class RankingTest < DuelTest
   # A rank judges its pairs on CPU time: with it skipped, there's no
   # ranking at all, where every pair would pass unjudged.
   def test_cpu_skipped
-    config = Duel::Config.new(root)
+    config = rank_config(root)
     config.measure("cpu", skip: true)
-    error = assert_raises(Duel::Error) { Duel::Ranking.new(config, settings, out: StringIO.new).send(:compare_all) }
+    error = assert_raises(Duel::Error) { Duel::Rank::Ranking.new(config, settings, out: StringIO.new).send(:compare_all) }
 
     assert_equal "duel rank judges each pair on its CPU time, which c.measure(\"cpu\", skip: true) leaves out", error.message
   end
@@ -276,7 +275,7 @@ class RankingTest < DuelTest
       assert_includes out, "\nLONG r: x before y: an iteration takes 0.15s of CPU time, so a sample (of one) does too, where 10 ms would do: " \
         "make an iteration smaller (fewer inputs, or smaller ones), and the pair settles as surely, sooner\n" \
         "LONG r: y before z: an iteration takes 0.10s of CPU time"
-      assert_equal 100_000_000, Duel::Ranking::LONG_ITERATION_NS
+      assert_equal 100_000_000, Duel::Rank::Ranking::LONG_ITERATION_NS
     end
   end
 
@@ -307,7 +306,7 @@ class RankingTest < DuelTest
       r.timed["cpu"] = {"verdict" => "same", "baseline" => 1_000_000, "candidate" => 2_000_000_000}
     end
     first.confirm(again)
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
 
     assert_equal [[first, 200_000_000.0]], ranking.send(:long, [first]), "the confirmation's 2 s over its n of 10"
   end
@@ -325,7 +324,7 @@ class RankingTest < DuelTest
                         "longest" => {"baseline" => 1_500_000_000, "candidate" => 1_000_000}}
     end
     first.confirm(again)
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
     ranking.instance_variable_set(:@ranks, {"r: x before y" => rank(cases: %w[a b])})
 
     assert_equal "an iteration of its slowest case takes 0.15s of CPU time, so a sample (of 10, of every case) takes 1.50s at least",
@@ -342,7 +341,7 @@ class RankingTest < DuelTest
       assert_equal ["  #{"r: x before y".ljust(48)} error", "", "ERROR r: x before y: Duel::Failed: head-1: LoadError: cannot load such file -- x",
         "1 pair in 0s: 0 out of order, 1 error, 0 too close to the limit to settle"], out.lines(chomp: true).drop(1)
       refute ranking.passed?(results)
-      assert_equal ["error"], results.map { |r| Duel::Ranking.verdict(r) }
+      assert_equal ["error"], results.map { |r| Duel::Rank::Ranking.verdict(r) }
     end
   end
 
@@ -355,7 +354,7 @@ class RankingTest < DuelTest
       results, out, = ranked
 
       assert_includes out, "ERROR r: x before y: Duel::Failed: base-1: LoadError: cannot load such file -- y\n"
-      assert_equal [["error", nil]], results.map { |r| [Duel::Ranking.verdict(r), r.skipped] }
+      assert_equal [["error", nil]], results.map { |r| [Duel::Rank::Ranking.verdict(r), r.skipped] }
     end
   end
 
@@ -365,22 +364,36 @@ class RankingTest < DuelTest
   # up is broken, not new.
   # A ranking's sides are its one tree, twice.
   def test_sides
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new)
 
     assert_equal [File.expand_path(root)] * 2, ranking.send(:sides).values.map(&:root)
   end
 
-  def test_judging
-    judging = Duel::Ranking::JUDGING
-    instructions = FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)
-    measured = [FakeWorkers::CPU.merge("limit" => 1.1), instructions]
+  # Every benchmark `duel rank` measures is a rank's pair: one a plugin's
+  # DSL method defined with duel(mode: :rank) fails, saying so, before
+  # anything's measured.
+  def test_a_benchmark_thats_no_ranks_pair
+    with_fake_workers do |workers|
+      pair(workers, "r: x before y", 100_000)
+      workers.benchmark("probe", judge: %w[timed], meta: {"check" => {}}) { |_, n, _| {"timed" => {"cpu" => n}, "counted" => {}, "heap" => 0} }
+      error = assert_raises(Duel::Error) { ranked }
 
-    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1)], judging.metrics({"meta" => {"rank" => rank}}, measured)
-    assert_equal [FakeWorkers::CPU.merge("limit" => 1.2)], judging.metrics({"meta" => {"rank" => rank(limit: 1.2)}}, measured)
-    assert_equal [FakeWorkers::CPU.merge("limit" => 1.1), instructions], measured, "the metrics as they were"
+      assert_equal "probe: a benchmark of `duel rank`'s that's no rank's pair (duel(mode: :rank)): define ranks with duel_rank", error.message
+      assert_empty workers.requests("sample")
+    end
+  end
+
+  def test_judging
+    judging = Duel::Rank::Ranking::JUDGING
+    instructions = Duel::Testing::FakeWorkers::CPU.merge("name" => "instructions", "limit" => 1.5)
+    measured = [Duel::Testing::FakeWorkers::CPU.merge("limit" => 1.1), instructions]
+
+    assert_equal [Duel::Testing::FakeWorkers::CPU.merge("limit" => 1.1)], judging.metrics({"meta" => {"rank" => rank}}, measured)
+    assert_equal [Duel::Testing::FakeWorkers::CPU.merge("limit" => 1.2)], judging.metrics({"meta" => {"rank" => rank(limit: 1.2)}}, measured)
+    assert_equal [Duel::Testing::FakeWorkers::CPU.merge("limit" => 1.1), instructions], measured, "the metrics as they were"
     assert_empty judging.metrics({"meta" => {"rank" => rank}}, [instructions])
     assert_same false, judging.new_on_baseline?({"meta" => {"rank" => rank}}), "as its signature says: false, not nil"
-    assert_same judging, Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).send(:judging)
+    assert_same judging, Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new).send(:judging)
   end
 
   # A ranking past its time limit measures nothing more: what it didn't
@@ -390,7 +403,7 @@ class RankingTest < DuelTest
       pair(workers, "r: x before y", 100_000)
       results, out, ranking = ranked(time_limit: -1.0)
 
-      assert_equal ["error"], results.map { |r| Duel::Ranking.verdict(r) }
+      assert_equal ["error"], results.map { |r| Duel::Rank::Ranking.verdict(r) }
       assert_includes out, "\nTIME LIMIT: the run measured for longer than -1s, --time-limit: 1 pair not measured. " \
         "Raise --time-limit, or make the slowest pairs quicker to settle\n"
       assert_equal({"unmeasured" => ["r: x before y"], "unconfirmed" => [], "across" => false, "unimproved" => []}, ranking.cut_short)
@@ -403,26 +416,26 @@ class RankingTest < DuelTest
   def test_verdict
     result = Duel::Result.new("r")
 
-    assert_equal "not timed", Duel::Ranking.verdict(result)
+    assert_equal "not timed", Duel::Rank::Ranking.verdict(result)
     result.timed["cpu"] = {"verdict" => "slower"}
 
-    assert_equal "out of order", Duel::Ranking.verdict(result)
+    assert_equal "out of order", Duel::Rank::Ranking.verdict(result)
     again = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "same"} }
     result.confirm(again)
 
-    assert_equal "in order", Duel::Ranking.verdict(result)
-    assert Duel::Ranking.cleared?(result)
-    assert_same again, Duel::Ranking.shown(result), "the measurement that cleared it"
+    assert_equal "in order", Duel::Rank::Ranking.verdict(result)
+    assert Duel::Rank::Ranking.cleared?(result)
+    assert_same again, Duel::Rank::Ranking.shown(result), "the measurement that cleared it"
     result.timed["cpu"] = {"verdict" => "faster"}
 
-    assert_equal "in order", Duel::Ranking.verdict(result)
+    assert_equal "in order", Duel::Rank::Ranking.verdict(result)
     result.timed["cpu"] = {"verdict" => "unsettled"}
 
-    assert_equal "too close to call", Duel::Ranking.verdict(result)
+    assert_equal "too close to call", Duel::Rank::Ranking.verdict(result)
     result.error = "oops"
 
-    assert_equal "error", Duel::Ranking.verdict(result)
-    assert_equal({"slower" => "out of order", "unsettled" => "too close to call"}, Duel::Ranking::VERDICTS)
+    assert_equal "error", Duel::Rank::Ranking.verdict(result)
+    assert_equal({"slower" => "out of order", "unsettled" => "too close to call"}, Duel::Rank::Ranking::VERDICTS)
   end
 
   # The measurement a pair cleared shows is the one that cleared it, the
@@ -433,13 +446,13 @@ class RankingTest < DuelTest
     confirmed = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
     result.confirm(confirmed)
 
-    refute Duel::Ranking.cleared?(result), "confirmed so far"
-    assert_same result, Duel::Ranking.shown(result)
+    refute Duel::Rank::Ranking.cleared?(result), "confirmed so far"
+    assert_same result, Duel::Rank::Ranking.shown(result)
     again = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "faster"} }
     result.confirm(again)
 
-    assert Duel::Ranking.cleared?(result)
-    assert_same again, Duel::Ranking.shown(result)
+    assert Duel::Rank::Ranking.cleared?(result)
+    assert_same again, Duel::Rank::Ranking.shown(result)
     close = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
 
     Duel::Runner::CONFIRM.times do
@@ -448,8 +461,8 @@ class RankingTest < DuelTest
     unsettled = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "unsettled"} }
     close.confirm(unsettled)
 
-    assert_same unsettled, Duel::Ranking.shown(close)
-    assert_equal "too close to call", Duel::Ranking.verdict(close), "where the first measurement was slower"
+    assert_same unsettled, Duel::Rank::Ranking.shown(close)
+    assert_equal "too close to call", Duel::Rank::Ranking.verdict(close), "where the first measurement was slower"
   end
 
   # The run's count of pairs too close to call is the report's: one that
@@ -457,7 +470,7 @@ class RankingTest < DuelTest
   # cleared, is too close to call, as that measurement says.
   def test_too_close_to_call_as_the_report_says
     out = StringIO.new
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings, out:)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings, out:)
     timed = ->(verdict) { Duel::Result.new("r").tap { |r| (r.n = 1) && (r.timed["cpu"] = {"verdict" => verdict, "baseline" => 1, "candidate" => 1}) } }
     close = timed.call("slower")
     (Duel::Runner::CONFIRM + 1).times { close.confirm(timed.call("unsettled")) }
@@ -465,7 +478,7 @@ class RankingTest < DuelTest
     results = [close, cleared, timed.call("unsettled")]
     ranking.send(:report, results, 0)
 
-    assert_equal ["too close to call", "in order", "too close to call"], results.map { |r| Duel::Ranking.verdict(r) }
+    assert_equal ["too close to call", "in order", "too close to call"], results.map { |r| Duel::Rank::Ranking.verdict(r) }
     assert_equal "3 pairs in 0s: 0 out of order, 0 errors, 2 too close to the limit to settle", out.string.lines(chomp: true).last
   end
 
@@ -474,19 +487,20 @@ class RankingTest < DuelTest
   def test_not_cleared
     result = Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "slower"} }
 
-    refute Duel::Ranking.cleared?(result), "measured once"
+    refute Duel::Rank::Ranking.cleared?(result), "measured once"
     result.error = "oops"
 
-    refute Duel::Ranking.cleared?(result), "failed"
-    refute Duel::Ranking.cleared?(Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "same"} }), "not worse"
+    refute Duel::Rank::Ranking.cleared?(result), "failed"
+    refute Duel::Rank::Ranking.cleared?(Duel::Result.new("r").tap { |r| r.timed["cpu"] = {"verdict" => "same"} }), "not worse"
   end
 
   # --candidate's tree, where it's given, expanded.
   def test_the_tree
-    ranking = Duel::Ranking.new(Duel::Config.new(root), settings(candidate_dir: "other"), out: StringIO.new)
+    ranking = Duel::Rank::Ranking.new(rank_config(root), settings(candidate_dir: "other"), out: StringIO.new)
 
     assert_equal File.expand_path("other"), ranking.root
-    assert_equal root, Duel::Ranking.new(Duel::Config.new(root), settings, out: StringIO.new).root
+    assert_equal [File.expand_path("other")] * 2, ranking.send(:sides).values.map(&:root), "both sides"
+    assert_equal root, Duel::Rank::Ranking.new(rank_config(root), settings, out: StringIO.new).root
   end
 
   # Its workers fit in the memory available, as a comparison's do.

@@ -71,6 +71,9 @@ module Duel
 
     # Runs, and returns the exit status: 0 not slower (or nothing to compare),
     # 1 slower (or a benchmark failed), 2 couldn't compare.
+    # Where it prints.
+    private attr_reader out: _Output
+
     def run: () -> Integer
 
     # The command registered as a name, required where it isn't yet, or
@@ -183,7 +186,7 @@ module Duel
     def publish: (^() -> String markdown, ^() -> JSONReport::report json) -> void
 
     # Sets the outputs of a run whose +status+ is the JSON report's, for
-    # the jobs that comment (`duel rank` sets none).
+    # the jobs that comment (a command that comments on nothing sets none).
     def outputs: (String status) -> void
 
     # The baseline, in Markdown.
@@ -234,6 +237,9 @@ module Duel
 
     # Sets a setting, a number of processes not fitted to memory.
     def set: (Settings settings, Symbol name, Float | Integer value) -> void
+
+    # What --help says first.
+    def usage: () -> String
 
     def parser: (Settings settings) -> OptionParser
   end

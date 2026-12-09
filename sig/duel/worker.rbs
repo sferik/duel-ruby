@@ -89,7 +89,7 @@ module Duel
     # isn't positive counts as the least positive one.
     def self.geometric_mean: (Array[Metric::value] values) -> Metric::value
 
-    # One sample of a rank's pair with cases, of each case's: each timed
+    # One sample of a benchmark with cases, of each case's: each timed
     # metric's geometric mean, the counts and heap of them all, and what
     # metrics said of each, by the case's name (of +names+).
     def self.mean_of: (Array[sampled] each, Array[String] names) -> sampled
@@ -97,7 +97,7 @@ module Duel
     # What metrics said of each case's sample, by measure, after its name.
     def self.case_details: (Array[sampled] each, Array[String] names) -> Hash[String, String]
 
-    # A sample of +harness+'s benchmark, of its case's, for a rank's pair
+    # A sample of +harness+'s benchmark, of its case's, for a benchmark
     # with cases.
     def sampled: (Harness harness, Integer n, bool count, Integer runs) -> sampled
 

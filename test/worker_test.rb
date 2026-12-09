@@ -251,9 +251,8 @@ class WorkerTest < DuelTest
       define_method(:details) { "#{times.size} left" }
     end
     inputs = []
-    rank = {"name" => "r", "earlier" => "a", "later" => "b", "limit" => nil, "cpu" => "thread", "cases" => %w[small large]}
-    Duel.benchmarks["r: a before b"] = Duel::Definition.new("r: a before b", Duel::RANK_JUDGE, __FILE__, proc { |_, input| (inputs << input) && (Calls.calls += 1) }, {},
-      nil, {"rank" => rank}, :a, %w[x y], :thread)
+    Duel.benchmarks["r: a before b"] = Duel::Definition.new("r: a before b", %i[timed], __FILE__, proc { |_, input| (inputs << input) && (Calls.calls += 1) }, {},
+      nil, {}, :a, {"small" => "x", "large" => "y"}, :thread, true)
     worker = Duel::Worker.new([fake, Calls])
     worker.handle("op" => "setup", "name" => "r: a before b")
     inputs.clear
@@ -504,20 +503,23 @@ end
 class WorkerHooksTest < DuelTest
   cover "Duel::Worker*"
 
-  # A worker of `duel rank` loads the ranks' files, and no others, and a
-  # worker of `duel` the benchmarks' (see Config#ranks): a helper that
-  # clashes, in a rank's file alone, fails only the first.
+  # A worker of a plugin's kind of run loads its files, and no others,
+  # and a worker of `duel` the benchmarks' (see Config#files): a helper
+  # that clashes, in a file of the plugin's kind alone, fails only the
+  # first.
   def test_main_loads_the_files_of_its_kind
-    root = project(File.join(tmpdir, "ranked"))
-    File.write(File.join(root, "duel", "clash_rank.rb"), "def untimed = :mine\n")
-    error = with_env(Duel::MODE => "rank") { assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) } }
+    root = project(File.join(tmpdir, "checked"))
+    config = File.join(root, ".duel.rb")
+    File.write(config, %(Duel.configure { |c| c.mode(:check, files: "duel/**/*_check.rb") }\n))
+    File.write(File.join(root, "duel", "clash_check.rb"), "def untimed = :mine\n")
+    error = with_env(Duel::MODE => "check") { assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock"), config) } }
 
-    assert_match(/clash_rank\.rb:1: a helper can't be named untimed/, error.message)
+    assert_match(/clash_check\.rb:1: a helper can't be named untimed/, error.message)
     assert_empty Duel.benchmarks, "not the benchmarks' file"
     Object.send(:remove_method, :untimed)
-    File.write(File.join(root, "duel", "clash_rank.rb"), "raise 'loaded'\n")
+    File.write(File.join(root, "duel", "clash_check.rb"), "raise 'loaded'\n")
     File.write(File.join(root, "duel", "sample_duel.rb"), "def untimed = :mine\n")
-    error = assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock")) }
+    error = assert_raises(Duel::Error) { Duel::Worker.main(root, root, File.join(short_tmpdir, "c.sock"), config) }
 
     assert_match(/sample_duel\.rb:1: a helper can't be named untimed/, error.message)
   ensure

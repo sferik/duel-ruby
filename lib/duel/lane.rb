@@ -39,7 +39,7 @@ module Duel
     # until the run is over, as the garbage collector is held off.
     HEAP_CAP = 64 << 20
     # The most CPU time (or a plugin's timed metric's equivalent) a run of
-    # a sample of cases (see DSL#duel_rank) takes, every case's, where its
+    # a sample of cases (see DSL#duel's cases:) takes, every case's, where its
     # quickest case would have it take more (see Lane#most_for_cases).
     CASES_SAMPLE_NS = 1e9
     # Pairs are taken in rounds of STEP until the verdict is clear (a
@@ -666,9 +666,9 @@ module Duel
     # Fails a sample of cases (see Worker.mean_of) whose quickest case is
     # below CPU time's floors in +floors+ where its geometric mean isn't:
     # its other cases hold it to +n+ iterations (see #most_for_cases and
-    # #most_iterations), too few to time its quickest. Left unjudged, a
-    # rank's pair would pass as not timed (see Ranking.verdict), whichever
-    # entry is faster.
+    # #most_iterations), too few to time its quickest. Left unjudged, it
+    # would pass as not timed, as duel-rank's pair would, whichever entry
+    # is faster.
     def timeable!(floors, n)
       # (A sample without cases, below them, is below them by its mean: it
       # has no other.)
@@ -715,8 +715,8 @@ module Duel
     # timed metric that sizes samples (CPU time does), found while warming
     # up (twice in a row: a cold run may look like enough), and that
     # allocate no more than HEAP_CAP a run on the version that allocates
-    # more. Both versions run as many iterations, and in a rank they're
-    # different code (see DSL#duel_rank): one may take or allocate many
+    # more. Both versions run as many iterations, and given entries
+    # they're different code (see DSL#duel's entry:): one may take or allocate many
     # times what the other does. A sample of cases takes no longer than
     # #most_for_cases allows.
     def calibrate(name, target, n)

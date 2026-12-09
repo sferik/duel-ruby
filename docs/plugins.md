@@ -257,13 +257,59 @@ file is there to require, `duel NAME` fails as an argument that `duel`
 doesn't take. A file that's there but registers no command `NAME`
 fails, saying so.
 
-`duel rank` is a command registered this way, in the `duel` gem. It
-runs as `duel` does, with its options, `.duel.rb`, the project's lock
-and its reports, by building on Duel's own command line, which isn't
-yet an interface for a gem to build on.
+A command that runs as `duel` does, with its options, `.duel.rb`, the
+project's lock and its reports, as duel-rank's `duel rank` does,
+subclasses `Duel::CLI`. Its `run` calls `execute`, which parses the
+options, loads `.duel.rb`, and calls `perform(config, settings)`
+holding the project's lock, which returns the exit status. It
+overrides what it does its own way:
+
+- `usage`: what `--help` says first.
+- `settle(settings)`: the settings, parsed, as the command takes them.
+  Raise `OptionParser::InvalidOption` for an option it doesn't take.
+- `left_out_variables`: the `DUEL_*` variables it leaves out,
+  unchecked, which a job that runs `duel` too may set.
+- `perform(config, settings)`: what it does. `out` is where it prints,
+  `publish(markdown, json)` writes its reports (see below), and
+  `Duel::Baseline.build(config, dir, "the tree")` builds a tree as
+  `duel` builds the candidate.
+- `verb`: what it does, as the report of a run that couldn't says it
+  (`"compare"`).
+- `note(status, exit, message, settings)`: the JSON report of a run
+  that didn't `perform`.
+- `outputs(status)`: the step outputs it sets. A command that comments
+  on nothing sets none, so it leaves a `duel` run's in the same job
+  alone.
+
+```ruby
+# lib/duel/command/check.rb
+module Duel
+  module Command
+    class Check < Duel::CLI
+      Duel.command("check", self)
+
+      def run = execute
+
+      private
+
+      def usage = "Usage: duel check [options]\n\n"
+
+      def perform(config, settings)
+        out.puts "checking #{config.root}"
+        0
+      end
+
+      def verb = "check"
+
+      def outputs(_status)
+      end
+    end
+  end
+end
+```
 
 A command's reports can read as Duel's do with `Duel::Report`, which
-`duel` and `duel rank` build theirs on. In Markdown, `Report.code(text)`
+`duel` and duel-rank's `duel rank` build theirs on. In Markdown, `Report.code(text)`
 sets text as code, `Report.escape(text)` keeps Markdown from reading
 anything into it, `Report.cell(text)` keeps it in its table cell (on one
 line, its pipes escaped, before `code`), `Report.block(text)` fences it,
@@ -289,10 +335,10 @@ Duel::Report.publish(markdown, json, markdown_path: @markdown, json_path: @json,
 
 ## Add a kind of run
 
-`duel` and `duel rank` are two kinds of run, each with files of its
-own: `duel` loads the files of benchmarks, and `duel rank` the files
-of ranks, and neither loads the other's. A kind of run is named by its
-mode, a Symbol: `:duel` and `:rank` are Duel's. A plugin declares its
+`duel` and duel-rank's `duel rank` are two kinds of run, each with
+files of its own: `duel` loads the files of benchmarks, and `duel rank`
+the files of ranks, and neither loads the other's. A kind of run is
+named by its mode, a Symbol: `:duel` is Duel's. A plugin declares its
 own in `configure`, with the files its workers load by default, which
 `.duel.rb` can change with `c.files`, before or after `c.use`:
 
@@ -325,9 +371,9 @@ Each worker knows its kind of run, `Duel.mode`, and its side,
 `Duel.side`: `"head"` for the candidate, and `"base"` for the
 baseline. Outside a worker, as in a plugin's tests, the mode is
 `:duel` and the side is `nil`. A kind of run that measures one tree
-uses the side to run something else on each: `duel rank` runs each
-pair's earlier entry on the head's side and its later entry on the
-base's. A DSL method for a kind of run calls `Duel::DSL.only_in`
+uses the side to run something else on each: duel-rank's `duel rank`
+runs each pair's earlier entry on the head's side and its later entry
+on the base's. A DSL method for a kind of run calls `Duel::DSL.only_in`
 first, so that a definition in another kind's files fails, saying
 where it goes:
 
@@ -360,9 +406,28 @@ module DSL
 end
 ```
 
-`duel_rank` works this way: each of its pairs has the rank it's a pair
-of in its `meta`, under `"rank"`, and it records each rank, with what
-its `skip:` left out, under `"ranks"`.
+duel-rank's `duel_rank` works this way: each of its pairs has the rank
+it's a pair of in its `meta`, under `"rank"`, and it records each rank,
+with what its `skip:` left out, under `"ranks"`.
+
+`duel` takes three more options for a kind of run's benchmarks.
+`entry:` is what this side runs, which the block is given first, as
+each of duel-rank's pairs is given the entry its side runs. `cases:`, a
+Hash of inputs by name (or a list of them), runs every case in each
+sample, the block given the case's input (after the entry, where it has
+one), and judges the benchmark by the geometric mean of its cases'
+timings, so that each case counts as much as another. A sample of cases
+is sized so that its quickest case alone takes long enough to measure.
+Each of its timed metrics has its quickest case's too, as `"least"`,
+its slowest's, as `"longest"`, and every case's together, as
+`"total"`. And `cpu:` says whose CPU time it takes: the benchmark
+thread's (`:thread`) or the whole process's (`:process`):
+
+```ruby
+duel(pair, mode: :rank, judge: :timed, entry: backend, cases: {"small" => small, "big" => big}, cpu: :thread) do |backend, input|
+  MyLib.parse(input, backend: backend)
+end
+```
 
 Once both versions have measured a benchmark, a `Duel::Judging` judges
 it. `duel`'s, `Duel::Judging::DUEL`, judges every timed metric that
@@ -428,8 +493,8 @@ end
 result.meta # => {"check" => {"baseline" => [{"nodes" => 412}, ...], "candidate" => [...]}}
 ```
 
-A kind of run's runner is a `Duel::Runner` of its own, as `duel
-rank`'s is (`Duel::Ranking`). Make one with `new(config, settings,
+A kind of run's runner is a `Duel::Runner` of its own, as duel-rank's
+`duel rank`'s is (`Duel::Rank::Ranking`). Make one with `new(config, settings,
 base_root, out:)`. `run` measures every benchmark of its kind and
 returns their Results, and `passed?(results)` says whether they
 passed. It overrides what it does its own way, and Duel's are the
@@ -442,13 +507,31 @@ default:
   as `c.ruby` does, over the run's, and add to its environment:
   `Duel::Side.new("baseline", root, "/opt/rubies/3.4/bin/ruby",
   {"MY_FLAG" => "1"})`. Duel's are the baseline's tree (`base_root`)
-  and the candidate's. `duel rank` gives one tree to both.
+  and the candidate's. `duel rank` gives one tree to both, as
+`base_root` and `--candidate`'s.
 - `judging`: its `Duel::Judging`. `duel rank` gives
-  `Duel::Ranking::Judging`.
+  `Duel::Rank::Ranking::Judging`.
 - `measuring`: its `Duel::Measuring`.
+- `announce(names)`: what it says as it starts, of the benchmarks it
+  measures, by name. `duel`'s says what it compares.
+- `conclude(results, names)`: what it does with the results once it
+  has confirmed what looked worse, before it reports. `duel`'s judges
+  them across the board, profiles what regressed, and measures again
+  what looked faster.
+- `report(results, seconds)`, `line(result)` and `explanation(result)`:
+  its report, a measurement's line, and what it says of a regression.
+- `kind` (`"benchmark"`), `suspected(count)` and `more_times`: its
+  words, for what it measures and what it measures again.
 
-The rest of `Duel::Runner` isn't yet an interface for a gem to build
-on.
+It builds them on `config`, `settings` (a `Duel::Settings`) and `out`,
+and once it starts measuring, `benchmarks` (what the workers said of
+each, by name, with its `"meta"`) and `records` (what DSL methods
+recorded, by key: see `Duel.record`). `width` is the width of a line's
+name, `interval_over` says what an interval is over, `amount(value, n,
+measured)` says an amount an iteration, `cut_short` and
+`cut_short_note` say what a run cut short at its time limit left
+undone, and `Duel::Runner.count(number, noun)` counts. The rest of
+`Duel::Runner` isn't yet an interface for a gem to build on.
 
 ## Run code around every benchmark
 

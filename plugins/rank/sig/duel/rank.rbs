@@ -1,0 +1,66 @@
+module Duel
+  # Ranks alternatives in one version: `duel rank` fails where a later
+  # entry of a rank (duel_rank) is faster than an earlier one.
+  module Rank
+    VERSION: String
+
+    # The files of ranks, unless .duel.rb says.
+    FILES: String
+
+    # What a rank's pairs are judged on: their timings alone.
+    JUDGE: Array[judged]
+
+    # The rank a pair is of: its name, its two entries' names, its limit,
+    # if it gives one, whose CPU time it's judged on ("thread" or
+    # "process"), and its cases' names, if it has cases.
+    type rank = { "name" => String, "earlier" => String, "later" => String, "limit" => Float?, "cpu" => String, "cases" => Array[String]? }
+
+    # A rank, as duel_rank records it (Duel.record("ranks")): its
+    # entries' names, in order, and why each one left out was.
+    type ranked = { "order" => Array[String], "left_out" => Hash[String, String] }
+
+    # Configures Duel for the plugin: the kind of run of `duel rank`.
+    def self.configure: (Config config) -> Symbol
+
+    # The DSL method of files of ranks.
+    module DSL : Object, Duel::DSL
+      # Defines a rank, in a file of ranks: its entries, fastest first
+      # (those +skip+ leaves out aside), each run by the block, given it
+      # (and each of +cases+' inputs, and with a parameter more, how many
+      # iterations to do). `duel rank` fails if a later entry is faster
+      # than an earlier one, by more than +limit+ (CPU time's, by
+      # default), on +cpu+'s CPU time (the benchmark thread's, or the
+      # process's).
+      def duel_rank: (String name, order: Array[untyped], ?skip: _Skip?, ?cases: Definition::cases?,
+                      ?limit: Float | Integer | nil, ?cpu: :thread | :process, **hook hooks) { (untyped entry, ?untyped input, ?Integer n) [self: Context] -> void } -> void
+
+      # What a rank's skip: is: given an entry, why it's left out, or nil.
+      interface _Skip
+        def call: (untyped entry) -> String?
+      end
+
+      # Each pair of a rank's entries, by its name: fails where two would
+      # have one.
+      # @api private
+      def self.pairs: (String name, Array[untyped] kept) -> Hash[String, [untyped, untyped]]
+
+      # Fails unless a rank's order, skip, cases, limit, CPU time, hooks
+      # and block are ones it takes.
+      # @api private
+      def self.check: (String name, untyped order, untyped skip, untyped cases, untyped limit, untyped cpu, Hash[Symbol, untyped] hooks,
+                       (^(?) [self: Context] -> untyped)? body) -> void
+
+      # Fails unless a rank's cases are ones it takes.
+      # @api private
+      def self.check_cases: (String name, untyped cases) -> void
+
+      # Fails unless a rank's block takes what it's given.
+      # @api private
+      def self.check_body: (String name, untyped cases, Hash[Symbol, untyped] hooks, (^(?) [self: Context] -> untyped)? body) -> void
+
+      # The names in +names+ more than once.
+      # @api private
+      def self.twice: (Array[String] names) -> Array[String]
+    end
+  end
+end

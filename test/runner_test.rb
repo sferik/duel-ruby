@@ -33,6 +33,29 @@ class RunnerTest < DuelTest
     assert_equal %w[41.5MB 0.0MB 1024.0MB], [43_515_904, 0, 1 << 30].map { |bytes| Duel::Runner.mb(bytes) }
   end
 
+  # A kind of run's runner (see Duel::Runner) says what it measures, and
+  # concludes, its own way, and learns what the workers said of each
+  # benchmark and what their DSL methods recorded. One that judges
+  # nothing across the board has nothing regressed there.
+  def test_a_kind_of_runs_runner
+    kind = Class.new(Duel::Runner) do
+      def announce(names) = out.puts("Checking #{names.join(", ")} (#{settings.jobs} at a time, in #{config.root})")
+
+      def conclude(results, names) = out.puts("Concluded #{results.size} of #{names.size}")
+    end
+    with_fake_workers do |workers|
+      workers.benchmark("a", meta: {"check" => {"limit" => 2}})
+      workers.records = {"checks" => {"b" => {"skipped" => "why"}}}
+      runner = kind.new(Duel::Config.new(candidate), settings, File.join(tmpdir, "base"), out: (out = StringIO.new))
+      results = elsewhere { runner.run }
+
+      assert_equal ["Checking a (1 at a time, in #{candidate})", "Concluded 1 of 1"], out.string.lines(chomp: true).values_at(0, 2)
+      assert_equal({"check" => {"limit" => 2}}, runner.benchmarks.fetch("a").fetch("meta"))
+      assert_equal({"checks" => {"b" => {"skipped" => "why"}}}, runner.records)
+      assert_equal [{}, true], [runner.across, runner.passed?(results)]
+    end
+  end
+
   def test_a_run
     with_fake_workers do |workers|
       workers.benchmark("a")
