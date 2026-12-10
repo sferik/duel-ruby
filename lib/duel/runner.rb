@@ -348,6 +348,7 @@ module Duel
         check_gc(side)
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
+        check_gc(side)
         side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
         [name, side]
       end
@@ -355,7 +356,9 @@ module Duel
 
     # Fails where Config#gc turns the collector off and +side+'s Ruby
     # can't (TruffleRuby), or its JRUBY_OPTS choose another collector
-    # (see Rubies.worker_environment), before anything of it starts.
+    # (see Rubies.worker_environment): before anything of it starts, and
+    # again once its prepares (c.prepare(:version)), which may set
+    # JRUBY_OPTS, have, before any worker of it does.
     def check_gc(side)
       if @config.gc == :off && side.engine == "truffleruby"
         raise Error, "c.gc = :off: the #{side.name}'s Ruby (#{side.ruby}) is TruffleRuby, whose collector can't be turned off: " \

@@ -434,10 +434,18 @@ allocate little. A worker that runs out of heap ends, and the benchmark
 it was running fails, saying so. Give the JVM a heap large enough with
 `-J-Xmx` in `JRUBY_OPTS` (by default it's a quarter of the machine's
 memory, which on a CI runner may be under 2 GB), or choose another
-`c.gc`. `JRUBY_OPTS` that choose another collector fail with `:off`
-before anything starts, as the JVM won't start with two. The workers
-that measure a benchmark's peak memory always collect, as a peak
-measured without collecting would be every byte allocated.
+`c.gc`. `JRUBY_OPTS` that choose another collector fail with `:off`,
+as the JVM won't start with two: before anything starts where the
+environment sets them, and before any worker starts where a
+`c.prepare(:version)` block does (where a `c.prepare(:worker)` block
+does, before that worker starts). The workers that measure a
+benchmark's peak memory always collect, as a peak measured without
+collecting would be every byte allocated.
+
+Set `c.gc` the same way on every Ruby. The runner chooses each JRuby
+worker's collector from `c.gc` as its own Ruby reads it, so on a
+runner on CRuby, `c.gc = :off if RUBY_ENGINE == "jruby"` leaves
+JRuby's workers collecting.
 
 ## Add your own metrics
 

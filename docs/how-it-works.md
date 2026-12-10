@@ -348,11 +348,12 @@ of a few percent unsettled there, where it would find it on CRuby. It
 doesn't fail identical code on that noise: an interval over the pairs
 would be narrower, but it would often leave out 1 for identical code.
 The options come after any in `JRUBY_OPTS`, and Duel doesn't add the
-serial collector where `JRUBY_OPTS` chooses another. With `c.gc = :off`,
-it adds the Epsilon collector instead, which never collects (see
-[Choose when garbage is collected](configuration.md#choose-when-garbage-is-collected)). The processes a
-process benchmark starts don't get them, as their boot is what's
-measured.
+serial collector where `JRUBY_OPTS` chooses another. With
+`c.gc = :off`, it adds the Epsilon collector instead, which never
+collects (see [Choose when garbage is
+collected](configuration.md#choose-when-garbage-is-collected)). The
+processes a process benchmark starts don't get them, as their boot is
+what's measured.
 
 Their workers are big JVMs, and their compilers keep other CPUs busy,
 so Duel starts eight workers of each version rather than twelve, and

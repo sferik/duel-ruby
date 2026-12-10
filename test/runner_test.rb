@@ -668,7 +668,7 @@ class RunnerTest < DuelTest
     config.gc = :off
     runner = Duel::Runner.new(config, settings, "base", out: StringIO.new)
     runner.instance_variable_set(:@dir, tmpdir)
-    config.ruby = fake_command(File.join(tmpdir, "jruby"), "printf jruby")
+    jruby = config.ruby = fake_command(File.join(tmpdir, "jruby"), "printf jruby")
 
     assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
     prepared = []
@@ -686,6 +686,13 @@ class RunnerTest < DuelTest
     config.gc = :anytime
 
     assert_equal %w[truffleruby truffleruby], runner.send(:prepare).values.map(&:engine)
+    config.gc = :off
+    config.ruby = jruby
+    config.prepare(:version) { {"JRUBY_OPTS" => "-J-XX:+UseZGC"} }
+    error = assert_raises(Duel::Error) { runner.send(:prepare) }
+
+    assert_equal "c.gc = :off runs JRuby's workers with the Epsilon collector, and JRUBY_OPTS chooses another (-J-XX:+UseZGC): " \
+      "take it out", error.message, "a version's prepares set, before any worker starts"
   end
 
   def test_each_versions_ruby_as_the_settings_say
