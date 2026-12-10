@@ -95,7 +95,8 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/redis.zip" https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip
           echo "af16df340525b431e9ec8dabfd625d5e7a233f82805b5418819904ea909c447f  $RUNNER_TEMP/redis.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/redis.zip" -d "$RUNNER_TEMP/redis"
+          # (PowerShell's Expand-Archive: some Windows runners have no unzip.)
+          pwsh -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$RUNNER_TEMP/redis.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/redis")'"
           server=$(find "$RUNNER_TEMP/redis" -name redis-server.exe | head -1)
           cygpath -w "$(dirname "$server")" >> "$GITHUB_PATH"
       - if: matrix.plugin == 'memcached' && runner.os == 'Windows'
