@@ -85,16 +85,16 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby-version }}
           bundler-cache: true
-      # (On Windows, in one process, each test named as it runs, so that
-      # one that hangs shows which. Elsewhere, the skipped tests are
-      # named, as what a system can't measure shows there.)
+      # (On Windows, each test named as it runs, in whichever process runs
+      # it, so that one that hangs shows which. Elsewhere, the skipped
+      # tests are named, as what a system can't measure shows there.)
       - name: Run tests
         env:
           COVERAGE: "false"
           TESTOPTS: ${{ matrix.os == 'windows-latest' && '-v' || '--show-skips' }}
           # JRuby's --dev starts each process faster, and the tests start many
           JRUBY_OPTS: ${{ startsWith(matrix.ruby-version, 'jruby') && '--dev' || '' }}
-        run: bundle exec rake ${{ matrix.os == 'windows-latest' && 'test' || 'test:parallel' }}
+        run: bundle exec rake test:parallel
 
   coverage:
     name: Coverage (100% line, branch and method)
