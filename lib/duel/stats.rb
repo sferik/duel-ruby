@@ -17,14 +17,16 @@ module Duel
       # The least k whose P(Binomial(n, 1/2) <= k) exceeds the tail, its
       # terms each found from the last (C(n, k + 1) = C(n, k) * (n - k) /
       # (k + 1), exactly), so that a thousand benchmarks across the board
-      # take a thousand steps, not a billion.
+      # take a thousand steps, not a billion. Each step compares the sum
+      # with the tail's share of 2**n, found once and exactly, rather than
+      # divide the sum by 2**n: an n-bit division each step took JRuby
+      # half a minute at n = 10,000.
       def median_ranks(n, confidence)
-        tail = (1 - confidence) / 2
-        whole = 2**n
+        bound = (1 - confidence).to_r / 2 * 2**n
         k = 0
         term = cumulative = 1
-        # (It ends: at k = n, cumulative is the whole.)
-        until cumulative.fdiv(whole) > tail
+        # (It ends: at k = n, cumulative is 2**n.)
+        until cumulative > bound
           term = term * (n - k) / (k + 1)
           k += 1
           cumulative += term

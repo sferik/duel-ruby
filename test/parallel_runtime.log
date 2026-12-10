@@ -22,7 +22,7 @@ test/resource_test.rb:21.22
 test/result_test.rb:0.02
 test/rubies_test.rb:1.06
 test/runner_test.rb:0.28
-test/stats_test.rb:26.63
+test/stats_test.rb:1.65
 test/summary_test.rb:0.27
 test/testing_test.rb:21.02
 test/worker_process_test.rb:1.24
