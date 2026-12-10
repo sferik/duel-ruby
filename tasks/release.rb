@@ -91,7 +91,7 @@ module Release
       check_pins(root, version) +
       components.flat_map { |component| check_changelog(root, component, version, date) } +
       check_git(root, components, version) +
-      Dir.mktmpdir("release") { |dir| components.flat_map { |component| check_build(root, component, components, version, dir) } }
+      Dir.mktmpdir("release") { |dir| check_builds(root, components, version, dir) }
     [version, problems]
   end
 
@@ -153,6 +153,14 @@ module Release
       *(tags & local_tags).map { |tag| "the tag #{tag} exists already here" },
       *tags.select { |tag| refs.key?("refs/tags/#{tag}") }.map { |tag| "the tag #{tag} exists already on #{REMOTE}" }
     ].compact
+  end
+
+  # Builds every component's gem in +dir+ at once, each with a gem
+  # process of its own, and checks them (see #check_build), in the
+  # components' order. (One at a time, a release waited on each Ruby to
+  # start: on JRuby on Windows, some five seconds each.)
+  def check_builds(root, components, version, dir)
+    components.map { |component| Thread.new { check_build(root, component, components, version, dir) } }.flat_map(&:value)
   end
 
   # Builds +component+'s gem in +dir+, and checks it: what it's named and
