@@ -261,14 +261,14 @@ every plugin's tests when Duel's code changes instead.
 
 ## Releasing
 
-Duel and its plugins are released together, all nine gems at one
+Duel and its plugins are released together, all ten gems at one
 version. Prepare the release in one command:
 
 ```sh
 bundle exec rake "release:bump[0.2.0]"    # RELEASE_DATE=2026-11-02 for a date other than today
 ```
 
-It sets the version in all nine version files, and in each changelog
+It sets the version in all ten version files, and in each changelog
 moves what's under `[Unreleased]` into a new section dated today (a
 gem with no entries gets a line saying it had no changes of its own),
 and links it at the bottom. A plugin's requirement of Duel (or of
@@ -279,7 +279,11 @@ exactly the release they're from, in `docs/ci.md`, with its copies of
 what `duel init` writes and its calls of those workflows, and in
 `docs/json.md`'s example report. It only loosens a requirement: to
 raise one, where a plugin needs what's new in Duel's release, change
-its gemspec yourself. Review the changes, commit and push them to main,
+its gemspec yourself. A plugin's first release is the exception: its
+changelog's `[Unreleased]` link can't compare with a release yet (it
+links the plugin's commits, say), so the bump links its tag instead,
+and it requires the release it's made with (`~> 0.2.0`), since it may
+use what's new in it. Review the changes, commit and push them to main,
 then:
 
 ```sh
@@ -309,7 +313,7 @@ The dry run stops there. `rake release:all` asks before it goes on
 tag for each gem on HEAD and pushes them to origin. It pushes each tag
 on its own, since GitHub runs no workflow for the tags of a push of
 more than three. Each tag runs the push workflow for its gem, as below,
-so the nine gems are built, signed and pushed in parallel.
+so the ten gems are built, signed and pushed in parallel.
 
 A single gem can still be released on its own. For Duel, update its
 version (`lib/duel/version.rb`) and its changelog (a dated heading for
@@ -333,6 +337,13 @@ its own `--base last-release` finds them (`c.release_tags` in its
 `.duel.rb`). The tag runs the plugins' push workflow
 (`.github/workflows/plugin-push.yml`), which does for the plugin what
 the push workflow does for Duel.
+
+A new plugin's gem isn't on RubyGems.org yet, so nothing there trusts
+the plugins' push workflow to push it. Before its first release, add a
+pending trusted publisher for it on RubyGems.org: the gem's name
+(`duel-rank`, say), the repository `sferik/duel-ruby`, the workflow
+`plugin-push.yml` and the environment `rubygems.org`. Without one, its
+tag's push fails, and the other gems go out without it.
 
 ## License
 

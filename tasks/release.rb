@@ -27,6 +27,10 @@ module Release
   UNRELEASED = "Unreleased"
   # A changelog's link to what's changed since the last release.
   UNRELEASED_LINK = %r{^\[Unreleased\]: (?<base>\S+)/compare/(?<from>\S+)\.\.\.HEAD$}
+  # The link of a gem that's never been released: to anything of its
+  # repository's but a comparison (its commits, say), as there's no
+  # release to compare with yet.
+  FIRST_LINK = %r{^\[Unreleased\]: (?<base>https://github\.com/[\w.-]+/[\w.-]+)/(?!compare/)\S*$}
   # What a changelog says of a release with nothing of its own in it.
   NO_CHANGES = "No changes of its own: released in step with the other Duel gems."
   # The files that pin Duel's version: the reusable workflows, which
@@ -245,10 +249,11 @@ module Release
     raise ArgumentError, "Can't bump to #{version}:\n#{problems.map { |problem| "  - #{problem}" }.join("\n")}" unless problems.empty?
 
     changed = current.flat_map do |component, previous|
+      first = first_release?(root, component)
       [
         rewrite(root, component.version_file) { |text| text.sub(VERSION_LINE) { "#{$1}#{version}#{$3}" } },
         rewrite(root, component.changelog) { |text| bump_changelog(text, component, previous, version, date) },
-        rewrite(root, component.gemspec) { |text| loosen(text, components, version) }
+        rewrite(root, component.gemspec) { |text| first ? require_release(text, components, version) : loosen(text, components, version) }
       ]
     end
     (changed + pinned(root).map { |path| rewrite(root, path) { |text| text.gsub(PIN, version) } }).compact
@@ -260,10 +265,32 @@ module Release
     text = text.sub(section_pattern(UNRELEASED)) do
       "## [#{UNRELEASED}]\n\n## [#{version}] - #{date}\n\n#{entries}\n\n"
     end
-    text.sub(UNRELEASED_LINK) do
+    text = text.sub(UNRELEASED_LINK) do
       base = $~[:base]
       "[#{UNRELEASED}]: #{base}/compare/#{component.tag(version)}...HEAD\n" \
         "[#{version}]: #{base}/compare/#{component.tag(previous)}...#{component.tag(version)}"
+    end
+    # (A first release links its tag: there's no earlier one to compare.)
+    text.sub(FIRST_LINK) do
+      base = $~[:base]
+      "[#{UNRELEASED}]: #{base}/compare/#{component.tag(version)}...HEAD\n" \
+        "[#{version}]: #{base}/releases/tag/#{component.tag(version)}"
+    end
+  end
+
+  # Whether +component+ has never been released: its changelog's
+  # [Unreleased] link is a FIRST_LINK.
+  def first_release?(root, component) = File.read(File.join(root, component.changelog)).match?(FIRST_LINK)
+
+  # A gem's first release requires the release of the other gems it's
+  # released with (~> 0.2.0), however loosely its gemspec did: it was
+  # made against what's in them, which no earlier release may have.
+  def require_release(text, components, version)
+    text.gsub(DEPENDENCY_LINE) do
+      prefix, name, suffix = $1, $2, $4
+      next $& unless components.any? { |component| component.name == name }
+
+      "#{prefix}~> #{version}#{suffix}"
     end
   end
 

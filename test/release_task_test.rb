@@ -315,6 +315,44 @@ class ReleaseTaskTest < DuelTest
     assert_equal "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - #{DATE}\n\n- New.\n\n", read("plugins/rails/CHANGELOG.md")
   end
 
+  # A plugin that's never been released links its first release's tag,
+  # and requires the release it's made with, as what it uses may be new
+  # in it.
+  def test_bump_a_plugins_first_release
+    write_gem("duel-rank", "plugins/rank", depends: {"duel" => "~> 0.1", "duel-elsewhere" => ">= 2"})
+    write("plugins/rank/CHANGELOG.md", <<~MARKDOWN)
+      # Changelog
+
+      ## [Unreleased]
+
+      The first release.
+
+      [Unreleased]: https://github.com/sferik/duel-ruby/commits/main/plugins/rank
+    MARKDOWN
+    Release.bump(@root, "0.1.1", date: DATE)
+
+    assert_equal <<~MARKDOWN, read("plugins/rank/CHANGELOG.md")
+      # Changelog
+
+      ## [Unreleased]
+
+      ## [0.1.1] - #{DATE}
+
+      The first release.
+
+      [Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-rank-v0.1.1...HEAD
+      [0.1.1]: https://github.com/sferik/duel-ruby/releases/tag/duel-rank-v0.1.1
+    MARKDOWN
+    assert_includes read("plugins/rank/duel-rank.gemspec"), %(spec.add_dependency "duel", "~> 0.1.1"\n  spec.add_dependency "duel-elsewhere", ">= 2"\n),
+      "a gem from elsewhere as it was"
+    assert_includes read("plugins/redis/duel-redis.gemspec"), %(spec.add_dependency "duel", "~> 0.1"\n), "released before: as it was"
+    assert_includes read("plugins/redis/CHANGELOG.md"), "[0.1.1]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.1.0...duel-redis-v0.1.1\n"
+    commit("Release 0.1.1")
+    git("push", "--quiet", "origin", "main")
+
+    assert_empty Release.check(@root, date: DATE).last
+  end
+
   def test_bump_refuses_what_isnt_a_new_version
     assert_equal %("" isn't a version), assert_raises(ArgumentError) { Release.bump(@root, "", date: DATE) }.message
     assert_equal %("next" isn't a version), assert_raises(ArgumentError) { Release.bump(@root, "next", date: DATE) }.message
