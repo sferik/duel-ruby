@@ -23,11 +23,12 @@ namespace :test do
   # directories (see TestDirs, in test/test_helper.rb). Coverage is off:
   # each process runs only some of the files (`rake test` checks it).
   # TESTOPTS go to each process's tests (--show-skips, say), as `rake
-  # test` takes them.
+  # test` takes them. (parallel_test through this Ruby: on Windows, it's
+  # a .bat, which JRuby can't run by name.)
   desc "Run the tests in several processes at once (PROCESSES=3)"
   task :parallel do
     options = ENV.fetch("TESTOPTS", "").empty? ? [] : ["--test-options", ENV.fetch("TESTOPTS")]
-    sh({"COVERAGE" => "false"}, "parallel_test", "test", "-n", ENV.fetch("PROCESSES", "3"), "--group-by", "runtime",
+    sh({"COVERAGE" => "false"}, RbConfig.ruby, "-S", "parallel_test", "test", "-n", ENV.fetch("PROCESSES", "3"), "--group-by", "runtime",
       "--runtime-log", "test/parallel_runtime.log", *options)
   end
 
@@ -38,7 +39,7 @@ namespace :test do
   task :runtimes do
     log = "tmp/parallel_runtime_test.log"
     rm_f log
-    sh({"COVERAGE" => "false", "RECORD_RUNTIME" => "1"}, "parallel_test", "test", "-n", ENV.fetch("PROCESSES", "3"))
+    sh({"COVERAGE" => "false", "RECORD_RUNTIME" => "1"}, RbConfig.ruby, "-S", "parallel_test", "test", "-n", ENV.fetch("PROCESSES", "3"))
     File.write("test/parallel_runtime.log", File.readlines(log).sort.join)
   end
 end
