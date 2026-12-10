@@ -671,6 +671,13 @@ class RunnerTest < DuelTest
     config.ruby = fake_command(File.join(tmpdir, "jruby"), "printf jruby")
 
     assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
+    prepared = []
+    config.prepare(:version) { |version| (prepared << version.name) && {} }
+    error = with_env("JRUBY_OPTS" => "-J-XX:+UseG1GC") { assert_raises(Duel::Error) { runner.send(:prepare) } }
+
+    assert_equal "c.gc = :off runs JRuby's workers with the Epsilon collector, and JRUBY_OPTS chooses another (-J-XX:+UseG1GC): " \
+      "take it out", error.message
+    assert_empty prepared, "before anything of the version starts"
     config.ruby = truffleruby
     error = assert_raises(Duel::Error) { runner.send(:prepare) }
 

@@ -58,8 +58,15 @@ module Duel
 
     # The JVM's options for a JRuby worker that never collects (c.gc =
     # :off): the Epsilon collector, which only allocates, in place of the
-    # serial one. It's experimental, so it's unlocked first.
-    EPSILON = %w[-J-XX:+UnlockExperimentalVMOptions -J-XX:+UseEpsilonGC].freeze
+    # serial one. It's experimental, so it's unlocked first: the JVM
+    # won't start where it comes before the option that unlocks it.
+    UNLOCK = "-J-XX:+UnlockExperimentalVMOptions"
+    EPSILON = "-J-XX:+UseEpsilonGC"
+
+    # How a JRuby worker that runs out of heap exits. Under the Epsilon
+    # collector, which never frees any, that's a worker that allocated it
+    # all (see WorkerProcess#read).
+    OUT_OF_HEAP = 3
 
     class << self
       # The Ruby (its executable) that +choice+ gives the version +name+d
@@ -93,8 +100,9 @@ module Duel
       # JVM's options in JRUBY_WORKER (+env+'s JRUBY_OPTS, or else
       # +inherited+, the runner's, before them), with the Epsilon
       # collector in place of the serial one where +gc+ (Config#gc) is
-      # :off. JRUBY_OPTS that choose another collector then fail: the JVM
-      # won't start with two.
+      # :off, and the option that unlocks it before every other. JRUBY_OPTS
+      # that choose another collector then fail: the JVM won't start with
+      # two.
       def worker_environment(env, engine, inherited = ENV["JRUBY_OPTS"], gc:)
         return env unless engine == "jruby"
 
@@ -102,10 +110,11 @@ module Duel
         collector = options.grep(GARBAGE_COLLECTOR)
         wanted = JRUBY_WORKER
         if gc == :off
-          other = (collector - EPSILON).first
+          other = (collector - [EPSILON]).first
           raise Error, "c.gc = :off runs JRuby's workers with the Epsilon collector, and JRUBY_OPTS chooses another (#{other}): take it out" if other
 
-          wanted = JRUBY_WORKER.grep_v(GARBAGE_COLLECTOR) + EPSILON
+          options = [UNLOCK, *(options - [UNLOCK])]
+          wanted = JRUBY_WORKER.grep_v(GARBAGE_COLLECTOR) + [EPSILON]
         end
         added = wanted.reject { |option| options.include?(option) || (collector.any? && option.match?(GARBAGE_COLLECTOR)) }
         env.merge("JRUBY_OPTS" => (options + added).join(" "))

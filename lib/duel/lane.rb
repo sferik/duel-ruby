@@ -235,8 +235,8 @@ module Duel
     def firsts = {"baseline" => @bases.first, "candidate" => @candidates.first}
 
     # A worker of +side+, with its own resources, and its version's Ruby
-    # and environment.
-    def spawn(side, index)
+    # and environment, collecting garbage as +gc+ (Config#gc) says.
+    def spawn(side, index, gc: @config.gc)
       version = @sides.fetch(side)
       label = "#{version.label}-#{index + 1}"
       env = Resource.prepare(@config.prepares.fetch(:worker), File.join(@dir, label), label, version.root, env: version.env,
@@ -245,7 +245,7 @@ module Duel
       env = env.merge(Config::NATIVE_COPIES => copies) if copies
       worker = WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
         config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
-        gc: @config.gc)
+        gc: gc)
       keep(@workers, worker)
       check_jit(side, worker, env, version.engine)
       worker
@@ -923,13 +923,17 @@ module Duel
     end
 
     # Yields a worker of +side+ of its own, set up for nothing yet, then
-    # stops it and its resources.
+    # stops it and its resources. It collects garbage as it would with no
+    # c.gc: what it's for is a benchmark's peak memory (see #peak_memory),
+    # which a JRuby worker that never collects (c.gc = :off) would take
+    # for every byte the benchmark allocated, as the collection it asks
+    # for first (see Native::Memory.collect) would do nothing.
     def fresh(side)
       # @type var workers: Integer
       # @type var resources: Integer
       workers = @workers.size
       resources = @resources.size
-      worker = spawn(side, @workers.size)
+      worker = spawn(side, @workers.size, gc: :between_samples)
       yield worker
     ensure
       @workers.pop(@workers.size - workers).each(&:stop)

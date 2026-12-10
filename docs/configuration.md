@@ -427,12 +427,17 @@ end
 | `:anytime` | Whenever the Ruby would, during a sample too, whose CPU time then counts the collection: code that allocates more is slower by what its garbage costs to collect. Samples are noisier, so a small regression takes longer to settle. |
 | `:off` | Never, on JRuby: each worker's JVM runs the Epsilon collector, which allocates and never collects, in place of the serial one. On CRuby, as `:between_samples`, since no collection lands in a sample already. TruffleRuby's collector can't be turned off, so a run on it fails. |
 
-With `:off`, a JRuby worker keeps everything it allocates, for every
-benchmark it runs, and a worker that runs out of heap ends, failing the
-benchmark it was running. Give the JVM a heap large enough with
-`-J-Xmx` in `JRUBY_OPTS`, and keep `:off` for benchmarks that allocate
-little. `JRUBY_OPTS` that choose another collector fail with `:off`, as
-the JVM won't start with two.
+With `:off`, a JRuby worker keeps everything it allocates for its whole
+life: every benchmark it runs, through warm-up (up to a minute) and
+every sample. Duel can't bound that, so `:off` suits benchmarks that
+allocate little. A worker that runs out of heap ends, and the benchmark
+it was running fails, saying so. Give the JVM a heap large enough with
+`-J-Xmx` in `JRUBY_OPTS` (by default it's a quarter of the machine's
+memory, which on a CI runner may be under 2 GB), or choose another
+`c.gc`. `JRUBY_OPTS` that choose another collector fail with `:off`
+before anything starts, as the JVM won't start with two. The workers
+that measure a benchmark's peak memory always collect, as a peak
+measured without collecting would be every byte allocated.
 
 ## Add your own metrics
 

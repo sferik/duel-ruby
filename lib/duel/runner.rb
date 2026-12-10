@@ -354,12 +354,15 @@ module Duel
     end
 
     # Fails where Config#gc turns the collector off and +side+'s Ruby
-    # can't (TruffleRuby: see Rubies::EPSILON for JRuby's).
+    # can't (TruffleRuby), or its JRUBY_OPTS choose another collector
+    # (see Rubies.worker_environment), before anything of it starts.
     def check_gc(side)
-      return unless @config.gc == :off && side.engine == "truffleruby"
+      if @config.gc == :off && side.engine == "truffleruby"
+        raise Error, "c.gc = :off: the #{side.name}'s Ruby (#{side.ruby}) is TruffleRuby, whose collector can't be turned off: " \
+          "set c.gc to :between_samples or :anytime for it"
+      end
 
-      raise Error, "c.gc = :off: the #{side.name}'s Ruby (#{side.ruby}) is TruffleRuby, whose collector can't be turned off: " \
-        "set c.gc to :between_samples or :anytime for it"
+      Rubies.worker_environment(side.env, side.engine, gc: @config.gc)
     end
 
     # What each side of the run measures, by name: "baseline" and

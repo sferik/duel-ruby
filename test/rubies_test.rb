@@ -266,11 +266,14 @@ class RubiesTest < DuelTest
   # collector, not the serial one, and not with another JRUBY_OPTS
   # chooses. Another Ruby's environment is its own.
   def test_worker_environment_without_a_collector
-    epsilon = "-J-XX:+UnlockExperimentalVMOptions -J-XX:+UseEpsilonGC"
+    unlock = "-J-XX:+UnlockExperimentalVMOptions"
+    epsilon = "-J-XX:+UseEpsilonGC"
+    off = ->(opts) { Duel::Rubies.worker_environment({}, "jruby", opts, gc: :off).fetch("JRUBY_OPTS") }
 
-    assert_equal "-J-Xbatch #{epsilon}", Duel::Rubies.worker_environment({}, "jruby", nil, gc: :off).fetch("JRUBY_OPTS")
-    assert_equal "-J-Xmx4g -J-Xbatch #{epsilon}", Duel::Rubies.worker_environment({}, "jruby", "-J-Xmx4g", gc: :off).fetch("JRUBY_OPTS")
-    assert_equal "#{epsilon} -J-Xbatch", Duel::Rubies.worker_environment({}, "jruby", epsilon, gc: :off).fetch("JRUBY_OPTS"), "once each"
+    assert_equal "#{unlock} -J-Xbatch #{epsilon}", off.call(nil)
+    assert_equal "#{unlock} -J-Xmx4g -J-Xbatch #{epsilon}", off.call("-J-Xmx4g")
+    assert_equal "#{unlock} #{epsilon} -J-Xmx8g -J-Xbatch", off.call("#{epsilon} -J-Xmx8g"), "unlocked before it, as the JVM needs"
+    assert_equal "#{unlock} #{epsilon} -J-Xbatch", off.call("#{epsilon} #{unlock}"), "once each"
     assert_equal({"E" => "1"}, Duel::Rubies.worker_environment({"E" => "1"}, "ruby", "-J-XX:+UseG1GC", gc: :off))
     error = assert_raises(Duel::Error) { Duel::Rubies.worker_environment({"JRUBY_OPTS" => "-J-XX:+UseG1GC"}, "jruby", nil, gc: :off) }
 

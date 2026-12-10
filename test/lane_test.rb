@@ -1583,9 +1583,12 @@ class LaneVersionsTest < DuelTest
   def test_workers_collect_as_the_config_says
     config.gc = :off
     with_fake_workers do |workers|
-      lane.stop
+      l = lane
+      l.send(:fresh, "candidate") { nil }
+      l.stop
 
-      assert_equal [:off], workers.made.map { |made| made.last.fetch(:gc) }.uniq
+      assert_equal [:off, :off, :between_samples], workers.made.map { |made| made.last.fetch(:gc) },
+        "but a worker for peak memory, which a JVM that never collects would take for every byte allocated"
     end
   end
 

@@ -419,6 +419,13 @@ module Duel
     # @api private
     def self.quiet_gc = (QUIET_GC.call unless Duel.config.gc == :anytime)
 
+    # How a sample reads what it allocated (see #heap): HEAP, unless the
+    # worker collects whenever its Ruby would (Config#gc :anytime), whose
+    # collections reset part of it (malloc'd bytes), and keep the heap
+    # from piling up anyway: none.
+    # @api private
+    def self.heap = (Duel.config.gc == :anytime) ? NO_HEAP : HEAP
+
     # What a metric learns of the sample: its benchmark (a Definition:
     # name, only, peak_memory) and its iterations.
     attr_reader :benchmark, :n
@@ -461,14 +468,15 @@ module Duel
     # @api private
     def start
       Sample.quiet_gc
-      @heap = -HEAP.call
+      @heap_of = Sample.heap
+      @heap = -@heap_of.call
       @metrics.each { |m| m.start_sample(self) }
     end
 
     # @api private
     def stop
       @metrics.reverse_each { |m| record(m, m.stop_sample) }
-      @heap += HEAP.call
+      @heap += @heap_of.call
       GC.enable
       @metrics.each { |m| explain(m) }
     end

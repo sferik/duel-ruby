@@ -62,6 +62,8 @@ module Duel
     # Where a worker on +ruby+ loads Duel from, ahead of anything else.
     def self.load_path: (String ruby, ?specs: Hash[String, Gem::BasicSpecification]) -> Array[String]
 
+    @gc: Config::gc
+
     def initialize: (String label, String root, String candidate_root, String dir, config_path: String?,
                      env: Hash[String, String?], timeout: Float, ruby: String, engine: String, gc: Config::gc, ?unix: bool) -> void
 
@@ -95,5 +97,14 @@ module Duel
     def hung: (String what) -> bot
 
     def monotonic: () -> Float
+
+    # What writing to a worker that's gone raises, or reading from one.
+    GONE: Array[singleton(SystemCallError)]
+
+    # Fails for a worker that's gone, saying why where that can be told.
+    def exited: () -> bot
+
+    # Why the worker exited, where that can be told, or nil.
+    def why_exited: () -> String?
   end
 end

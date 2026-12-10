@@ -200,6 +200,10 @@ module Duel
     # QUIET_GC, unless the worker collects whenever its Ruby would.
     def self.quiet_gc: () -> void
 
+    # How a sample reads what it allocated: HEAP, unless the worker
+    # collects whenever its Ruby would.
+    def self.heap: () -> ^() -> Integer
+
     @benchmark: Definition
     @n: Integer
     @counting: bool
@@ -211,6 +215,7 @@ module Duel
     @details: Hash[String, String]
     @meta: Hash[String, untyped]?
     @heap: Integer
+    @heap_of: ^() -> Integer
 
     # What a metric learns of the sample: its benchmark and its iterations.
     attr_reader benchmark: Definition

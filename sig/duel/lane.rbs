@@ -100,7 +100,7 @@ module Duel
     # Each version's first worker, by version.
     def firsts: () -> Hash[String, WorkerProcess]
 
-    def spawn: (String side, Integer index) -> WorkerProcess
+    def spawn: (String side, Integer index, ?gc: Config::gc) -> WorkerProcess
 
     # Copies each native extension in +root+'s lib/ to +dir+, returning
     # +dir+, or nil where there's none.

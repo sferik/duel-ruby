@@ -56,6 +56,7 @@ module Duel
       @env = env
       @ruby = ruby
       @engine = engine
+      @gc = gc
       server, control = Control.listen(File.join(dir, "#{label}.sock"), unix: unix)
       # (A nil config_path is left out. And the worker gets no other
       # worker's connection: TruffleRuby's sockets aren't close-on-exec,
@@ -80,8 +81,12 @@ module Duel
     # Sends a request, and returns the reply, or raises Failed with its
     # error.
     def request(op, name, **args)
-      # (By name: +args+ come by keyword, as Symbols.)
-      Message.write(@socket, {"op" => op, "name" => name, **args.transform_keys(&:to_s)})
+      begin
+        # (By name: +args+ come by keyword, as Symbols.)
+        Message.write(@socket, {"op" => op, "name" => name, **args.transform_keys(&:to_s)})
+      rescue *GONE
+        exited
+      end
       reply = read
       raise Failed, "#{@label}: #{reply.fetch("error")}\n  #{reply.fetch("backtrace").join("\n  ")}" if reply.key?("error")
 
@@ -145,9 +150,30 @@ module Duel
       Control.remove(address)
     end
 
+    # What writing to a worker that's gone raises, or reading from one.
+    GONE = [Errno::EPIPE, Errno::ECONNRESET].freeze
+
     def read
       hung("answer") unless @socket.wait_readable(@timeout)
-      Message.read(@socket) or raise Failed, "#{@label} worker exited"
+      Message.read(@socket) or exited
+    rescue *GONE
+      exited
+    end
+
+    # Fails for a worker that's gone, saying why where that can be told.
+    def exited = raise(Failed, "#{@label} worker exited#{why_exited}")
+
+    # Why the worker exited, where that's a JRuby worker that never
+    # collects (c.gc = :off) out of heap, or else nil (as for one
+    # that hasn't ended STOP_WAIT seconds after it closed its connection).
+    def why_exited
+      return unless @gc == :off && @engine == "jruby"
+
+      ended = @child.waiter.join(STOP_WAIT) or return
+      return unless ended.value.exitstatus == Rubies::OUT_OF_HEAP
+
+      ": it ran out of heap, which c.gc = :off never frees: give its JVM more with -J-Xmx in JRUBY_OPTS, or set c.gc to " \
+        ":between_samples"
     end
 
     # Kills a worker that didn't +what+ within the timeout, and fails.

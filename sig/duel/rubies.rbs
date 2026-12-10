@@ -26,8 +26,13 @@ module Duel
     # A JVM option that chooses its garbage collector.
     GARBAGE_COLLECTOR: Regexp
 
-    # The JVM's options for a JRuby worker that never collects.
-    EPSILON: Array[String]
+    # The JVM's options for a JRuby worker that never collects: the one
+    # that unlocks the Epsilon collector, and the one that chooses it.
+    UNLOCK: String
+    EPSILON: String
+
+    # How a JRuby worker that runs out of heap exits.
+    OUT_OF_HEAP: Integer
 
     # The engine of +ruby+ (RUBY_ENGINE).
     def self.engine: (String ruby) -> String

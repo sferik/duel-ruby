@@ -246,6 +246,37 @@ class WorkerProcessTest < DuelTest
     assert_equal "head-1 worker exited", error.message
   end
 
+  # A JRuby worker that never collects (c.gc = :off) and exits as a JVM
+  # out of heap does says so, and what to do. Any other exits as it is.
+  def test_a_worker_out_of_heap
+    exits = ->(status, **options) { worker_process(["sh", "-c", "sleep 0.3; exit #{status}"], **options) { nil } }
+    error = assert_raises(Duel::Failed) { exits.call(3, engine: "jruby", gc: :off).request("setup", "x") }
+
+    assert_equal "head-1 worker exited: it ran out of heap, which c.gc = :off never frees: give its JVM more with -J-Xmx in JRUBY_OPTS, " \
+      "or set c.gc to :between_samples", error.message
+    [[1, {engine: "jruby", gc: :off}], [3, {engine: "jruby"}], [3, {engine: "ruby", gc: :off}]].each do |status, options|
+      error = assert_raises(Duel::Failed) { exits.call(status, **options).request("setup", "x") }
+
+      assert_equal "head-1 worker exited", error.message, [status, options].inspect
+    end
+    gone = exits.call(3, engine: "jruby", gc: :off)
+    [[Duel::Message, :write], [Duel::Message, :read]].each do |mod, method|
+      [Errno::EPIPE, Errno::ECONNRESET].each do |error_class|
+        error = stub(mod, method, ->(*) { raise error_class }) { assert_raises(Duel::Failed) { gone.request("setup", "x") } }
+
+        assert_match(/\Ahead-1 worker exited: it ran out of heap/, error.message, "#{method}: #{error_class}")
+      end
+    end
+    worker = with_constants(Duel::WorkerProcess, STOP_WAIT: 0.1) do
+      worker_process(["sh", "-c", "sleep 2; exit 3"], engine: "jruby", gc: :off) { nil }.tap do |w|
+        error = assert_raises(Duel::Failed) { w.request("setup", "x") }
+
+        assert_equal "head-1 worker exited", error.message, "not ended yet: can't tell"
+      end
+    end
+    worker.stop(wait: 0)
+  end
+
   def test_a_worker_that_doesnt_answer
     worker = worker_process(timeout: 0.2) { sleep }
     error = assert_raises(Duel::Failed) { worker.request("setup", "x") }

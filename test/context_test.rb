@@ -95,16 +95,18 @@ class ContextTest < DuelTest
   # :anytime), a sample neither collects first nor holds the collector
   # off, and nor does a profile's.
   def test_a_sample_where_gc_runs_anytime
-    Duel.config.gc = :anytime
+    Duel.config = Duel::Config.new.tap { |config| config.gc = :anytime }
     held = []
     collect = ->(**) { flunk "collected first" }
-    harness = Duel::Harness.new(definition { held << GC.disable.tap { |was| GC.enable unless was } })
+    harness = Duel::Harness.new(definition { held << GC.disable.tap { |was| GC.enable unless was } && Array.new(1000) { +"x" } })
+    s = sample(harness)
     stub(GC, :start, collect) do
-      harness.run(1, sample(harness))
+      harness.run(1, s)
       harness.run(1, Duel::ProfileSample.new)
     end
 
     assert_equal [false, false], held
+    assert_equal 0, s.heap, "not read: collections reset some of it, and nothing piles up"
   end
 
   def test_a_sample_collects_only_the_young_garbage_first
