@@ -9,6 +9,10 @@ module Duel
     # the median of +n+ samples, or nil when +n+ is too small for one.
     def self.median_ranks: (Integer n, Float confidence) -> [Integer, Integer]?
 
+    # +tail+ times 2**+n+, as a Float while one holds it, or else as the
+    # Integer below it.
+    def self.scaled: (Float tail, Integer n) -> (Float | Integer)
+
     # [low, high] bounds of the +confidence+ interval for the median of
     # +samples+, or nil.
     def self.median_interval: (Array[Float] samples, Float confidence) -> [Float, Float]?

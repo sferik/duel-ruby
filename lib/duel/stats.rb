@@ -18,11 +18,11 @@ module Duel
       # terms each found from the last (C(n, k + 1) = C(n, k) * (n - k) /
       # (k + 1), exactly), so that a thousand benchmarks across the board
       # take a thousand steps, not a billion. Each step compares the sum
-      # with the tail's share of 2**n, found once and exactly, rather than
-      # divide the sum by 2**n: an n-bit division each step took JRuby
+      # with the tail's share of 2**n (see #scaled), found once, rather
+      # than divide the sum by 2**n: an n-bit division each step took JRuby
       # half a minute at n = 10,000.
       def median_ranks(n, confidence)
-        bound = (1 - confidence).to_r / 2 * 2**n
+        bound = scaled((1 - confidence) / 2, n)
         k = 0
         term = cumulative = 1
         # (It ends: at k = n, cumulative is 2**n.)
@@ -33,6 +33,14 @@ module Duel
         end
         [k, n + 1 - k] if k.positive?
       end
+
+      # +tail+ times 2**+n+, for an Integer to be compared with: exactly, as
+      # a Float while one holds it (the fastest to compare), or else as the
+      # Integer below it, which an Integer is greater than just where it's
+      # greater than the product.
+      # mutant:disable -- either bound gives the same ranks at any n, so
+      # only how fast it compares tells them apart
+      def scaled(tail, n) = (n < Float::MAX_EXP) ? Math.ldexp(tail, n) : (tail.to_r * 2**n).floor
 
       # [low, high] bounds of the +confidence+ interval for the median of
       # +samples+, or nil (see #median_ranks).
