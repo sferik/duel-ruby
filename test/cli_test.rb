@@ -332,6 +332,23 @@ class CLITest < DuelTest
     assert_nil cli(env: gitlab.merge("CI_PIPELINE_SOURCE" => "push", "GITLAB_CI" => "")).parse.pushed, "not GitLab CI"
   end
 
+  # On Buildkite: a push's baseline (HEAD~1) and branch (BUILDKITE_BRANCH),
+  # a schedule's baseline and repository (BUILDKITE_PROJECT_SLUG), and a
+  # pull request's target (BUILDKITE_PULL_REQUEST_BASE_BRANCH).
+  def test_on_buildkite
+    bk = {"BUILDKITE" => "true", "BUILDKITE_BRANCH" => "main", "BUILDKITE_PROJECT_SLUG" => "puma/puma",
+          "BUILDKITE_PULL_REQUEST_BASE_BRANCH" => "trunk"}
+    push = cli(env: bk.merge("BUILDKITE_SOURCE" => "webhook", "BUILDKITE_PULL_REQUEST" => "false")).parse
+    pr = cli(env: bk.merge("BUILDKITE_SOURCE" => "webhook", "BUILDKITE_PULL_REQUEST" => "42")).parse
+    schedule = cli(env: bk.merge("BUILDKITE_SOURCE" => "schedule", "BUILDKITE_PULL_REQUEST" => "false")).parse
+
+    assert_equal ["HEAD~1", "main", nil], [push.base, push.pushed, push.target]
+    assert_equal [nil, nil, "origin/trunk"], [pr.base, pr.pushed, pr.target]
+    assert_equal ["last-release", "puma/puma"], [schedule.base, schedule.repository]
+    assert_nil cli(env: bk.merge("BUILDKITE_SOURCE" => "ui", "BUILDKITE_PULL_REQUEST" => "false")).parse.base, "manual UI build"
+    assert_nil cli(env: bk.merge("BUILDKITE_SOURCE" => "webhook", "BUILDKITE" => "")).parse.pushed, "not Buildkite"
+  end
+
   # A baseline that's a directory, by --base (or DUEL_BASE): the last
   # given wins, a ref or a directory.
   def test_a_base_directory

@@ -205,13 +205,13 @@ module Duel
       # (A base given that's the event's is the event's too: the workflows
       # duel init wrote before give DUEL_BASE as the event says.)
       settings.base = event_base unless settings.base || settings.base_dir
-      settings.pushed = variable("GITHUB_REF_NAME", "CI_COMMIT_BRANCH") if pushed? && from_event?(settings)
-      target = variable("GITHUB_BASE_REF", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME")
+      settings.pushed = variable("GITHUB_REF_NAME", "CI_COMMIT_BRANCH", "BUILDKITE_BRANCH") if pushed? && from_event?(settings)
+      target = variable("GITHUB_BASE_REF", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "BUILDKITE_PULL_REQUEST_BASE_BRANCH")
       settings.target = "origin/#{target}" if target && pull_request?
       settings.accepted = variable("DUEL_ACCEPTED")
       # (Where Duel finds what a label accepted since the last release, on
       # a schedule: see Baseline#merged_accepted.)
-      settings.repository = variable("GITHUB_REPOSITORY") if event == "schedule" && !gitlab?
+      settings.repository = variable("GITHUB_REPOSITORY", "BUILDKITE_PROJECT_SLUG") if event == "schedule" && !gitlab?
       settings
     end
 
@@ -335,14 +335,14 @@ module Duel
       run = event #: String
       @passed_anyway = "fail_on"
       passing("only a pull request fails (c.fail_on), so this #{run} passes",
-        "Only a pull request fails (#{Report.code("c.fail_on")}), so this #{run} passes.", gitlab? ? WARNED : 0)
+        "Only a pull request fails (#{Report.code("c.fail_on")}), so this #{run} passes.", plain_warnings? ? WARNED : 0)
     end
 
-    # Passes a run that was slower (or on GitLab CI, warns: +exit+), as
-    # +why+ says, in a warning (on GitHub Actions, an annotation), and as
+    # Passes a run that was slower (or on GitLab CI / Buildkite, warns: +exit+),
+    # as +why+ says, in a warning (on GitHub Actions, an annotation), and as
     # +note+ says in the report.
     def passing(why, note, exit = 0)
-      @out.puts "#{gitlab? ? "duel: " : "::warning::Duel: "}slower, but #{why}"
+      @out.puts "#{plain_warnings? ? "duel: " : "::warning::Duel: "}slower, but #{why}"
       @note = note
       exit
     end
@@ -355,12 +355,12 @@ module Duel
     end
 
     # The pull request's labels: DUEL_LABELS (a JSON array of their names)
-    # on GitHub Actions, or a GitLab merge request's
-    # (CI_MERGE_REQUEST_LABELS, by commas), or none, where neither is
-    # set, or DUEL_LABELS isn't a JSON array.
+    # on GitHub Actions, or comma-separated labels on GitLab CI / Buildkite
+    # (CI_MERGE_REQUEST_LABELS, BUILDKITE_PULL_REQUEST_LABELS), or none,
+    # where neither is set, or DUEL_LABELS isn't a JSON array.
     def labels
       json = variable("DUEL_LABELS")
-      return variable("CI_MERGE_REQUEST_LABELS").to_s.split(",") unless json
+      return variable("CI_MERGE_REQUEST_LABELS", "BUILDKITE_PULL_REQUEST_LABELS").to_s.split(",") unless json
 
       names = JSON.parse(json)
       names.instance_of?(Array) ? names : []
@@ -378,11 +378,11 @@ module Duel
 
     # What a run on CI is for, as GitHub Actions names it
     # (GITHUB_EVENT_NAME): push, pull_request, schedule, say. On GitLab
-    # CI, its pipeline's source (CI_PIPELINE_SOURCE), as GitHub would
-    # name it: a merge request's is pull_request. Outside CI, nil.
+    # CI or Buildkite, mapped to the same event names. Outside CI, nil.
     def event
       github = variable("GITHUB_EVENT_NAME")
       return github if github
+      return buildkite_event if buildkite?
       return unless gitlab?
 
       source = variable("CI_PIPELINE_SOURCE")
@@ -391,6 +391,21 @@ module Duel
 
     # Whether this is a run on GitLab CI.
     def gitlab? = !variable("GITLAB_CI").nil?
+
+    # Whether this is a run on Buildkite.
+    def buildkite? = !variable("BUILDKITE").nil?
+
+    # Whether warnings use plain `duel: ` prefixes and exit status WARNED.
+    def plain_warnings? = gitlab? || buildkite?
+
+    # What a Buildkite build is for, as GitHub Actions names it.
+    def buildkite_event
+      pull = variable("BUILDKITE_PULL_REQUEST")
+      return "pull_request" if pull && pull != "false"
+
+      source = variable("BUILDKITE_SOURCE")
+      (source == "webhook") ? "push" : source
+    end
 
     # Whether this is a run on CI for something other than a pull request
     # (PULL_REQUESTS): a push, say.
@@ -420,7 +435,11 @@ module Duel
     # it targets, as outside CI.
     def event_base
       case event
-      when "push" then gitlab? ? variable("CI_COMMIT_BEFORE_SHA") : event_payload["before"]
+      when "push"
+        if gitlab? then variable("CI_COMMIT_BEFORE_SHA")
+        elsif buildkite? then "HEAD~1"
+        else event_payload["before"]
+        end
       when "merge_group" then event_payload.dig("merge_group", "base_sha")
       when "schedule" then Baseline::LAST_RELEASE
       end

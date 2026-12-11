@@ -975,6 +975,33 @@ class InitTest < DuelTest
     assert_equal "duel/gems/parser/passed", jobs.dig("duel:gems/parser:passed", "resource_group"), "its own, with no colon, which GitLab doesn't take"
   end
 
+  # --buildkite writes a Buildkite pipeline (.buildkite/duel.yml) instead of
+  # GitHub Actions workflows, and supports projects in subdirectories.
+  def test_buildkite
+    gem
+    assert_equal 0, init("--buildkite").run
+    assert_includes @out.string, "  create    .buildkite/duel.yml\n"
+    assert_includes @out.string, "Upload .buildkite/duel.yml from your Buildkite pipeline."
+    refute_path_exists File.join(root, ".github")
+    pipeline = YAML.safe_load(read(".buildkite/duel.yml"))
+    step = pipeline.fetch("steps").first
+
+    assert_equal ["duel", [{"exit_status" => 3}], %w[duel.md duel.env]], step.values_at("key", "soft_fail", "artifact_paths")
+    assert_includes step.fetch("command"), "DUEL_OUTPUT=duel.env bundle exec duel --markdown duel.md"
+    assert_includes step.fetch("command"), "buildkite-agent annotate"
+
+    system("git", "init", "--quiet", tmpdir, exception: true)
+    project = File.join(tmpdir, "gems", "parser")
+    FileUtils.mkdir_p(File.join(project, "lib"))
+    File.write(File.join(project, "lib", "parser.rb"), "")
+    init("--buildkite", at: project).run
+    sub_pipeline = YAML.safe_load_file(File.join(tmpdir, ".buildkite", "duel-gems-parser.yml"))
+    sub_step = sub_pipeline.fetch("steps").first
+
+    assert_equal ["duel-gems-parser", %w[gems/parser/duel.md gems/parser/duel.env]], sub_step.values_at("key", "artifact_paths")
+    assert_includes sub_step.fetch("command"), "cd gems/parser"
+  end
+
   # --check says whether each workflow is what it writes, or how it
   # differs, or that it's missing, and writes nothing.
   def test_check
@@ -1190,6 +1217,7 @@ class InitTest < DuelTest
               --check                      Say how the workflows differ from what it writes (with the same options), and write nothing
               --badge                      Write a job that keeps a badge for the README (it needs contents: write)
               --gitlab                     Write GitLab CI jobs (to include from .gitlab-ci.yml), not GitHub Actions workflows
+              --buildkite                  Write a Buildkite pipeline (to upload from .buildkite/), not GitHub Actions workflows
               --standalone                 Write whole workflows, not ones that call Duel's reusable ones (at this release)
           -h, --help                       Print this help
     HELP

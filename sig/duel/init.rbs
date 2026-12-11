@@ -41,6 +41,7 @@ module Duel
     @standalone: bool?
     @check: bool?
     @gitlab: bool?
+    @buildkite: bool?
     @badge: bool?
     @settings: Config?
     @stackprof: bool?
@@ -190,6 +191,9 @@ module Duel
 
     # The branch that holds the workflow's badge.
     def badge_branch: () -> String
+
+    # Where the Buildkite pipeline is, from the repository's root.
+    def buildkite_file: () -> String
 
     # Where the GitLab CI jobs are, from the repository's root.
     def gitlab_file: () -> String
