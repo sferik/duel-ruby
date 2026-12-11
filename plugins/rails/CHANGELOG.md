@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Perf workflow that `bin/rails generate duel:install` writes
+  passes the Duel job's new `faster` output on to `duel comment`, so
+  that `c.comment = :changes` and `c.comment = :improvements` comment
+  on a pull request that made a benchmark faster, as Duel's own
+  workflows do. The `.duel.rb` it writes lists both among
+  `c.comment`'s choices.
+
 ## [0.3.2] - 2026-12-02
 
 ### Added
