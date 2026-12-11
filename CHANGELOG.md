@@ -87,6 +87,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `duel comment`, where a run comments only on a change and no comment
+  came before it, says so ("no earlier comment, and a passed run
+  comments only on a change"). It said "the last comment says passed
+  already", of a comment that didn't exist.
 - A version file that asks for the runner's own Ruby by a development
   version's name (`jruby-10.1.4.0-SNAPSHOT`, as on `jruby-head`) gets
   the runner's Ruby. Duel didn't take a version with a suffix for the

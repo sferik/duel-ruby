@@ -91,6 +91,9 @@ module Duel
     # Hides an earlier comment as outdated.
     def hide: (String id) -> void
 
+    # Says why a run that comments only on a change doesn't.
+    def unchanged: (String? last, String status) -> Integer
+
     # Says why it doesn't comment, and returns 0.
     def quiet: (String why) -> Integer
 
