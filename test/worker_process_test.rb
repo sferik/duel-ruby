@@ -297,7 +297,9 @@ class WorkerProcessTest < DuelTest
     error = assert_raises(Duel::Failed) { worker_process(hello: nil, timeout: 0.2) }
 
     assert_equal "head-1 worker didn't load within 0.2s (killed: a benchmark that hangs?)", error.message
-    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2
+    # (Far below the worker's 30 s sleep and STOP_WAIT, but a busy runner,
+    # Windows's on JRuby, can take seconds to start and kill a process.)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5
     refute_predicate @waiters.first, :alive?, "killed, and waited for"
     assert_empty Dir.children(@dir)
   end
@@ -351,7 +353,9 @@ class WorkerProcessTest < DuelTest
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     kills = stop(worker, wait: 0.1)
 
-    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2
+    # (Far below the worker's 30 s sleep: see
+    # test_a_worker_that_doesnt_load_in_time.)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5
     # (On Windows, its tree killed, with taskkill: see Duel::Spawn.kill_tree.)
     assert_equal (windows? ? [] : ["KILL"]), kills
     refute_predicate @waiters.first, :alive?, "killed, and waited for"
