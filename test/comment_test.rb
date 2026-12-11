@@ -76,8 +76,9 @@ class CommentTest < DuelTest
     assert_equal 1, posted(commit_comment(changed, listed: ["<!-- duel status=failed -->", "<!-- other status=passed -->"]).last).size
     assert_empty posted(commit_comment(changed, listed: ["<!-- duel status=passed -->", "<!-- other status=failed -->"]).last), "the same as the last"
     assert_empty posted(commit_comment(changed, listed: ["<!-- duel status=failed -->", "<!-- duel status=passed -->"]).last), "the last"
-    assert_empty posted(commit_comment(changed).last), "none before"
     assert_equal "duel comment: no comment (the last comment says passed already)\n", @out.string
+    assert_empty posted(commit_comment(changed).last), "none before"
+    assert_equal "duel comment: no comment (no earlier comment, and a passed run comments only on a change)\n", @out.string
     assert_equal [0, []], commit_comment({"DUEL_COMMENT" => "none", "DUEL_STATUS" => "failed"}), "Duel said not to"
     assert_equal "duel comment: no comment (Duel said not to)\n", @out.string
     assert_equal [0, []], commit_comment({"DUEL_STATUS" => "failed"}), "nothing said"
@@ -288,6 +289,7 @@ class CommentTest < DuelTest
     change = "pr=12\ncomment=change\nstatus=failed\n"
 
     assert_empty posted(comment(change).last), "none before it"
+    assert_equal "duel comment: no comment (no earlier comment, and a failed run comments only on a change)\n", @out.string
     assert_empty posted(comment(change, listed: [ours("A", "<!-- duel status=passed -->"), ours("B")]).last)
     assert_equal "duel comment: no comment (the last comment says failed already)\n", @out.string
     assert_equal 1, posted(comment(change, listed: [ours("A"), ours("B", "<!-- duel status=passed -->")]).last).size

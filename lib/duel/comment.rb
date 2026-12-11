@@ -137,7 +137,7 @@ module Duel
       ours = ours.select { |c| c.fetch("marked").start_with?("#{marker} status=") || c.fetch("marked") == "#{marker} -->" }
       last = ours.last&.fetch("marked")
       stale = last && !last.eql?("#{marker} status=#{status} -->")
-      return quiet("the last comment says #{status} already") unless mode == "post" || stale
+      return unchanged(last, status) unless mode == "post" || stale
 
       post(pr, "#{marker} status=#{status} -->\n#{body(reports)}") or return 1
       @out.puts "duel comment: commented on #{gitlab? ? "merge request !" : "pull request "}#{pr}"
@@ -163,7 +163,7 @@ module Duel
       marked = (gitlab? ? commit_notes : commit_comments) or return 1
       last = marked.reverse.find { |first| first.start_with?("#{marker} status=") }
       stale = last && !last.eql?("#{marker} status=#{status} -->")
-      return quiet("the last comment says #{status} already") unless mode == "post" || stale
+      return unchanged(last, status) unless mode == "post" || stale
 
       body = "#{marker} status=#{status} -->\n#{File.read(report)}"
       posted = gitlab? ? gitlab(:Post, "#{project}/repository/commits/#{sha}/comments", {"note" => body}) :
@@ -300,6 +300,11 @@ module Duel
       query = "mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { clientMutationId } }"
       gh("graphql", "-f", "query=#{query}", "-f", "id=#{id}") || @err.puts("duel comment: couldn't hide an earlier comment")
     end
+
+    # Says why a run that comments only on a change doesn't: the last
+    # comment says +status+ already, or there's none, so nothing to change.
+    def unchanged(last, status) =
+      quiet(last ? "the last comment says #{status} already" : "no earlier comment, and a #{status} run comments only on a change")
 
     # Says why it doesn't comment, and returns 0.
     def quiet(why)
