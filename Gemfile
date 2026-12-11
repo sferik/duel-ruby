@@ -23,6 +23,8 @@ gem "stackprof", platforms: :mri
 platforms :mri do
   gem "mutant-minitest"
   # Type checking (sig/): Steep doesn't run on JRuby.
-  gem "rbs"
+  # (4.3 or later: its core has Process::Tms#cutime and #cstime, which
+  # ProcessSample reads.)
+  gem "rbs", ">= 4.3"
   gem "steep"
 end

@@ -180,9 +180,7 @@ module Duel
         return UNIXSocket.new(server) unless address
 
         host, port = address
-        # (RBS's setsockopt takes an Integer for the value, but Ruby's
-        # takes true too.)
-        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) } # steep:ignore ArgumentTypeMismatch
+        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) }
       end
 
       # The host and port of a HOST:PORT server, or nil (a Unix socket's

@@ -32,7 +32,7 @@ module Duel
     def run: (Array[String] command) -> sampled
 
     # Ends the Ruby process of its own, if it started.
-    def stop: (?wait: Numeric) -> void
+    def stop: (?wait: Integer | Float) -> void
 
     # Runs a process for each line of +input+, and reports each on
     # +output+.

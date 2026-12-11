@@ -222,9 +222,7 @@ module Duel
     # LOG_LINES lines, of those after its first +from+ bytes (if any), without
     # CRLF's CR (a Windows program's).
     def self.tail(path, from)
-      # (RBS's File.read takes no nil for where to read from, but Ruby's
-      # does.)
-      log = File.read(path, nil, from) # steep:ignore ArgumentTypeMismatch
+      log = File.read(path, nil, from)
       log.lines(chomp: true).last(LOG_LINES).map { |line| "#{line}\n" }.join
     end
 

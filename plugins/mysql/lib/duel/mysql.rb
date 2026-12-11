@@ -542,9 +542,7 @@ module Duel
         return UNIXSocket.new(address) unless host_and_port
 
         host, port = host_and_port
-        # (RBS's setsockopt takes an Integer for the value, but Ruby's
-        # takes true too.)
-        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) } # steep:ignore ArgumentTypeMismatch
+        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) }
       end
 
       def initialize(address, database: DATABASE, timeout: TIMEOUT)

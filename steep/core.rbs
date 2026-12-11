@@ -31,14 +31,6 @@ class Thread::Backtrace::Location
           | ...
 end
 
-class Process::Tms
-  # Its children's CPU time (as ProcessSample reads it), which RBS's core
-  # leaves out.
-  def cutime: () -> Float
-
-  def cstime: () -> Float
-end
-
 class Gem::BasicSpecification
   # What WorkerProcess.load_path reads of a loaded gem (a
   # Gem::Specification, with its dependencies), which RBS's core leaves

@@ -49,7 +49,7 @@ module Duel
       def kill: () -> void
 
       # Waits up to +seconds+ for it to end, then kills it.
-      def stop: (Numeric seconds) -> void
+      def stop: (Integer | Float seconds) -> void
     end
 
     # Starts a process with Process.spawn, given its redirects and pipes.

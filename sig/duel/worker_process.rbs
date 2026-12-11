@@ -79,7 +79,7 @@ module Duel
 
     # Closing the connection ends the worker. One still running +wait+
     # seconds later is killed.
-    def stop: (?wait: Numeric) -> void
+    def stop: (?wait: Integer | Float) -> void
 
     private
 

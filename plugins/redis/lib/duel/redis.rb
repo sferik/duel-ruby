@@ -136,9 +136,7 @@ module Duel
         return UNIXSocket.new(url.delete_prefix("unix://")) unless address
 
         host, port = address
-        # (RBS's setsockopt takes an Integer for the value, but Ruby's
-        # takes true too.)
-        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) } # steep:ignore ArgumentTypeMismatch
+        TCPSocket.new(host, port).tap { |socket| socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true) }
       end
 
       # The host and port of a redis:// URL, or nil (a Unix socket's).
