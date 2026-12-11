@@ -12,13 +12,16 @@ end
 # the plugin does, and checks it's this version's own build:
 # the candidate's lib/ is on the load path too, behind this version's,
 # so a baseline whose build left none would quietly measure the
-# candidate's.
+# candidate's. A worker loads its own copy of the build, out of lib/
+# (see Duel::Lane.copy_native), so it's the file that was copied that's
+# checked.
 def load_hook
   raise "the extension isn't built (bundle exec rake compile)" unless Duel::GVL.load_extension
 
-  lib = File.expand_path("../..", Duel::GVL.method(:load_extension).source_location.first)
+  lib = File.realpath(File.expand_path("../..", Duel::GVL.method(:load_extension).source_location.first))
   extension = $LOADED_FEATURES.find { |feature| feature.end_with?("/duel_gvl/duel_gvl.#{RbConfig::CONFIG["DLEXT"]}") }
-  raise "the extension loaded is #{extension}, not this version's (in #{lib})" unless extension&.start_with?(File.join(lib, ""))
+  built = extension && Duel::Worker.original(File.realpath(extension), Duel::Worker.copies)
+  raise "the extension loaded is #{extension}, not this version's (in #{lib})" unless built&.start_with?(File.join(lib, ""))
 end
 
 # +metric+'s methods that start and stop a sample, as this version of the
