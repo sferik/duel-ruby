@@ -44,10 +44,12 @@ class SpawnTest < DuelTest
     ObjectSpace.each_object(File).select { |f| !f.closed? && f.path == @log }
   end
 
-  # Whether +pid+ is gone, and waited for (not a zombie), within ten
-  # seconds.
+  # Whether +pid+ is gone, and waited for (not a zombie), within a
+  # minute: a Ruby that starts a JVM (JRuby's) can take more than ten
+  # seconds to start and end on a busy runner, and one that ends sooner
+  # isn't waited for any longer.
   def reaped?(pid)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
     sleep 0.01 while Process.kill(0, pid) && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
     false
   rescue Errno::ESRCH
