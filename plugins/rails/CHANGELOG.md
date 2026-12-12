@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Changed
 
 - The Perf workflow that `bin/rails generate duel:install` writes
@@ -348,7 +350,8 @@ Rails 7.2 or later, and Ruby 3.4 or later.
   CI.
 - RBS signatures in sig/, checked with Steep.
 
-[Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.3.2...HEAD
+[Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.4.0...HEAD
+[0.4.0]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.3.2...duel-rails-v0.4.0
 [0.3.2]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.3.1...duel-rails-v0.3.2
 [0.3.1]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.3.0...duel-rails-v0.3.1
 [0.3.0]: https://github.com/sferik/duel-ruby/compare/duel-rails-v0.2.0...duel-rails-v0.3.0

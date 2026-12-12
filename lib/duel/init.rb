@@ -88,6 +88,7 @@ module Duel
       top = Pathname(File.realpath(repository)).relative_path_from(File.realpath(@root))
       written = {config_file => render("duel.rb"), benchmark_file => render("benchmark_duel.rb")}
       return written.merge(top.join(gitlab_file).to_s => render("duel.gitlab-ci.yml")) if @gitlab
+      return written.merge(top.join(buildkite_file).to_s => render("duel.buildkite.yml")) if @buildkite
 
       workflows = top.join(".github", "workflows")
       # (Ones that call Duel's, or with --standalone, whole ones.)
@@ -106,6 +107,7 @@ module Duel
         o.on("--check", "Say how the workflows differ from what it writes (with the same options), and write nothing") { @check = true }
         o.on("--badge", "Write a job that keeps a badge for the README (it needs contents: write)") { @badge = true }
         o.on("--gitlab", "Write GitLab CI jobs (to include from .gitlab-ci.yml), not GitHub Actions workflows") { @gitlab = true }
+        o.on("--buildkite", "Write a Buildkite pipeline (to upload from .buildkite/), not GitHub Actions workflows") { @buildkite = true }
         o.on("--standalone", "Write whole workflows, not ones that call Duel's reusable ones (at this release)") { @standalone = true }
         o.on("-h", "--help", "Print this help") do
           @out.puts o
@@ -311,6 +313,8 @@ module Duel
       steps << if @gitlab
         "Include #{gitlab_file} from .gitlab-ci.yml, and add the tokens it says to, for comments. On a merge request, the job " \
           "compares the code with the branch it targets."
+      elsif @buildkite
+        "Upload #{buildkite_file} from your Buildkite pipeline. On a pull request, the step compares the code with the branch it targets."
       else
         "Commit and push. On a pull request, the workflow compares the code with the branch it targets, and comments with the " \
           "report when a benchmark fails (c.comment in #{config_file} says when)."
@@ -447,6 +451,11 @@ module Duel
 
     # What marks the workflow's comment on a pull request.
     def marker = ["duel", working_directory].compact.join(" ")
+
+    # Where the Buildkite pipeline is, from the repository's root:
+    # .buildkite/duel.yml, or for a project in a subdirectory,
+    # .buildkite/duel-<its path>.yml.
+    def buildkite_file = File.join(".buildkite", "#{suffixed("duel")}.yml")
 
     # Where the GitLab CI jobs are, from the repository's root:
     # .gitlab/duel.gitlab-ci.yml, or for a project in a subdirectory,

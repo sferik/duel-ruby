@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 The first release. duel-rank is a Duel plugin, open source under the
 MIT license. It needs Ruby 3.3 or later, and the release of Duel that
 adds `duel`'s `entry:`, `cases:` and `cpu:`.
@@ -38,4 +40,5 @@ adds `duel`'s `entry:`, `cases:` and `cpu:`.
   CI.
 - RBS signatures in sig/, checked with Steep.
 
-[Unreleased]: https://github.com/sferik/duel-ruby/commits/main/plugins/rank
+[Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-rank-v0.4.0...HEAD
+[0.4.0]: https://github.com/sferik/duel-ruby/releases/tag/duel-rank-v0.4.0

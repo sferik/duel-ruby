@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+No changes of its own: released in step with the other Duel gems.
+
 ## [0.3.2] - 2026-12-02
 
 ### Added
@@ -141,7 +145,8 @@ license. It needs Ruby 3.4 or later, Duel 0.1, and `redis-server`
   read the next reply out of step.
 
 
-[Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.3.2...HEAD
+[Unreleased]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.4.0...HEAD
+[0.4.0]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.3.2...duel-redis-v0.4.0
 [0.3.2]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.3.1...duel-redis-v0.3.2
 [0.3.1]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.3.0...duel-redis-v0.3.1
 [0.3.0]: https://github.com/sferik/duel-ruby/compare/duel-redis-v0.2.0...duel-redis-v0.3.0

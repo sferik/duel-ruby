@@ -350,6 +350,21 @@ class CLISummaryTest < DuelTest
     assert_equal 0, gitlab.call("merge_request_event", env: labeled).first, "accepted, by the merge request's labels"
     assert_equal 1, gitlab.call("merge_request_event", env: labeled.merge("DUEL_LABELS" => "[]")).first, "DUEL_LABELS first"
     assert_equal 1, gitlab.call("merge_request_event", env: {"CI_MERGE_REQUEST_LABELS" => "bug,duel: accepted"}).first, "by name"
+
+    # Buildkite: warns with exit 3 outside a pull request, and reads BUILDKITE_PULL_REQUEST_LABELS.
+    bk = lambda do |source, pr: "false", env: {}|
+      File.write(output, "")
+      exit = run_faked(passed: false,
+        env: {"BUILDKITE" => "true", "BUILDKITE_SOURCE" => source, "BUILDKITE_PULL_REQUEST" => pr, "DUEL_OUTPUT" => output}.merge(env))
+      [exit, @out.string.lines.grep(/slower, but/).join]
+    end
+
+    assert_equal [3, warned], bk.call("webhook"), "Buildkite push warns with exit 3"
+    assert_equal [3, warned.sub("push", "schedule")], bk.call("schedule"), "Buildkite schedule warns with exit 3"
+    assert_equal [1, ""], bk.call("webhook", pr: "42"), "Buildkite PR fails"
+    assert_equal [0, "duel: slower, but accepted with the duel: accept label\n"],
+      bk.call("webhook", pr: "42", env: {"BUILDKITE_PULL_REQUEST_LABELS" => "bug,duel: accept"}),
+      "Buildkite PR accepted by BUILDKITE_PULL_REQUEST_LABELS"
   end
 
   # A push that couldn't compare fails either way, and its commit gets a

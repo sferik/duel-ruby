@@ -1,0 +1,39 @@
+# Duel on Buildkite: https://github.com/sferik/duel-ruby/blob/main/docs/ci.md
+#
+# Upload it from your Buildkite pipeline:
+#
+#   buildkite-agent pipeline upload <%= buildkite_file %>
+#
+# It compares a pull request with the branch it targets, a push to the
+# default branch with the commit before it (or as c.push_base in .duel.rb
+# says, the last commit Duel passed), and on a schedule, the last release.
+# The Duel step's log, build annotation, and duel.md artifact have the report.
+
+steps:
+  - label: ":crossed_swords: Duel<%= " (#{working_directory})" if working_directory %>"
+    key: "<%= suffixed("duel") %>"
+    command: |
+      set -euo pipefail
+<% if working_directory -%>
+      cd <%= working_directory %>
+<% end -%>
+      if [ -f .git/shallow ]; then git fetch --quiet --unshallow origin; fi
+      git fetch --quiet --tags origin "+refs/heads/duel/*:refs/remotes/origin/duel/*" || true
+      if [ -n "$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-}" ]; then
+        git fetch --quiet origin "$${BUILDKITE_PULL_REQUEST_BASE_BRANCH}"
+      fi
+      bundle install
+      status=0
+      DUEL_OUTPUT=duel.env bundle exec duel --markdown duel.md || status=$$?
+      if [ -s duel.md ]; then
+        style="info"
+        [ "$$status" -eq 3 ] && style="warning"
+        [ "$$status" -ne 0 ] && [ "$$status" -ne 3 ] && style="error"
+        buildkite-agent annotate --context "<%= suffixed("duel") %>" --style "$$style" < duel.md || true
+      fi
+      exit "$$status"
+    soft_fail:
+      - exit_status: 3
+    artifact_paths:
+      - "<%= working_directory ? "#{working_directory}/" : "" %>duel.md"
+      - "<%= working_directory ? "#{working_directory}/" : "" %>duel.env"

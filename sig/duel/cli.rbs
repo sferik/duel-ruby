@@ -145,6 +145,15 @@ module Duel
     # Whether this is a run on GitLab CI.
     def gitlab?: () -> bool
 
+    # Whether this is a run on Buildkite.
+    def buildkite?: () -> bool
+
+    # Whether warnings use plain `duel: ` prefixes and exit status WARNED.
+    def plain_warnings?: () -> bool
+
+    # What a Buildkite build is for, as GitHub Actions names it.
+    def buildkite_event: () -> String?
+
     # The first of the variables +names+ that's set, or nil.
     def variable: (*String names) -> String?
 
