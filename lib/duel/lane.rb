@@ -282,6 +282,8 @@ module Duel
     # both versions may load from). And fails if a version's workers
     # loaded one twice (see Worker.twice): the candidate's, that something
     # required before Duel loaded the version, and then its own over it.
+    # And fails if the baseline's loaded a Ruby file of the candidate's lib/
+    # (see Worker.foreign), as its own code would run the candidate's.
     def check_builds
       workers = firsts
       workers.each do |side, worker|
@@ -289,6 +291,11 @@ module Duel
           raise Failed, "the #{side} loaded #{feature} twice, from #{paths.join(" and ")}: something required it before " \
             "Duel loaded the #{side}, and both stay loaded. Require what loads it in a block that runs once the version " \
             "has loaded (c.in_worker, in .duel.rb), not as .duel.rb or a plugin loads"
+        end
+        worker.foreign.first&.then do |path|
+          raise Failed, "the #{side} loaded #{path}, a file of the candidate's lib/, so it ran the candidate's code, not its own: " \
+            "something loaded it by its path, such as require_relative in a file of benchmarks. Load the library by its " \
+            "name (require \"my_gem\") instead, so that each version loads its own"
         end
         other = (side == "baseline") ? "candidate" : "baseline"
         theirs = workers.fetch(other).then { |w| w.extensions.select { |_, path| inside?(path, other, w) } }

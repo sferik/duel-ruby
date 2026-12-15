@@ -37,9 +37,10 @@ module Duel
       attr_accessor :records
 
       # Each version's Ruby (RUBY_DESCRIPTION), native extensions
-      # ({feature => path}), those loaded twice ({feature => paths}) and
-      # directories gems are installed in, by version.
-      attr_reader :rubies, :extensions, :twice, :gem_dirs
+      # ({feature => path}), those loaded twice ({feature => paths}), the
+      # candidate's Ruby files that it loaded (paths) and directories gems
+      # are installed in, by version.
+      attr_reader :rubies, :extensions, :twice, :foreign, :gem_dirs
 
       # Each version's CPU time per iteration, in nanoseconds (by default).
       attr_reader :per_iteration
@@ -61,6 +62,7 @@ module Duel
         @rubies = {"baseline" => RUBY_DESCRIPTION, "candidate" => RUBY_DESCRIPTION}
         @extensions = {"baseline" => {}, "candidate" => {}}
         @twice = {"baseline" => {}, "candidate" => {}}
+        @foreign = {"baseline" => [], "candidate" => []}
         @gem_dirs = {"baseline" => [], "candidate" => []}
       end
 
@@ -191,6 +193,8 @@ module Duel
         def extensions = @workers.extensions.fetch(side)
 
         def twice = @workers.twice.fetch(side)
+
+        def foreign = @workers.foreign.fetch(side)
 
         def gem_dirs = @workers.gem_dirs.fetch(side)
 

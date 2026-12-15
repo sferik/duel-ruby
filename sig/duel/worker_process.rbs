@@ -24,6 +24,7 @@ module Duel
     @description: String
     @extensions: Hash[String, String]
     @twice: Hash[String, Array[String]]
+    @foreign: Array[String]
     @gem_dirs: Array[String]
     @socket: UNIXSocket | TCPSocket
     @benchmarks: Hash[String, Definition::summary]
@@ -55,6 +56,7 @@ module Duel
 
     # Those it loaded from more than one file, by feature.
     attr_reader twice: Hash[String, Array[String]]
+    attr_reader foreign: Array[String]
 
     # The directories gems are installed in, as real paths ending in "/".
     attr_reader gem_dirs: Array[String]

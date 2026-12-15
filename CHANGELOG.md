@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Duel stops, and names the file, when the baseline's worker loaded a
+  Ruby file of the candidate's `lib/` once its version had loaded, as a
+  file of benchmarks that has `require_relative "../lib/my_gem"` makes
+  it do. Both versions ran the candidate's code, so a slowdown could
+  never fail. See
+  [Troubleshooting](docs/troubleshooting.md#duel-says-the-baseline-loaded-the-candidates-code).
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

@@ -1806,6 +1806,23 @@ class LaneVersionsTest < DuelTest
     assert_equal [%w[base-1 stop], %w[head-1 stop]], log.sort
   end
 
+  # A baseline that loaded a Ruby file of the candidate's lib/ ran the
+  # candidate's code, and fails. The candidate's own never does.
+  def test_a_baseline_that_loaded_the_candidates_code
+    path = File.join(config.root, "lib", "my_gem.rb")
+    error = nil
+    log = with_fake_workers do |workers|
+      workers.foreign.update("baseline" => [path, File.join(config.root, "lib", "other.rb")])
+      error = assert_raises(Duel::Failed) { lane }
+      workers.log
+    end
+
+    assert_equal "the baseline loaded #{path}, a file of the candidate's lib/, so it ran the candidate's code, not its own: " \
+      "something loaded it by its path, such as require_relative in a file of benchmarks. Load the library by its name " \
+      "(require \"my_gem\") instead, so that each version loads its own", error.message
+    assert_equal [%w[base-1 stop], %w[head-1 stop]], log.sort, "its workers stopped"
+  end
+
   # A tree that isn't there (yet) is where its path says.
   def test_a_tree_that_isnt_there
     feature = "x.#{dlext}"

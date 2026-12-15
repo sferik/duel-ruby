@@ -88,6 +88,20 @@ To fix it, require what loads your library in a block that runs once the
 version has loaded, such as `c.in_worker`, not at the top of `.duel.rb`
 or as a plugin loads.
 
+## Duel says the baseline loaded the candidate's code
+
+Duel loads your files of benchmarks from the candidate in the workers of
+both versions. A file that loads your library by its path, such as
+`require_relative "../lib/my_gem"`, loads the candidate's file in the
+baseline's worker too, where the baseline's own would be expected. Both
+versions then run the candidate's code, and no change could show as a
+slowdown. Duel stops and names the first file that the baseline's worker
+loaded from the candidate's `lib/`.
+
+To fix it, require the library by its name, as `require "my_gem"`, which
+loads each version's own `lib/`. Duel only checks the Ruby files of
+`lib/` that the baseline loaded once its version had loaded.
+
 ## Duel says that the versions' paths differ in length
 
 The baseline's path is as long and as deep as your project's, because

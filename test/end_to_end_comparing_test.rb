@@ -73,6 +73,18 @@ class EndToEndComparingTest < DuelTest
     refute_path_exists File.join(candidate, "tmp", "duel"), "nothing written"
   end
 
+  # Benchmarks that load the library by its path, in the candidate's
+  # files, run the candidate's code in the baseline's workers too, so
+  # that no slowdown could fail: Duel stops, and says so.
+  def test_benchmarks_that_load_the_library_by_its_path
+    benchmarks = %(require_relative "../lib/sample"\n\nduel("work") { Sample.work }\n)
+    base = project(File.join(tmpdir, "base"), benchmarks: benchmarks)
+    candidate = project(File.join(tmpdir, "candidate"), work: 12_000, benchmarks: benchmarks)
+    error = assert_raises(Duel::Failed) { compare(base, candidate) }
+
+    assert_includes error.message, "the baseline loaded #{File.join(File.realpath(candidate), "lib", "sample.rb")}, a file of the candidate's lib/"
+  end
+
   def test_slower_code_fails_in_every_measurement
     base = project(File.join(tmpdir, "base"), work: 3000)
     # (Twice the work, three times under a JIT: a shared machine's timings

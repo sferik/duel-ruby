@@ -137,6 +137,53 @@ class WorkerTest < DuelTest
     assert_equal Duel::Worker.extensions, hello.fetch("extensions")
   end
 
+  # A candidate's lib/ reached through a link has its files by the real
+  # path, where they were required relative to a file, and by the link's
+  # where they weren't.
+  def test_foreign_by_a_link
+    skip_links_on_jruby_on_windows
+    real = FileUtils.mkdir_p(File.join(tmpdir, "real", "lib")).first
+    File.symlink(File.join(tmpdir, "real"), File.join(tmpdir, "alias"))
+    as_required = File.join(File.realpath(real), "e.rb")
+    as_linked = File.join(tmpdir, "alias", "lib", "e.rb")
+
+    assert_equal [as_required, as_linked], Duel::Worker.foreign([as_required, as_linked], File.join(tmpdir, "alias", "lib"))
+  end
+
+  # A baseline worker says which Ruby files of the candidate's lib/ it
+  # loaded, once its version had: the candidate's files of benchmarks,
+  # which every worker loads, load it by its path. The candidate's own
+  # says none, even where its root is given by a relative path.
+  def test_main_says_what_it_loaded_of_the_candidates
+    candidate, base = %w[candidate base].map { |name| project(File.join(tmpdir, name), benchmarks: nil) }
+    [candidate, base].each { |root| File.write(File.join(root, "lib", "by_name.rb"), "") }
+    File.write(File.join(candidate, "lib", "by_path.rb"), "")
+    FileUtils.mkdir_p(File.join(candidate, "duel"))
+    File.write(File.join(candidate, "duel", "helper.rb"), "")
+    File.write(File.join(candidate, "duel", "by_path_duel.rb"), %(require "by_name"\nrequire_relative "helper"\nrequire_relative "../lib/by_path"\n\nduel("work") { 1 }\n))
+    hello = lambda do |version, root|
+      server, control = Duel::Control.listen(File.join(short_tmpdir, "c.sock"), unix: Duel::Control::UNIX)
+      worker = Thread.new { Duel::Worker.main(version, root, control) }
+      socket = ready(server, worker).accept
+      Duel::Message.read(ready(socket, worker)).tap do
+        socket.close
+        worker.join(5)
+      end
+    end
+    loaded = File.realpath(File.join(candidate, "lib", "by_path.rb"))
+
+    assert_equal [loaded], hello.call(base, candidate).fetch("foreign").map { |path| File.realpath(path) }
+    $LOADED_FEATURES.delete_if { |feature| feature.end_with?("by_path.rb", "by_name.rb", "helper.rb") }
+    Duel.benchmarks.clear
+
+    Dir.chdir(File.dirname(candidate)) do
+      assert_empty hello.call(File.realpath(candidate), "candidate").fetch("foreign")
+    end
+  ensure
+    $LOADED_FEATURES.delete_if { |feature| feature.end_with?("by_path.rb", "by_name.rb", "helper.rb") }
+    [base, candidate].each { |root| $LOAD_PATH.delete(File.join(root, "lib")) }
+  end
+
   # Of the native extensions, those loaded from more than one file, in
   # the order they loaded: a version's own over the candidate's, say.
   def test_twice
@@ -151,6 +198,26 @@ class WorkerTest < DuelTest
     assert_empty Duel::Worker.twice([paths.first, once], load_path)
     assert_equal Duel::Worker.twice([paths.first, *$LOADED_FEATURES]), Duel::Worker.new(before: [paths.first]).hello.fetch("twice"),
       "this process's, with what was loaded before the version"
+  end
+
+  # Of what was loaded, a baseline worker's Ruby files from the
+  # candidate's lib/: the candidate's code, which ran in place of its own.
+  # A candidate's, which has no candidate_lib, has none.
+  def test_foreign
+    lib = File.join(tmpdir, "candidate", "lib")
+    files = [File.join(lib, "a.rb"), File.join(lib, "b", "c.rb")]
+    others = [File.join(lib, "ext.#{RbConfig::CONFIG["DLEXT"]}"), File.join(tmpdir, "candidate", "libs", "d.rb"), File.join(tmpdir, "base", "lib", "a.rb"), "a.rb"]
+
+    assert_equal files, Duel::Worker.foreign([*others, *files], lib)
+    assert_empty Duel::Worker.foreign([*others, *files], nil)
+    assert_empty Duel::Worker.foreign(files, File.join(tmpdir, "nowhere", "lib")), "a lib/ that isn't there"
+    $LOADED_FEATURES.push(*files)
+
+    assert_equal files - [files.last], Duel::Worker.new(before: [files.last], candidate_lib: lib).hello.fetch("foreign")
+    assert_empty Duel::Worker.new(before: files, candidate_lib: lib).hello.fetch("foreign"), "what was loaded before the version isn't"
+    assert_empty Duel::Worker.new(before: [], candidate_lib: nil).hello.fetch("foreign")
+  ensure
+    files&.each { |file| $LOADED_FEATURES.delete(file) }
   end
 
   # What was loaded twice is named from the candidate's lib/ too, which

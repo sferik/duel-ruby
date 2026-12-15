@@ -11,7 +11,7 @@ class WorkerProcessTest < DuelTest
 
   HELLO = {"benchmarks" => [{"name" => "a", "n" => 1}, {"name" => "b", "n" => 2}], "records" => {"ranks" => {"r" => {"order" => %w[x y], "left_out" => {}}}}, "metrics" => [{"name" => "cpu"}],
            "memory" => true, "profiler" => false, "jit" => nil, "ruby" => "ruby 9.9", "extensions" => {"x.so" => "/x.so"}, "twice" => {"y.so" => ["/a/y.so", "/b/y.so"]},
-           "gem_dirs" => ["/gems/"]}.freeze
+           "foreign" => ["/c/lib/z.rb"], "gem_dirs" => ["/gems/"]}.freeze
 
   def setup
     super
@@ -98,8 +98,8 @@ class WorkerProcessTest < DuelTest
     assert_equal({"ranks" => {"r" => {"order" => %w[x y], "left_out" => {}}}}, worker.records)
     assert_equal [{"name" => "cpu"}], worker.metrics
     assert_equal [true, false, nil], [worker.memory, worker.profiler, worker.jit]
-    assert_equal ["ruby 9.9", {"x.so" => "/x.so"}, {"y.so" => ["/a/y.so", "/b/y.so"]}, ["/gems/"]],
-      [worker.description, worker.extensions, worker.twice, worker.gem_dirs]
+    assert_equal ["ruby 9.9", {"x.so" => "/x.so"}, {"y.so" => ["/a/y.so", "/b/y.so"]}, ["/c/lib/z.rb"], ["/gems/"]],
+      [worker.description, worker.extensions, worker.twice, worker.foreign, worker.gem_dirs]
     refute_path_exists File.join(@dir, "head-1.sock"), "its socket is gone once it's connected"
   end
 

@@ -51,7 +51,10 @@ module Duel
       begin
         # The benchmarks are the only work in this process: it starts tidy.
         GC.start
-        worker = new(config.metrics, config.measures, hooks: config.hooks, before: before)
+        # (Only a baseline's: the candidate's own code is the candidate's.)
+        candidate = File.expand_path(candidate_root)
+        worker = new(config.metrics, config.measures, hooks: config.hooks, before: before,
+          candidate_lib: (File.join(candidate, "lib") unless candidate == root))
         begin
           socket = Control.connect(control)
           Message.write(socket, worker.hello)
@@ -69,9 +72,11 @@ module Duel
     # Its metric instances: the plugins' outermost, then the built-in
     # ones, CPU innermost (see Worker.made). +hooks+: the configuration's
     # (see Harness). +before+: the features loaded before the version was
-    # (see Worker.main).
-    def initialize(plugin_metrics = [], measures = {}, hooks: NO_HOOKS, before: [])
+    # (see Worker.main). +candidate_lib+: the candidate's lib/, for a
+    # baseline's (see Worker.foreign).
+    def initialize(plugin_metrics = [], measures = {}, hooks: NO_HOOKS, before: [], candidate_lib: nil)
       @before = before
+      @candidate_lib = candidate_lib
       @metrics, @specs = Worker.made(plugin_metrics + BUILT_IN, measures)
       @benchmarks = Duel.benchmarks
       @hooks = hooks
@@ -111,7 +116,8 @@ module Duel
     def hello
       {"benchmarks" => @benchmarks.values.map(&:to_h), "records" => Duel.records, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
        "memory" => !Native::Memory.used.nil?, "profiler" => Worker.profiler?, "jit" => Worker.jit,
-       "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "gem_dirs" => Worker.gem_dirs}
+       "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "foreign" => Worker.foreign($LOADED_FEATURES - @before, @candidate_lib),
+       "gem_dirs" => Worker.gem_dirs}
     end
 
     # The native extensions loaded (CRuby's and TruffleRuby's builds, and
@@ -133,6 +139,20 @@ module Duel
     # Lane#check_builds.)
     def self.twice(features, load_path = named_from, from = copies) =
       loaded(features, load_path, from).select { |_, paths| paths.size > 1 }
+
+    # The Ruby files of +features+ that are in +lib+, the candidate's lib/,
+    # of a baseline worker (none for the candidate's): code of the
+    # candidate's that it loaded once its version had, which ran in place
+    # of the baseline's own. (For the runner to fail: see
+    # Lane#check_builds.)
+    def self.foreign(features, lib)
+      return [] unless lib
+
+      # (A feature is by its real path where it was required relative to a
+      # file, and by the load path's where it wasn't.)
+      dirs = [lib, (File.realpath(lib) if File.exist?(lib))].compact.map { |dir| File.join(dir, "") }
+      features.select { |feature| feature.end_with?(".rb") && dirs.any? { |dir| feature.start_with?(dir) } }
+    end
 
     # The directories that name what was loaded twice (see .twice): the
     # load path, and the candidate's lib/ as well. In a baseline worker it

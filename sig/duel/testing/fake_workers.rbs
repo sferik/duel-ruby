@@ -46,6 +46,7 @@ module Duel
       attr_reader rubies: Hash[String, String]
       attr_reader extensions: Hash[String, Hash[String, String]]
       attr_reader twice: Hash[String, Hash[String, Array[String]]]
+      attr_reader foreign: Hash[String, Array[String]]
       attr_reader gem_dirs: Hash[String, Array[String]]
 
       # Each version's CPU time per iteration, in nanoseconds.
@@ -122,6 +123,8 @@ module Duel
         def extensions: () -> Hash[String, String]
 
         def twice: () -> Hash[String, Array[String]]
+
+        def foreign: () -> Array[String]
 
         def gem_dirs: () -> Array[String]
 

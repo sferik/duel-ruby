@@ -159,6 +159,7 @@ class FakeWorkersTest < DuelTest
     w.rubies["baseline"] = "ruby 3.3"
     w.extensions["candidate"] = {"x.so" => "/x.so"}
     w.twice["baseline"] = {"y" => %w[a b]}
+    w.foreign["baseline"] = %w[/h/lib/c.rb]
     w.gem_dirs["candidate"] = %w[/gems]
     w.benchmark("a")
     base = w.make("base-12", "/b", "/h", "/d")
@@ -166,8 +167,9 @@ class FakeWorkersTest < DuelTest
 
     assert_equal ["base-12", "baseline", "candidate"], [base.label, base.side, head.side]
     assert_equal [w.benchmarks, {"ranks" => {}}, [Duel::Testing::FakeWorkers::CPU], false, false], [head.benchmarks, head.records, head.metrics, head.memory, head.profiler]
-    assert_equal [["ruby 3.3", {}, {"y" => %w[a b]}, []], [RUBY_DESCRIPTION, {"x.so" => "/x.so"}, {}, %w[/gems]]],
-      [base, head].map { |worker| [worker.description, worker.extensions, worker.twice, worker.gem_dirs] }
+    assert_equal [["ruby 3.3", {}, {"y" => %w[a b]}, %w[/h/lib/c.rb], []], [RUBY_DESCRIPTION, {"x.so" => "/x.so"}, {}, [], %w[/gems]]],
+      [base, head].map { |worker| [worker.description, worker.extensions, worker.twice, worker.foreign, worker.gem_dirs] }
+    assert_equal [[], []], %w[base-1 head-1].map { |label| Duel::Testing::FakeWorkers.new.make(label, "/b", "/h", "/d").foreign }, "by default"
     w.jit = "YJIT"
 
     assert_equal %w[YJIT YJIT], [base.jit, head.jit]

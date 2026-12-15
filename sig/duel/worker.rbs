@@ -5,7 +5,7 @@ module Duel
   class Worker
     type hello = { "benchmarks" => Array[Definition::summary], "records" => Hash[String, Duel::record], "metrics" => Array[Metric::spec], "ruby" => String,
                    "memory" => bool, "profiler" => bool, "jit" => String?, "extensions" => Hash[String, String],
-                   "twice" => Hash[String, Array[String]], "gem_dirs" => Array[String] }
+                   "twice" => Hash[String, Array[String]], "foreign" => Array[String], "gem_dirs" => Array[String] }
 
     type ok = { "ok" => true }
 
@@ -26,6 +26,7 @@ module Duel
     @benchmarks: Hash[String, Definition]
     @hooks: Hash[Symbol, Array[hook]]
     @before: Array[String]
+    @candidate_lib: String?
     @harnesses: Hash[String, Harness]
 
     def self.main: (String version_root, String candidate_root, String control, ?String? config_path) -> void
@@ -36,6 +37,10 @@ module Duel
     # Those of +features+ loaded from more than one file, by feature, at
     # their real paths, in the order they loaded.
     def self.twice: (Array[String] features, ?Array[String] load_path, ?Hash[String, String] from) -> Hash[String, Array[String]]
+
+    # The Ruby files of +features+ in +lib+ (the candidate's lib/, of a
+    # baseline worker), or none.
+    def self.foreign: (Array[String] features, String? lib) -> Array[String]
 
     # The directories that name what was loaded twice: the load path,
     # and the candidate's lib/.
@@ -68,7 +73,7 @@ module Duel
     def self.jit: (?engine: String) -> String?
 
     def initialize: (?Array[singleton(Metric)] plugin_metrics, ?Hash[String, Hash[Symbol, untyped]] measures,
-                     ?hooks: Hash[Symbol, Array[hook]], ?before: Array[String]) -> void
+                     ?hooks: Hash[Symbol, Array[hook]], ?before: Array[String], ?candidate_lib: String?) -> void
 
     # Closes its metrics, last first, as it ends.
     def close: () -> void
