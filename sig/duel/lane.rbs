@@ -73,6 +73,21 @@ module Duel
 
     def benchmarks: () -> Hash[String, Definition::summary]
 
+    # The names of those that only one version's workers defined, by
+    # version.
+    def only_on: () -> Hash[String, Array[String]]
+
+    # What each worker was asked of the benchmark being compared, by label,
+    # and how many times in a row.
+    type asked = [[String, Hash[Symbol, Integer | bool]], Integer]
+    @asked: Hash[String, Array[asked]]
+
+    # What failed first, of an error and its causes.
+    def self.first_failure: (Exception error) -> Exception
+
+    # The files that each version's workers went on without, with why.
+    def broken: () -> Hash[String, Hash[String, String]]
+
     # What the DSL methods recorded as the workers loaded their files, by
     # key.
     def records: () -> Hash[String, Duel::record]
@@ -89,6 +104,27 @@ module Duel
     def profile: (String name, Integer n) -> Hash[String, Profile::profile]?
 
     private
+
+    # The label of the worker an error is of, its version, and the other's
+    # workers.
+    def failed_in: (Exception error) -> [String, String, Array[WorkerProcess]]?
+
+    # Whether a version's workers run a benchmark that failed on the other.
+    def runs?: (Array[WorkerProcess] workers, String name, Array[asked] asked) -> bool
+
+    def sample: (WorkerProcess worker, String name, Integer n, ?runs: Integer, ?count: bool) -> untyped
+
+    # What a worker replies to a request, noted as asked of it.
+    def ask: (WorkerProcess worker, String op, String name, **(Integer | bool) args) -> untyped
+
+    # A run of a process benchmark, noted as asked of its version.
+    def run_process: (WorkerProcess worker, Definition::process process) -> ProcessSample::sampled
+
+    # Notes a request as asked of a label.
+    def note: (String label, String op, Hash[Symbol, Integer | bool] args) -> void
+
+    # Tears a benchmark down in a worker, if it's set up there.
+    def let_go: (WorkerProcess worker, String name) -> void
 
     # Tears a benchmark down in the workers, unless this thread is being killed.
     def tear_down: (Array[WorkerProcess] workers, String name) -> void

@@ -1,0 +1,29 @@
+module Duel
+  # The commands of `duel` registered with Duel.command.
+  module Command
+    # `duel runtimes`: compares the same code on two or more runtimes.
+    # @api private
+    class Runtimes < CLI
+      USAGE: String
+
+      # The options that are `duel`'s alone, with the settings each sets.
+      DUELS: Hash[String, Array[Symbol]]
+
+      @asked: Array[String]
+
+      private
+
+      # Runs the comparisons: those that ran, with their results, and why
+      # each of the rest couldn't, by its runtime's name.
+      def compare: (Array[RuntimeComparison] comparisons) -> [Array[RuntimeReport::compared], Hash[String, String]]
+
+      # What an error says, after what it is, unless it's one of Duel's.
+      def why: (Exception error) -> String
+
+      # The runtimes to compare, the first first.
+      def runtimes: (Config config) -> Array[Runtime]
+
+      def outputs: (String _status) -> nil
+    end
+  end
+end

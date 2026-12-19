@@ -25,11 +25,11 @@ module Duel
     # with cases, it runs in the first case's trial alone: what it sets up
     # is shared by every case, whose samples take turns, so it can't
     # depend on the case's input.
-    def once(&) = @__duel_harness.once(&)
+    def once(&block) = @__duel_harness.once(&block)
 
     # Runs the block with measuring paused (see DSL#duel), and returns
     # what it does.
-    def untimed(&) = @__duel_harness.untimed(&)
+    def untimed(&block) = @__duel_harness.untimed(&block)
 
     # Keeps +value+ under +key+ (a plugin's own: see DSL#duel's meta:)
     # with the sample being taken, for a kind of run of its own to read
@@ -110,18 +110,18 @@ module Duel
     end
 
     # (See Context#once.)
-    def once(&)
+    def once(&block)
       if @trial then (yield if @first_case)
-      elsif @once_done == false then untimed(&)
+      elsif @once_done == false then untimed(&block)
       end
     end
 
     # (See Context#untimed.)
-    def untimed(&)
+    def untimed(&block)
       sample = @sample || raise(Error, "#{@definition.name}: untimed outside a sample")
       # (Inside an around_iteration hook, or another untimed block, it's
       # paused already.)
-      Duel.measuring? ? sample.pause { Duel.measured(false, &) } : yield
+      Duel.measuring? ? sample.pause { Duel.measured(false, &block) } : yield
     end
 
     # (See Context#sample_meta.)
@@ -579,7 +579,7 @@ module Duel
     def between = yield
 
     # Runs the block (an iteration, inside its hooks) paused.
-    def unpause(&) = @sample.pause(&)
+    def unpause(&block) = @sample.pause(&block)
   end
 
   # A run of a benchmark that measures nothing: to see that it runs.
@@ -643,7 +643,7 @@ module Duel
 
     # Runs the block (around_iteration hooks, around each iteration)
     # unwatched, as #pause does.
-    def between(&) = pause(&)
+    def between(&block) = pause(&block)
 
     # Runs the block watched, inside #between's (an iteration inside its
     # around_iteration hooks): what it leaves resident is counted after
@@ -723,7 +723,7 @@ module Duel
     def pause = yield
 
     # Runs the block (a benchmark's around_iteration hooks) in #pause.
-    def between(&) = pause(&)
+    def between(&block) = pause(&block)
 
     # Runs the block (an iteration, inside its around_iteration hooks:
     # see Iteration): what it does is sampled in Harness#iteration, inside

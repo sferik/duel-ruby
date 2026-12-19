@@ -393,12 +393,13 @@ class WorkerTest < DuelTest
     unknown = {"op" => "dance", "name" => "x"}
 
     assert_equal "ArgumentError: unknown request #{unknown.inspect}", worker.handle(unknown).fetch("error")
+    assert_equal "KeyError: key not found: \"\\xE9\"", worker.handle("op" => "setup", "name" => "\xE9").fetch("error")
   end
 
   # Nothing a version could be: in json's own repository, a json of
   # Duel's would be the candidate's, loaded into every baseline worker
-  # ahead of the baseline's (and likewise etc and fiddle in theirs).
-  GEMS = %w[json etc fiddle].freeze
+  # ahead of the baseline's (and likewise etc, fiddle and open3 in theirs).
+  GEMS = %w[json etc fiddle open3].freeze
 
   def test_loads_no_gem_a_version_could_be_before_the_version
     loaded = IO.popen([RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-r", "duel/worker", "-e", "puts $LOADED_FEATURES"],
@@ -435,6 +436,85 @@ class WorkerTest < DuelTest
     assert_includes collections, {}, "a full collection before it begins"
   ensure
     ConfigProbe.supported = nil
+    $LOAD_PATH.delete(File.join(root, "lib"))
+  end
+
+  # It leaves out the benchmarks that such a file defined before it
+  # raised, as they may lack its setup, but not what others did.
+  def test_what_a_file_it_cant_load_defined
+    TOPLEVEL_BINDING.receiver.extend(Duel::DSL)
+    names = %w[first half last]
+    files = names.zip(["", "\nraise 'oops'", ""]).map do |name, after|
+      File.join(tmpdir, "duel", "#{name}.rb").tap do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, "duel('#{name}') { 1 }#{after}")
+      end
+    end
+    Duel::Worker.load_files(files, tmpdir, partial: true)
+
+    assert_equal %w[first last], Duel.benchmarks.keys & names
+  ensure
+    names.each { |name| Duel.benchmarks.delete(name) }
+  end
+
+  # A worker that's to go on without the files it can't load says which
+  # they were, and any other fails.
+  def test_files_it_cant_load
+    files = {"good" => "ConfigProbe.loaded = true", "missing" => 'require "no_such_file"', "raises" => 'raise "one\ntwo"', "syntax" => "def ("}.map do |name, code|
+      File.join(tmpdir, "duel", "#{name}.rb").tap do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, code)
+      end
+    end
+    broken = Duel::Worker.load_files(files.rotate, tmpdir, partial: true)
+
+    assert ConfigProbe.loaded, "what comes after one that can't load"
+    assert_equal %w[duel/missing.rb duel/raises.rb duel/syntax.rb], broken.keys
+    assert_match(/\ALoadError: .*no_such_file/, broken.fetch("duel/missing.rb"))
+    assert_equal "RuntimeError: one", broken.fetch("duel/raises.rb")
+    assert_match(/\ASyntaxError: /, broken.fetch("duel/syntax.rb"))
+    assert_raises(LoadError) { Duel::Worker.load_files(files, tmpdir) }
+    assert_equal broken, with_env("DUEL_PARTIAL" => "1") { Duel::Worker.load_files(files, tmpdir) }
+    assert_empty Duel::Worker.load_files(files.first(1), tmpdir)
+    assert_equal [{}, broken], [Duel::Worker.new, Duel::Worker.new(broken: broken)].map { |worker| worker.hello.fetch("broken") }
+  ensure
+    ConfigProbe.loaded = nil
+  end
+
+  # Nor is one that exits, or recurses for ever, the end of the worker,
+  # and why is text that a report can have.
+  def test_files_that_exit
+    files = {"abort" => "abort 'no'", "exit" => "exit", "memory" => "raise NoMemoryError, 'no more'", "stack" => "def self.deep = deep + 1\ndeep",
+             "bytes" => 'raise "caf\\xE9"'}.map do |name, code|
+      File.join(tmpdir, "#{name}.rb").tap { |path| File.write(path, code) }
+    end
+    broken = nil
+    _, err = capture_subprocess_io { broken = Duel::Worker.load_files(files, tmpdir, partial: true) }
+
+    assert_equal "no\n", err
+    assert_equal ["SystemExit: no", "SystemExit: exit", "NoMemoryError: no more", "RuntimeError: caf\uFFFD"],
+      broken.fetch_values("abort.rb", "exit.rb", "memory.rb", "bytes.rb")
+    assert_match(/\A(SystemStackError|Java::JavaLang::StackOverflowError): /, broken.fetch("stack.rb"))
+    assert_raises(SystemExit) { Duel::Worker.load_files([files.fetch(1)], tmpdir, partial: false) }
+    File.write(files.first, "raise Interrupt")
+
+    assert_raises(Interrupt) { Duel::Worker.load_files(files.first(1), tmpdir, partial: true) }
+  end
+
+  def test_main_goes_on_without_a_file
+    root = project(File.join(tmpdir, "version"))
+    File.write(File.join(root, "duel", "a_duel.rb"), 'raise "oops"')
+    server, control = Duel::Control.listen(File.join(short_tmpdir, "c.sock"), unix: Duel::Control::UNIX)
+    with_env("DUEL_PARTIAL" => "1") do
+      worker = Thread.new { Duel::Worker.main(root, root, control) }
+      server = ready(server, worker).accept
+      hello = Duel::Message.read(ready(server, worker))
+
+      assert_equal [["work"], {"duel/a_duel.rb" => "RuntimeError: oops"}], [hello.fetch("benchmarks").map { |b| b.fetch("name") }, hello.fetch("broken")]
+      server.close
+      worker.join(5)
+    end
+  ensure
     $LOAD_PATH.delete(File.join(root, "lib"))
   end
 

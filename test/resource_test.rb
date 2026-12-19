@@ -95,6 +95,13 @@ class ResourceTest < DuelTest
     end
 
     assert_equal "head-1: two prepare blocks set X (1, 2)", error.message
+    prepared = lambda do |env, *vars|
+      Duel::Resource.prepare(vars.map { |its| ->(_) { its } }, File.join(tmpdir, "w"), "head-1", "/c", env: env, ruby: "/ruby", timeout: 1.0, cache: "c") { nil }
+    end
+
+    assert_equal({"X" => "1", "Y" => "y"}, prepared.call({"X" => nil, "Y" => "y"}, {"X" => "1"}), "what its Ruby's environment unsets")
+    assert_raises(Duel::Failed) { prepared.call({"X" => nil}, {"X" => "1"}, {"X" => "2"}) }
+    assert_raises(Duel::Failed) { prepared.call({"X" => "0"}, {"X" => "1"}) }
   end
 
   def test_a_directory_of_its_own
@@ -581,6 +588,11 @@ class ResourceTest < DuelTest
     error = assert_raises(Duel::Failed) { Duel::Resource.environment("head-1", {"A" => "1", "B" => "2"}, {"B" => "3"}) }
 
     assert_equal "head-1: two prepare blocks set B (2, 3)", error.message
+    assert_equal({"B" => "3"}, Duel::Resource.environment("head-1", {"B" => nil}, {"B" => "3"}, given: {"B" => nil}))
+    [[{"B" => nil}, {}], [{"B" => "2"}, {"B" => nil}]].each do |env, given|
+      assert_raises(Duel::Failed) { Duel::Resource.environment("head-1", env, {"B" => "3"}, given: given) }
+    end
+    assert_raises(Duel::Failed) { Duel::Resource.environment("head-1", {"B" => nil}, {"B" => "3"}) }
   end
 
   # A log of a Windows program's lines, ending with CRLF: shown with LF.

@@ -107,6 +107,13 @@ module Duel
     # :version_file for the one its version file names, a path, or a block
     # given the version's tree.
     attr_reader ruby: ruby
+
+    # Names a runtime to test the code on.
+    def runtime: (String | Symbol name, **untyped options) -> Runtime
+
+    # The runtimes #runtime named, by name.
+    attr_reader runtimes: Hash[String, Runtime]
+
     def ruby=: (ruby ruby) -> ruby
 
     # When the workflow comments on a pull request: :always, :results,

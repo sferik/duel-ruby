@@ -5,7 +5,8 @@ module Duel
   class Worker
     type hello = { "benchmarks" => Array[Definition::summary], "records" => Hash[String, Duel::record], "metrics" => Array[Metric::spec], "ruby" => String,
                    "memory" => bool, "profiler" => bool, "jit" => String?, "extensions" => Hash[String, String],
-                   "twice" => Hash[String, Array[String]], "foreign" => Array[String], "gem_dirs" => Array[String] }
+                   "twice" => Hash[String, Array[String]], "foreign" => Array[String], "gem_dirs" => Array[String],
+                   "broken" => Hash[String, String] }
 
     type ok = { "ok" => true }
 
@@ -72,8 +73,13 @@ module Duel
     # warm-up, or nil.
     def self.jit: (?engine: String) -> String?
 
+    # Loads files of benchmarks, and returns those it went on without.
+    def self.load_files: (Array[String] files, String root, ?partial: bool) -> Hash[String, String]
+
+    @broken: Hash[String, String]
+
     def initialize: (?Array[singleton(Metric)] plugin_metrics, ?Hash[String, Hash[Symbol, untyped]] measures,
-                     ?hooks: Hash[Symbol, Array[hook]], ?before: Array[String], ?candidate_lib: String?) -> void
+                     ?hooks: Hash[Symbol, Array[hook]], ?before: Array[String], ?candidate_lib: String?, ?broken: Hash[String, String]) -> void
 
     # Closes its metrics, last first, as it ends.
     def close: () -> void

@@ -58,6 +58,7 @@ module Duel
     @n: Integer?
     @seconds: Float?
     @skipped: String?
+    @unable: String?
     @error: String?
     @memory: Hash[String, Integer]?
     @profile: profile?
@@ -116,6 +117,12 @@ module Duel
 
     # @api private
     attr_writer error: String?
+
+    # The version that can't run it, where the other can.
+    attr_reader unable: String?
+
+    # @api private
+    attr_writer unable: String?
 
     # Each version's peak memory, in bytes.
     attr_reader memory: Hash[String, Integer]?

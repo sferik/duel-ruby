@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbconfig"
+require "rubygems" # (ZRuby starts without it)
 require "socket"
 require_relative "../duel"
 require_relative "context"
@@ -44,7 +45,7 @@ module Duel
       config.load_into(root, copies: copies)
       TOPLEVEL_BINDING.receiver.extend(DSL)
       # (A worker loads its kind of run's files alone: see Config#files.)
-      config.files_of(Duel.mode).each { |file| load file }
+      broken = load_files(config.files_of(Duel.mode), config.root)
       Context.check
       stops = Stops.new
       config.in_workers.each { |block| block.call(stops) }
@@ -53,7 +54,7 @@ module Duel
         GC.start
         # (Only a baseline's: the candidate's own code is the candidate's.)
         candidate = File.expand_path(candidate_root)
-        worker = new(config.metrics, config.measures, hooks: config.hooks, before: before,
+        worker = new(config.metrics, config.measures, hooks: config.hooks, before: before, broken: broken,
           candidate_lib: (File.join(candidate, "lib") unless candidate == root))
         begin
           socket = Control.connect(control)
@@ -69,12 +70,37 @@ module Duel
       end
     end
 
+    # Loads +files+ (of benchmarks). One that raises (or exits, or recurses
+    # until it's out of stack) fails the worker, but
+    # where it's to go on without it (PARTIAL): returned are those, by their
+    # path in +root+, with why. (The benchmarks that such a file defined
+    # before it raised are left out, as they may lack what comes after
+    # them: its setup, say.)
+    def self.load_files(files, root, partial: ENV.key?(PARTIAL))
+      broken = {} #: Hash[String, String]
+      files.each do |file|
+        defined = Duel.benchmarks.keys
+        begin
+          load file
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          # (Any but a signal: JRuby's, out of stack, is a Java error.)
+          raise if !partial || e.is_a?(SignalException)
+
+          Duel.benchmarks.keep_if { |name, _| defined.include?(name) }
+          broken[file.delete_prefix(File.join(root, ""))] = Message.why(e).partition("\n").first
+        end
+      end
+      broken
+    end
+
     # Its metric instances: the plugins' outermost, then the built-in
     # ones, CPU innermost (see Worker.made). +hooks+: the configuration's
     # (see Harness). +before+: the features loaded before the version was
     # (see Worker.main). +candidate_lib+: the candidate's lib/, for a
-    # baseline's (see Worker.foreign).
-    def initialize(plugin_metrics = [], measures = {}, hooks: NO_HOOKS, before: [], candidate_lib: nil)
+    # baseline's (see Worker.foreign). +broken+: the files that it couldn't
+    # load (see Worker.load_files).
+    def initialize(plugin_metrics = [], measures = {}, hooks: NO_HOOKS, before: [], candidate_lib: nil, broken: {})
+      @broken = broken
       @before = before
       @candidate_lib = candidate_lib
       @metrics, @specs = Worker.made(plugin_metrics + BUILT_IN, measures)
@@ -111,13 +137,13 @@ module Duel
 
     # What the runner learns first: the benchmarks (and what the DSL
     # methods recorded besides: see Duel.record), the metrics, whether peak
-    # memory and profiles can be measured here, and which of CRuby's JITs
-    # is on.
+    # memory and profiles can be measured here, which of CRuby's JITs is
+    # on, and the files that it went on without.
     def hello
       {"benchmarks" => @benchmarks.values.map(&:to_h), "records" => Duel.records, "metrics" => @specs, "ruby" => RUBY_DESCRIPTION,
        "memory" => !Native::Memory.used.nil?, "profiler" => Worker.profiler?, "jit" => Worker.jit,
        "extensions" => Worker.extensions, "twice" => Worker.twice(@before + $LOADED_FEATURES), "foreign" => Worker.foreign($LOADED_FEATURES - @before, @candidate_lib),
-       "gem_dirs" => Worker.gem_dirs}
+       "gem_dirs" => Worker.gem_dirs, "broken" => @broken}
     end
 
     # The native extensions loaded (CRuby's and TruffleRuby's builds, and
@@ -240,7 +266,7 @@ module Duel
       else raise ArgumentError, "unknown request #{request}"
       end
     rescue Exception => e # rubocop:disable Lint/RescueException
-      {"error" => "#{e.class}: #{e}", "backtrace" => e.backtrace.first(5)}
+      {"error" => Message.why(e), "backtrace" => e.backtrace.first(5)}
     end
 
     # The geometric mean of +values+, a metric's of each case. A value

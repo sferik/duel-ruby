@@ -11,6 +11,12 @@ module Duel
     # Whether a benchmark the baseline couldn't set up is new: skipped.
     def new_on_baseline?: (Definition::summary benchmark) -> bool
 
+    # Whether a benchmark that fails is tried on each version.
+    def tries_each?: () -> bool
+
+    # Whether a benchmark's counts and its peak memory are measured.
+    def counts?: () -> bool
+
     # `duel`'s judging.
     DUEL: Judging
   end

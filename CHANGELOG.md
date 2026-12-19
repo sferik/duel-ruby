@@ -7,8 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Runtimes: `c.runtime` in `.duel.rb` names a Ruby, with the JIT,
+  options and environment it runs with, such as YJIT and ZJIT on one
+  CRuby, or the JVM's C1 and C2 on one JRuby. `duel --runtime NAME` (or
+  `DUEL_RUNTIME`) compares two versions of the code on one. One that
+  isn't named is typed as a Ruby's version or path, with `+` and a JIT
+  (`ruby-4.0.1+zjit`, or `+zjit`). See
+  [Test on Ruby runtimes](docs/runtimes.md).
+- `duel runtimes` compares one version of the code on two or more
+  runtimes, and says how many times slower or faster each benchmark is
+  than on the first. It needs no copy of the tree, and no ratio fails it.
+  It leaves out a file or a benchmark that one of them can't run, or a
+  runtime that doesn't start, and says why.
+- `Duel.runtime`, the name of the runtime a worker runs on, for a file of
+  benchmarks to leave out what a runtime can't run.
+- A runtime with `bundle: false` runs outside the bundle, for a Ruby that
+  can't run Bundler, or that the bundle isn't installed for.
+- Benchmarks run on [ZRuby](https://github.com/tenderlove/zruby), outside
+  the bundle.
+- The JSON report's `settings` have the run's `runtime`.
+- With `c.push_base = :last_passed`, each runtime has a branch of its own
+  that marks the last commit it passed (`duel/passed.zjit/main`), so a
+  commit that passed on one can't hide a regression on another.
+- A plugin's tests can have a fake worker's benchmark defined on one
+  version alone (`workers.benchmark(name, only: "candidate")`).
+
 ### Changed
 
+- In the workflows that `duel init` writes, the Mark the commit passed job
+  waits only for another that moves the same branch, so one runtime's
+  doesn't cancel another's.
+- A `c.prepare` block may set a variable that its version's environment
+  only unsets, such as `GEM_HOME` on another Ruby.
 - Duel stops, and names the file, when the baseline's worker loaded a
   Ruby file of the candidate's `lib/` once its version had loaded, as a
   file of benchmarks that has `require_relative "../lib/my_gem"` makes
@@ -18,6 +50,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An error whose message isn't valid UTF-8 no longer crashes Duel as it
+  writes its report. Each byte that can't be read is a `�` there.
+- Where the versions run on another Ruby than the one that runs Duel
+  (`c.ruby`), the default warm-up, number of workers, number of
+  benchmarks at once and timeout are those of the versions' Rubies, and
+  JRuby's or TruffleRuby's where either version runs on one. They were
+  the runner's Ruby's, so a version on JRuby under a runner on CRuby was
+  measured before its JIT had warmed up, and got a minute to start, not
+  five.
 - The docs and the workflows that `duel init` writes say to accept a
   regression with `git push --force origin main:duel/passed/main`. They
   left out `--force`, which a branch that Duel marked passed on GitHub

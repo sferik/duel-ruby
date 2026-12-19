@@ -53,6 +53,8 @@ module Duel
     @err: _Output
     @markdown: String?
     @json: String?
+    # The runtime asked for (--runtime), as it was typed.
+    @runtime: String?
     @settings: Settings?
     @config: Config?
     # The Config::RUN_SETTINGS options given.
@@ -101,6 +103,9 @@ module Duel
 
     # duel clean: removes what Duel keeps, and the baseline's worktree.
     def clean: (Array[String] argv) -> Integer
+
+    # What's left of the arguments once the options are parsed.
+    def arguments: (Array[String] rest) -> void
 
     # The settings, parsed, as the command takes them.
     def settle: (Settings settings) -> Settings

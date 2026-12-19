@@ -452,7 +452,7 @@ class InitTest < DuelTest
 
     assert_equal "${{ steps.compare.outputs.passed }}", jobs.dig("duel", "outputs", "passed")
     assert_equal ["duel", {"contents" => "write"}, "Mark the commit passed"], passed.values_at("needs", "permissions", "name")
-    assert_equal({"group" => "${{ github.workflow }}-passed-${{ github.ref_name }}", "cancel-in-progress" => false}, passed.fetch("concurrency"),
+    assert_equal({"group" => "${{ github.workflow }}-passed-${{ needs.duel.outputs.passed }}", "cancel-in-progress" => false}, passed.fetch("concurrency"),
       "one at a time for each branch")
     assert_equal "${{ !cancelled() && github.event_name == 'push' && needs.duel.outputs.passed != '' }}", passed.fetch("if")
     assert_equal({"GH_TOKEN" => "${{ github.token }}", "BRANCH" => "${{ needs.duel.outputs.passed }}"}, step.fetch("env"), "the branch Duel names")

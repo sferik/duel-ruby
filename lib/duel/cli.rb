@@ -41,10 +41,11 @@ module Duel
     # @api private
     USAGE = "Usage: duel [options]\n       duel base [options]\n       duel init [options]\n" \
       "       duel clean [--config PATH]\n       duel comment [options]\n       duel mark-passed BRANCH\n" \
-      "       duel badge BRANCH [options]\n       duel COMMAND [options]\n\n" \
+      "       duel badge BRANCH [options]\n       duel runtimes [options] [RUNTIME...]\n       duel COMMAND [options]\n\n" \
       "Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit `duel` would\n" \
       "compare with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git\n" \
       "worktree, and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.\n" \
+      "`duel runtimes` compares this tree on one Ruby, or JIT, with others.\n" \
       "`duel COMMAND` runs a command a gem adds (duel/command/COMMAND: duel-rank's `duel rank`, say).\n\n"
 
     # Where GitHub Actions has a step set its outputs.
@@ -82,10 +83,10 @@ module Duel
 
     # The variables that set options, to their values: DUEL_ and the
     # option's name (DUEL_LIMIT=1.05 is --limit 1.05, DUEL_TIME_LIMIT
-    # --time-limit), for --base, --candidate, --filter, --ruby, and each
+    # --time-limit), for --base, --candidate, --filter, --ruby, --runtime, and each
     # option .duel.rb can set too (Config::RUN_SETTINGS). An option given
     # beats its variable, which beats .duel.rb.
-    ENV_OPTIONS = [:base, :candidate, :filter, :ruby, *Config::RUN_SETTINGS.keys].to_h { |name| ["DUEL_#{name.upcase}", "--#{name.to_s.tr("_", "-")}"] }.freeze
+    ENV_OPTIONS = [:base, :candidate, :filter, :ruby, :runtime, *Config::RUN_SETTINGS.keys].to_h { |name| ["DUEL_#{name.upcase}", "--#{name.to_s.tr("_", "-")}"] }.freeze
 
     # What DUEL_FORCE's values say: to compare whatever changed
     # (--force), or not.
@@ -154,6 +155,7 @@ module Duel
       config = @config = settings.config_path ? Duel.load_config(settings.config_path) : Config.new
       # (.duel.rb's, but where an option says: c.limit, unless --limit.)
       config.run_settings.each { |name, value| set(settings, name, value) unless @given.include?(name) }
+      settings.runtime = @runtime&.then { |text| Runtime.named(text, config) }
       Lock.hold(config.state) { perform(config, settings) }
     rescue Error => e
       @err.puts "duel: #{e}"
@@ -189,13 +191,18 @@ module Duel
       settings = Settings.defaults
       settings.jobs = [Etc.nprocessors / CPUS_PER_LANE, 1].max
       settings.fit = %i[jobs processes]
-      rest = parser(settings).parse(env_options + @argv)
-      raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
-
+      settings.by_engine = %i[jobs processes timeout]
+      arguments(parser(settings).parse(env_options + @argv))
       configured(settle(settings))
     end
 
     private
+
+    # What's left of the arguments once the options are parsed, +rest+:
+    # none is a mistake to `duel`. A command that takes some keeps them.
+    def arguments(rest)
+      raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
+    end
 
     # +settings+, parsed, as the command takes them: for `duel`, with the
     # baseline the run's event says, and what CI says of the run. A
@@ -688,10 +695,11 @@ module Duel
     end
 
     # Sets +settings+' +name+d setting to +value+: a number of processes,
-    # that many, not as many as fit in memory.
+    # that many, not as many as fit in memory, nor a Ruby's default.
     def set(settings, name, value)
       settings[name] = value
       settings.fit -= [name]
+      settings.by_engine -= [name]
     end
 
     # What --help says first: `duel`'s usage, or the command's.
@@ -728,6 +736,8 @@ module Duel
         end
         o.on("--ruby version-file|PATH", "Each version's Ruby: the one its version file names (.ruby-version, say), or a",
           "path (default: c.ruby, or this one)") { |v| settings.ruby = (v.tr("_", "-") == "version-file") ? :version_file : v }
+        o.on("--runtime RUNTIME", "What both versions run on: one that c.runtime names, or a Ruby's version or path, with",
+          "+ and a JIT if it's to run with one (ruby-4.0.1+zjit, or +zjit for this Ruby)") { |v| @runtime = v }
         o.on("--force", "Compare even if nothing watched changed") { settings.force = true }
         o.on("--config PATH", "Config file (default: .duel.rb, or in .config/: duel.rb or duel/config.rb)") { |v| settings.config_path = v }
         o.on("--markdown PATH", "Also write the report to PATH in Markdown, for a pull request comment (on GitHub",

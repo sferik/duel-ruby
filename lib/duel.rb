@@ -3,6 +3,7 @@
 require_relative "duel/version"
 require_relative "duel/platform"
 require_relative "duel/config"
+require_relative "duel/runtime"
 require_relative "duel/config_file"
 require_relative "duel/metric"
 require_relative "duel/control"
@@ -131,6 +132,16 @@ module Duel
   # @api private
   SIDE = "DUEL_SIDE"
 
+  # The variable that tells a worker the name of its runtime (see
+  # Duel.runtime), and that gives `duel` its --runtime.
+  # @api private
+  RUNTIME = "DUEL_RUNTIME"
+
+  # Set for a worker that's to go on without the files of benchmarks that
+  # it can't load (see RuntimeComparison), where any other fails.
+  # @api private
+  PARTIAL = "DUEL_PARTIAL"
+
   # What a worker's blocks (Config#in_worker) are given: blocks to run
   # when the worker ends, last first.
   class Stops
@@ -255,6 +266,17 @@ module Duel
     # the earlier entry of each of a rank's pairs on the head's side, and
     # the later on the base's (see DSL#duel's entry:).
     def side = ENV.fetch(SIDE, nil)
+
+    # The name of the runtime this worker runs on (see Config#runtime), as
+    # a String, or nil where the run was given none (or an empty one, as
+    # the runner takes DUEL_RUNTIME). A file of benchmarks
+    # can leave out what a runtime can't run:
+    #
+    #   duel("parse: natively") { MyLib.native_parse(INPUT) } unless Duel.runtime == "zruby"
+    def runtime
+      name = ENV.fetch(RUNTIME, "")
+      name unless name.empty?
+    end
 
     # Each file's hooks (see DSL#setup, say), by its path, then by name.
     # @api private

@@ -115,7 +115,8 @@ module Duel
     # The two versions, and why any benchmark was skipped.
     def compared
       why = " The baseline can't run the skipped #{(@skipped == 1) ? "benchmark" : "benchmarks"}." if @skipped.positive?
-      "Compared #{@candidate} with #{@baseline}.#{why}"
+      on = @settings.runtime&.then { |runtime| " on #{Report.code(runtime.name)}" }
+      "Compared #{@candidate} with #{@baseline}#{on}.#{why}"
     end
 
     # What the run left undone at its time limit, if it reached it.

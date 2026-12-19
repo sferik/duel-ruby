@@ -547,6 +547,9 @@ class SpawnTest < DuelTest
     File.write(@log, "")
 
     assert_equal "", Duel::Spawn.tail(@log, nil)
+    File.binwrite(@log, "caf\xE9\n")
+
+    assert_equal "caf\uFFFD\n", Duel::Spawn.tail(@log, nil), "text, whatever it printed"
   end
 
   # A failure's message, with the end of its log where there's a log with

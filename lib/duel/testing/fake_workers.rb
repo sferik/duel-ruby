@@ -38,9 +38,10 @@ module Duel
 
       # Each version's Ruby (RUBY_DESCRIPTION), native extensions
       # ({feature => path}), those loaded twice ({feature => paths}), the
-      # candidate's Ruby files that it loaded (paths) and directories gems
-      # are installed in, by version.
-      attr_reader :rubies, :extensions, :twice, :foreign, :gem_dirs
+      # candidate's Ruby files that it loaded (paths), directories gems
+      # are installed in and files it went on without ({path => why}), by
+      # version.
+      attr_reader :rubies, :extensions, :twice, :foreign, :gem_dirs, :broken
 
       # Each version's CPU time per iteration, in nanoseconds (by default).
       attr_reader :per_iteration
@@ -54,6 +55,7 @@ module Duel
         @profiler = true
         @benchmarks = {}
         @records = {}
+        @only = {}
         @measures = {}
         @failures = {}
         @per_iteration = {"baseline" => 100_000, "candidate" => 100_000}
@@ -64,6 +66,7 @@ module Duel
         @twice = {"baseline" => {}, "candidate" => {}}
         @foreign = {"baseline" => [], "candidate" => []}
         @gem_dirs = {"baseline" => [], "candidate" => []}
+        @broken = {"baseline" => {}, "candidate" => {}}
       end
 
       # A benchmark (as a worker's hello has it), whose measures are the
@@ -72,8 +75,10 @@ module Duel
       # iteration. A +process+ benchmark's runs (see Worker#run) are the
       # block's too (of one iteration), with a "peak" of their own (by
       # default, 1 MB). Its +meta+ is what its kind of run knows of it (see
-      # DSL#duel's meta:).
-      def benchmark(name, judge: %w[timed counted], process: nil, meta: {}, &measures)
+      # DSL#duel's meta:). With +only+, a version ("baseline" or
+      # "candidate"), only that version's workers define it.
+      def benchmark(name, judge: %w[timed counted], process: nil, meta: {}, only: nil, &measures)
+        @only[name] = only
         @benchmarks[name] = {"name" => name, "judge" => judge, "process" => process, "meta" => meta}
         @measures[name] = measures || lambda do |side, iterations, _label|
           {"timed" => {"cpu" => iterations * per_iteration.fetch(side)}, "counted" => {"allocations" => iterations * 2},
@@ -81,7 +86,8 @@ module Duel
         end
       end
 
-      def benchmarks = @benchmarks.dup
+      # Those that +side+'s workers define, or either's.
+      def benchmarks(side = nil) = @benchmarks.reject { |name, _| side && ![nil, side].include?(@only.fetch(name)) }
 
       # Makes +label+'s +op+ of +name+ (nil: any) raise +error+.
       def fail(label, op, name = nil, error: Failed.new("#{label}: RuntimeError: oops")) = @failures[[label, op, name]] = error
@@ -160,7 +166,7 @@ module Duel
 
         def side = Side::LABELS.invert.fetch(label.split("-").first)
 
-        def benchmarks = @workers.benchmarks
+        def benchmarks = @workers.benchmarks(side)
 
         def records = @workers.records
 
@@ -197,6 +203,8 @@ module Duel
         def foreign = @workers.foreign.fetch(side)
 
         def gem_dirs = @workers.gem_dirs.fetch(side)
+
+        def broken = @workers.broken.fetch(side)
 
         # A run of a process benchmark (logged as a "run" of the benchmark
         # whose process it is).

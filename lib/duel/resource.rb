@@ -79,13 +79,14 @@ module Duel
     # +ruby+, which it gives the block +kept+ (to stop it later). Returns
     # +env+ with what each block returned (see .environment). Each
     # Resource's own env is +env+: a worker's, its version's alone, but a
-    # version's (+so_far+), with what the blocks before it returned too.
+    # version's (+so_far+), with what the blocks before it returned too. A
+    # block may set what +env+ unsets (the runner's bundle, say).
     # @api private
     def self.prepare(blocks, dir, name, root, env:, ruby:, timeout:, cache:, so_far: false)
       blocks.each_with_index.reduce(env) do |set, (block, i)|
         resource = new("#{dir}-#{i + 1}", name, root, timeout:, cache:, ruby:, env: so_far ? set : env)
         yield resource
-        environment(name, set, block.call(resource))
+        environment(name, set, block.call(resource), given: env)
       end
     end
 
@@ -101,10 +102,12 @@ module Duel
     attr_reader :env
 
     # +env+ with +vars+ (a prepare block's, for +name+) too: two that set
-    # a variable differently fail.
+    # a variable differently fail, but for the first to set one that's
+    # unset in +given+, the environment that the blocks started from.
     # @api private
-    def self.environment(name, env, vars)
+    def self.environment(name, env, vars, given: {})
       env.merge(vars) do |var, mine, theirs|
+        next theirs if mine.nil? && given.key?(var)
         raise Failed, "#{name}: two prepare blocks set #{var} (#{mine}, #{theirs})" unless mine == theirs
 
         mine

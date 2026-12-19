@@ -194,7 +194,7 @@ jobs:
     # before it). One that's running is never cancelled, and one that's
     # waiting gives way to a newer push's, which moves it further anyway.
     concurrency:
-      group: ${{ github.workflow }}-passed-${{ github.ref_name }}
+      group: ${{ github.workflow }}-passed-${{ needs.duel.outputs.passed }}
       cancel-in-progress: false
     if: ${{ !cancelled() && github.event_name == 'push' && needs.duel.outputs.passed != '' }}
     runs-on: ubuntu-latest
@@ -512,7 +512,9 @@ permission that moving a branch takes. Until the branch exists, and
 when the push's history doesn't have its commit, Duel compares the push
 with the commit before it. For a project in a subdirectory of its
 repository, the branch names the directory, such as
-`duel/passed-gems-parser/main`.
+`duel/passed-gems-parser/main`. For a run on a
+[runtime](runtimes.md#catch-a-regression-on-a-runtime), it names the
+runtime too, such as `duel/passed.zjit/main`.
 
 Git can't have a branch named `duel` and a branch named
 `duel/passed/main` at once, because a branch's name is a path, and

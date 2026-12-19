@@ -275,6 +275,15 @@ class BaselineTest < DuelTest
     app = project(File.join(@repo, "gems", "my_app"))
 
     assert_equal "duel/passed-gems-my_app/main", Duel::Baseline.new(Duel::Config.new(app), settings(pushed: "main")).passed_branch
+    # (Each runtime's own, as a branch can be named.)
+    {"zjit" => "zjit", "jruby-10.1.3.0+c1" => "jruby-10-1-3-0-c1", "my_ruby" => "my_ruby", "/a//b" => "-a-b"}.each do |name, named|
+      runtime = Duel::Runtime.new(name)
+
+      assert_equal "duel/passed.#{named}/main", baseline(pushed: "main", runtime: runtime).passed_branch
+      assert_equal "duel/passed-gems-my_app.#{named}/main",
+        Duel::Baseline.new(Duel::Config.new(app), settings(pushed: "main", runtime: runtime)).passed_branch
+    end
+    git("check-ref-format", "--branch", baseline(pushed: "main", runtime: Duel::Runtime.new("a..b.lock")).passed_branch)
   end
 
   # The ref is found once (none, too).

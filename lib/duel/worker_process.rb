@@ -26,8 +26,9 @@ module Duel
     # loaded (see Worker.extensions), those it loaded twice (see
     # Worker.twice), the candidate's Ruby files it loaded (see
     # Worker.foreign), and the directories gems are installed in (see
-    # Worker.gem_dirs).
-    attr_reader :description, :extensions, :twice, :foreign, :gem_dirs
+    # Worker.gem_dirs), and the files it couldn't load (see
+    # Worker.load_files).
+    attr_reader :description, :extensions, :twice, :foreign, :gem_dirs, :broken
 
     # Where a worker on +ruby+ loads Duel from, ahead of anything else
     # (a version's own bundle, which may not have Duel, or an older one):
@@ -78,6 +79,7 @@ module Duel
       @twice = hello.fetch("twice")
       @foreign = hello.fetch("foreign")
       @gem_dirs = hello.fetch("gem_dirs")
+      @broken = hello.fetch("broken")
     end
 
     # Sends a request, and returns the reply, or raises Failed with its

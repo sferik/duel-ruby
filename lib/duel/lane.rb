@@ -83,6 +83,7 @@ module Duel
       @resources = []
       @workers = []
       @lock = Mutex.new
+      @asked = {}
       @config = config
       @settings = settings
       @sides = sides
@@ -91,7 +92,8 @@ module Duel
       @bases = started.first(processes)
       @candidates = started.drop(processes)
       @profiler = @candidates.first.profiler
-      @warm = settings.warm || (started.any?(&:jit) ? CRUBY_JIT_WARM : JIT_WARM)
+      # (One version may be on JRuby, and the other on a CRuby with a JIT on.)
+      @warm = settings.warm || [EngineDefaults.for(*sides.each_value.map(&:engine)).warm, (CRUBY_JIT_WARM if started.any?(&:jit))].compact.max
       check_builds
       opened = true
     ensure
@@ -162,6 +164,17 @@ module Duel
 
     def benchmarks = @candidates.first.benchmarks
 
+    # The names of those that only one version's workers defined, by the
+    # version that did.
+    def only_on
+      defined = firsts.transform_values { |worker| worker.benchmarks.keys }
+      {"baseline" => defined.fetch("baseline") - defined.fetch("candidate"), "candidate" => defined.fetch("candidate") - defined.fetch("baseline")}
+    end
+
+    # The files of benchmarks that each version's workers went on without,
+    # with why (see Worker.load_files), by version.
+    def broken = firsts.transform_values(&:broken)
+
     # What the DSL methods recorded as the workers loaded their files
     # (see Duel.record), by key.
     def records = @candidates.first.records
@@ -183,6 +196,7 @@ module Duel
     def compare(name)
       result = Result.new(name)
       started = monotonic
+      @asked = {}
       if process_of(name)
         measure_process(name, result)
       else
@@ -197,6 +211,28 @@ module Duel
       end
       result.seconds = monotonic - started
       result
+    rescue Failed => e
+      raise unless @judging.tries_each?
+
+      first = Lane.first_failure(e)
+      label, failed, others = failed_in(first) || raise
+      asked = @asked.values_at(label, Side::LABELS.fetch(failed)).compact.first || [[["sample", {n: 1, runs: 1, count: false}], 1]]
+      raise unless runs?(others, name, asked)
+      # (A process that then runs where it failed fails at random, and may
+      # on either. A worker that failed may have crashed, so isn't asked.)
+      raise if process_of(name) && runs?((failed == "baseline") ? @bases : @candidates, name, asked)
+
+      Result.new(name).tap do |result|
+        result.unable = failed
+        result.error = first.message
+      end
+    end
+
+    # What failed first, of +error+ and what it was raised in the wake of:
+    # a worker that crashed fails to tear down too.
+    def self.first_failure(error)
+      cause = error.cause
+      cause.instance_of?(Failed) ? first_failure(cause) : error
     end
 
     # Profiles of the benchmark on each version (+n+ iterations a
@@ -215,6 +251,81 @@ module Duel
     end
 
     private
+
+    # The label of the worker that +error+ is of (it starts with it), its
+    # version, and the other's workers, or nil where it's no worker's.
+    # (One of its own, for peak memory, is no longer among the lane's.)
+    def failed_in(error)
+      found = error.message.match(/\A((\w+)-\d+)[ :]/) or return
+      label, named = found.captures #: [String, String]
+      case Side::LABELS.key(named)
+      when "baseline" then [label, "baseline", @candidates]
+      when "candidate" then [label, "candidate", @bases]
+      end
+    end
+
+    # Whether +workers+, a version's, run +name+, which failed on the
+    # other: all that was +asked+ of the worker that it failed in, or of a
+    # process benchmark, every run of that version's, in the first of
+    # them, once every one has let go of what it set up. (It may fail only
+    # once it has run for a while, on either.)
+    def runs?(workers, name, asked)
+      process = process_of(name)
+      worker = workers.first #: WorkerProcess
+      if process
+        asked.sum { |_, times| times }.times do
+          on_time
+          worker.run(process)
+        end
+      else
+        workers.each { |each| let_go(each, name) }
+        worker.request("setup", name)
+        asked.each do |(op, args), times|
+          times.times do
+            on_time
+            worker.request(op, name, **args)
+          end
+        end
+        worker.request("teardown", name)
+      end
+      true
+    rescue Failed
+      false
+    end
+
+    # A sample of +name+ from +worker+ (see WorkerProcess#sample).
+    def sample(worker, name, n, runs: 1, count: false) = ask(worker, "sample", name, n:, runs:, count:)
+
+    # What +worker+ replies to +op+ of +name+, with +args+, noted as asked
+    # of it (see #runs?): once, with how many times in a row, as a warm-up
+    # asks for the same sample over and over.
+    def ask(worker, op, name, **args)
+      note(worker.label, op, args)
+      worker.request(op, name, **args)
+    end
+
+    # A run of +process+ by +worker+ (see WorkerProcess#run), noted under
+    # its version's label: its runs share all but the worker that starts
+    # them, which does nothing else.
+    def run_process(worker, process)
+      note(worker.label.partition("-").first, "run", {})
+      worker.run(process)
+    end
+
+    # Notes +op+, with +args+, as asked of +label+.
+    def note(label, op, args)
+      noted = @lock.synchronize { @asked[label] ||= [] }
+      request = [op, args] #: [String, Hash[Symbol, Integer | bool]]
+      noted << [request, 0] unless noted.last&.first == request
+      noted.fetch(-1)[1] += 1
+    end
+
+    # Tears +name+ down in +worker+, if it's set up there.
+    def let_go(worker, name)
+      worker.request("teardown", name)
+    rescue Failed
+      nil
+    end
 
     # Tears +name+ down in +workers+, unless this thread is being killed
     # (Ctrl-C, or a cancelled job's SIGTERM: see Runner#measure_all). Then
@@ -241,11 +352,16 @@ module Duel
       label = "#{version.label}-#{index + 1}"
       env = Resource.prepare(@config.prepares.fetch(:worker), File.join(@dir, label), label, version.root, env: version.env,
         ruby: version.ruby, timeout: @settings.timeout, cache: @config.cache) { |resource| keep(@resources, resource) }
+      env = version.with_options(env)
       copies = Lane.copy_native(version.root, File.join(@dir, "#{label}.native")) if version.engine == "ruby"
       env = env.merge(Config::NATIVE_COPIES => copies) if copies
-      worker = WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
-        config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
-        gc: gc)
+      worker = begin
+        WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
+          config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
+          gc: gc)
+      rescue Failed => e
+        raise Failed, [e, version.runtime&.bundled].compact.join(". ")
+      end
       keep(@workers, worker)
       check_jit(side, worker, env, version.engine)
       worker
@@ -257,7 +373,20 @@ module Duel
     # A CRuby without the JIT ignores its variable, as one before 4.0, or
     # built without ZJIT, does RUBY_ZJIT_ENABLE, and so do JRuby and
     # TruffleRuby, whose JIT is their own.
+    #
+    # And fails where its version's runtime asks for a JIT, or for none (see
+    # Runtime), and +worker+ runs another, which a prepare block, or the
+    # code as it loaded, turned on, say.
     def check_jit(side, worker, env, engine)
+      runtime = @sides.fetch(side).runtime
+      on = worker.jit
+      if on && runtime&.jit && !runtime.jit.to_s.eql?(on)
+        chosen = runtime.jit #: Symbol
+        asked = (chosen == :none) ? "no JIT" : chosen.upcase
+        raise Failed, "the #{side}'s workers run #{on.upcase}, and the runtime #{runtime.name} asks for #{asked}: something turned " \
+          "#{on.upcase} on, such as RUBYOPT, a prepare block, or the code as it loaded"
+      end
+
       jit, variable = JIT_VARIABLES.find { |_, name| JIT_ON.include?(env.fetch(name) { ENV[name] }) }
       return if jit.nil? || worker.jit == jit
 
@@ -387,12 +516,13 @@ module Duel
 
     def measure(name, result)
       judge = benchmarks.fetch(name).fetch("judge")
+      counts = @judging.counts?
       unless judge.include?("timed")
-        count(name, result.n = COUNTS_ONLY, result)
+        result.n = COUNTS_ONLY
+        count(name, COUNTS_ONLY, result) if counts
         return
       end
 
-      timings_only = !judge.include?("counted")
       target = @measuring.sample_ns(benchmarks.fetch(name))
       n = calibrate(name, target, 1)
       warm(name, n)
@@ -406,13 +536,13 @@ module Duel
       end
       timeable!(floors, n)
       result.n = n
-      peak_memory(name, n, result) if judge.include?("peak_memory")
+      peak_memory(name, n, result) if counts && judge.include?("peak_memory")
       judge(name, n, floors, result)
       # (Counted once it's timed: on JRuby, the bytes a benchmark allocates
       # can fall as its JIT compiles it, so a count right after a short
       # warm-up could find one version's workers further along than the
       # other's.)
-      count(name, n, result) unless timings_only
+      count(name, n, result) if counts && judge.include?("counted")
     end
 
     # A process benchmark's samples (see DSL#duel_process): each the
@@ -449,14 +579,15 @@ module Duel
     # Every worker runs the benchmark a few times, and then, all at once
     # (none of it is measured, so they needn't take turns), for the
     # seconds --warm says (Settings#warm), or else until it's steady (see
-    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most. Not
+    # #steady), for the versions' Rubies' seconds at most (see
+    # EngineDefaults), or CRUBY_JIT_WARM's. Not
     # past the deadline (see #initialize): it ends there, with TimeUp.
     def warm(name, n)
       warm_until = [monotonic + @warm, @deadline].min
       in_parallel(every_worker) do |worker|
-        2.times { worker.sample(name, n) }
+        2.times { sample(worker, name, n) }
         if @settings.warm
-          worker.sample(name, n) until monotonic > warm_until
+          sample(worker, name, n) until monotonic > warm_until
         else
           steady(worker, name, n, warm_until)
         end
@@ -509,7 +640,7 @@ module Duel
       loop do
         # (A sample of cases by its geometric mean, not its quickest case,
         # as #above_floors? reads it: what's steady is what's judged.)
-        samples << worker.sample(name, n).fetch("timed").fetch("cpu")
+        samples << sample(worker, name, n).fetch("timed").fetch("cpu")
         now = monotonic
         return [samples, now] if now > window_until || now > warm_until
       end
@@ -818,7 +949,7 @@ module Duel
       process = process_of(name)
       replies = if process
         # (Each run of one version's next to one of the other's.)
-        each_run = Array.new(n) { order.map { |worker| worker.run(process) } }
+        each_run = Array.new(n) { order.map { |worker| run_process(worker, process) } }
         fastest = order.zip(each_run.transpose).to_h do |worker, samples|
           # (Never nil: each worker in order has its runs.)
           ran = samples #: Array[ProcessSample::sampled]
@@ -828,7 +959,7 @@ module Duel
         @peaks.fetch("candidate") << fastest.fetch(candidate).fetch("peak")
         fastest
       else
-        order.to_h { |worker| [worker, worker.sample(name, n, runs: runs, count: count)] }
+        order.to_h { |worker| [worker, sample(worker, name, n, runs: runs, count: count)] }
       end
       [replies.fetch(base), replies.fetch(candidate)]
     end
@@ -922,7 +1053,7 @@ module Duel
           on_time
           peaks.fetch(side) << fresh(side) do |worker|
             worker.request("setup", name, trial: false)
-            worker.request("memory", name, n: n).fetch("peak")
+            ask(worker, "memory", name, n: n).fetch("peak")
           end
         end
       end

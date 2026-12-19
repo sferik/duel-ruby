@@ -78,7 +78,8 @@ module Duel
       head = {"schema" => SCHEMA, "duel_version" => VERSION, "status" => status, "exit" => exit, "passed_anyway" => passed_anyway,
               "message" => message, "settings" => {"confidence" => settings.confidence, "limit" => settings.limit, "filter" => settings.filter.source,
                                                    "jobs" => settings.jobs, "processes" => settings.processes, "timeout" => settings.timeout,
-                                                   "time_limit" => settings.time_limit, "warm" => settings.warm, "force" => settings.force}}
+                                                   "time_limit" => settings.time_limit, "warm" => settings.warm, "force" => settings.force,
+                                                   "runtime" => settings.runtime&.name}}
       kind ? head.merge("kind" => kind) : head
     end
 

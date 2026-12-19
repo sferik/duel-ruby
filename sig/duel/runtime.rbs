@@ -1,0 +1,88 @@
+module Duel
+  # What benchmarks run on: a Ruby, the JIT it runs with, and the options
+  # and environment it starts with.
+  class Runtime
+    # A JIT a runtime can be given: CRuby's, JRuby's, or none.
+    type jit = :none | :yjit | :zjit | :c1 | :c2
+
+    # @api private
+    NAME: Regexp
+
+    # @api private
+    FLAGS: Hash[String, Hash[Symbol, Array[String]]]
+
+    # @api private
+    CRUBY_JITS: Array[Symbol]
+
+    # @api private
+    JITS: Array[Symbol]
+
+    # @api private
+    OPTIONS: Hash[String, String]
+
+    @ruby: String?
+    @options: Array[String]
+    @env: Hash[String, String?]
+    @bundle: bool
+
+    # The JITs that +engine+ can be told to run with.
+    # @api private
+    def self.jits: (String engine) -> Array[Symbol]
+
+    # @api private
+    PAD: String
+
+    # What to add to each environment, so that each has as many variables
+    # and bytes.
+    # @api private
+    def self.padding: (Array[Hash[String, String?]] envs, ?inherited: Hash[String, String]) -> Array[Hash[String, String]]
+
+    # The runtime that +text+ names: one of +config+'s, or as it's typed.
+    # @api private
+    def self.named: (String text, Config config) -> Runtime
+
+    # A runtime as it's typed.
+    # @api private
+    def self.parse: (String text) -> Runtime
+
+    # Its name, as reports have it.
+    attr_reader name: String
+
+    # The JIT it was given, or nil.
+    attr_reader jit: Symbol?
+
+    def initialize: (String name, ?ruby: String?, ?jit: Symbol?, ?options: String | Array[String], ?env: Hash[String, String?],
+                     ?java_home: String?, ?bundle: bool, ?root: String?) -> void
+
+    # The path of its Ruby, or nil for the Ruby a version would run on
+    # anyway.
+    # @api private
+    def ruby: () -> String?
+
+    # The engine of its Ruby.
+    # @api private
+    def engine: (String ruby) -> String
+
+    # What its workers get in their environment.
+    # @api private
+    def environment: (String ruby, String engine) -> Hash[String, String?]
+
+    # Its workers' environment, with its options.
+    # @api private
+    def with_options: (Hash[String, String?] env, String engine, ?inherited: Rubies::_Environment) -> Hash[String, String?]
+
+    # Its Ruby's description, with the JIT it was given.
+    # @api private
+    def described: (String ruby) -> String
+
+    # What to try where its workers fail to start in the bundle, or nil.
+    # @api private
+    def bundled: () -> String?
+
+    private
+
+    def outside: () -> Hash[String, String?]
+
+    def given: (Symbol option, untyped value, String give) { () -> boolish } -> void
+  end
+end

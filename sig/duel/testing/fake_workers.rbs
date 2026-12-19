@@ -23,6 +23,7 @@ module Duel
 
       @lock: Thread::Mutex
       @benchmarks: Hash[String, Definition::summary]
+      @only: Hash[String, String?]
       @measures: Hash[String, measures]
       @failures: Hash[[String, String, String?], Exception]
       @peaks: Hash[String, Array[Integer]]
@@ -48,6 +49,7 @@ module Duel
       attr_reader twice: Hash[String, Hash[String, Array[String]]]
       attr_reader foreign: Hash[String, Array[String]]
       attr_reader gem_dirs: Hash[String, Array[String]]
+      attr_reader broken: Hash[String, Hash[String, String]]
 
       # Each version's CPU time per iteration, in nanoseconds.
       attr_reader per_iteration: Hash[String, Integer]
@@ -56,9 +58,9 @@ module Duel
 
       # A benchmark, whose measures are the block's, or by default CPU
       # time per_iteration, two allocations and 1 KB per iteration.
-      def benchmark: (String name, ?judge: Array[String], ?process: Definition::process?, ?meta: Definition::meta) ?{ (String side, Integer iterations, String label) -> Hash[String, untyped] } -> measures
+      def benchmark: (String name, ?judge: Array[String], ?process: Definition::process?, ?meta: Definition::meta, ?only: String?) ?{ (String side, Integer iterations, String label) -> Hash[String, untyped] } -> measures
 
-      def benchmarks: () -> Hash[String, Definition::summary]
+      def benchmarks: (?String? side) -> Hash[String, Definition::summary]
 
       # Makes a worker's op of a benchmark (nil: any) raise.
       def fail: (String label, String op, ?String? name, ?error: Exception) -> Exception
@@ -127,6 +129,8 @@ module Duel
         def foreign: () -> Array[String]
 
         def gem_dirs: () -> Array[String]
+
+        def broken: () -> Hash[String, String]
 
         # A run of a process benchmark.
         def run: (Definition::process process) -> untyped
