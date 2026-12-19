@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `duel runtimes` compares one version of the code on two or more
   runtimes, and says how many times slower or faster each benchmark is
   than on the first. It needs no copy of the tree, and no ratio fails it.
-  It leaves out a file or a benchmark that one of them can't run, and
-  says why.
+  It leaves out a file or a benchmark that one of them can't run, or a
+  runtime that doesn't start, and says why.
 - `Duel.runtime`, the name of the runtime a worker runs on, for a file of
   benchmarks to leave out what a runtime can't run.
 - A runtime with `bundle: false` runs outside the bundle, for a Ruby that
@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `c.prepare` block may set a variable that its version's environment
+  only unsets, such as `GEM_HOME` on another Ruby.
 - Duel stops, and names the file, when the baseline's worker loaded a
   Ruby file of the candidate's `lib/` once its version had loaded, as a
   file of benchmarks that has `require_relative "../lib/my_gem"` makes

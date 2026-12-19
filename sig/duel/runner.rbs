@@ -275,6 +275,9 @@ module Duel
     # Each side, prepared once for the run.
     def prepare: () -> Hash[String, Side]
 
+    # Each side, its Ruby found.
+    def find_rubies: () -> Hash[String, Side]
+
     # What each side of the run measures, by name: its tree, and its own
     # Ruby and more of its environment, where it gives them.
     def sides: () -> Hash[String, Side]

@@ -58,19 +58,38 @@ module Duel
         first = found.fetch(0)
         others = found.drop(1)
         Baseline.build(config, settings.candidate_dir || config.root, "the tree")
-        compared = others.map do |other|
-          comparison = RuntimeComparison.new(config, settings, first, other, out:)
-          [comparison, comparison.run] #: RuntimeReport::compared
-        end
-        if compared.flat_map { |comparison, results| results + comparison.undefined.values.flatten }.empty?
+        comparisons = others.map { |other| RuntimeComparison.new(config, settings, first, other, out:) }
+        # (Each before any is measured, which may take long.)
+        comparisons.each(&:check)
+        compared, failed = compare(comparisons)
+        if failed.empty? && compared.flat_map { |comparison, results| results + comparison.undefined.values.flatten }.empty?
           return nothing("nothing to compare", "no benchmark to compare#{" that matches --filter" unless settings.filter.source.empty?}")
         end
 
-        status = compared.reject { |comparison, results| comparison.passed?(results) }.empty? ? 0 : 1
-        report = RuntimeReport.new(compared, settings:, exit: status)
+        status = (failed.empty? && compared.reject { |comparison, results| comparison.passed?(results) }.empty?) ? 0 : 1
+        report = RuntimeReport.new(compared, failed:, settings:, exit: status)
         out.puts report.text if others.size > 1
         publish(-> { report.markdown }, -> { report.to_h })
         status
+      end
+
+      # Runs +comparisons+, and returns those that ran, with their results,
+      # and why each of the rest couldn't, by its runtime's name: one whose
+      # workers don't start, say, keeps none of what the others measured.
+      # Where none ran, the first one's error is raised.
+      def compare(comparisons)
+        compared = [] #: Array[RuntimeReport::compared]
+        errors = {} #: Hash[String, Error]
+        comparisons.each do |comparison|
+          compared << [comparison, comparison.run]
+        rescue Error => e
+          name = comparison.candidate.name
+          errors[name] = e
+          out.puts "\nERROR #{name} wasn't compared: #{e}"
+        end
+        errors.each_value { |error| raise error } if compared.empty?
+
+        [compared, errors.transform_values(&:message)]
       end
 
       # The runtimes to compare, the first first: those asked for, or else

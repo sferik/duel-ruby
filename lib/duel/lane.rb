@@ -195,6 +195,7 @@ module Duel
     def compare(name)
       result = Result.new(name)
       started = monotonic
+      @iterations = 1
       if process_of(name)
         measure_process(name, result)
       else
@@ -209,13 +210,24 @@ module Duel
       end
       result.seconds = monotonic - started
       result
-    rescue Failed
+    rescue Failed => e
       raise unless @judging.tries_each?
 
-      errors = tried(name)
-      raise unless errors.size == 1
+      first = Lane.first_failure(e)
+      failed, others = sides_of(first) || raise
+      raise unless runs?(others, name)
 
-      Result.new(name).tap { |failed| failed.unable, failed.error = errors.first }
+      Result.new(name).tap do |result|
+        result.unable = failed
+        result.error = first.message
+      end
+    end
+
+    # What failed first, of +error+ and what it was raised in the wake of:
+    # a worker that crashed fails to tear down too.
+    def self.first_failure(error)
+      cause = error.cause
+      cause.instance_of?(Failed) ? first_failure(cause) : error
     end
 
     # Profiles of the benchmark on each version (+n+ iterations a
@@ -235,24 +247,39 @@ module Duel
 
     private
 
-    # What +name+, which failed, raises on each version, run once in its
-    # first worker, by version: none of one that runs it. (The worker may
-    # be gone, where it crashed or hung, which is one that can't.)
-    def tried(name)
-      process = process_of(name)
-      errors = {} #: Hash[String, String]
-      firsts.each do |side, worker|
-        if process
-          worker.run(process)
-        else
-          worker.request("setup", name)
-          worker.sample(name, 1)
-          worker.request("teardown", name)
-        end
-      rescue Failed => e
-        errors[side] = e.message
+    # The version whose worker +error+ is of (it starts with its label), and
+    # the other's workers, or nil where it's no worker's.
+    def sides_of(error)
+      [["baseline", @bases, @candidates], ["candidate", @candidates, @bases]].each do |side, workers, others| #: [String, Array[WorkerProcess], Array[WorkerProcess]]
+        return [side, others] if workers.any? { |worker| error.message.start_with?("#{worker.label} ", "#{worker.label}:") }
       end
-      errors
+      nil
+    end
+
+    # Whether +workers+, a version's, run +name+, which failed on the
+    # other: as many iterations as it did there, in the first of them, once
+    # every one has let go of what it set up.
+    def runs?(workers, name)
+      process = process_of(name)
+      worker = workers.first #: WorkerProcess
+      if process
+        worker.run(process)
+      else
+        workers.each { |each| let_go(each, name) }
+        worker.request("setup", name)
+        worker.sample(name, @iterations)
+        worker.request("teardown", name)
+      end
+      true
+    rescue Failed
+      false
+    end
+
+    # Tears +name+ down in +worker+, if it's set up there.
+    def let_go(worker, name)
+      worker.request("teardown", name)
+    rescue Failed
+      nil
     end
 
     # Tears +name+ down in +workers+, unless this thread is being killed
@@ -868,6 +895,7 @@ module Duel
     def sampled(name, n, base, candidate, base_first:, runs:, count:)
       on_time
 
+      @iterations = n
       order = base_first ? [base, candidate] : [candidate, base]
       process = process_of(name)
       replies = if process

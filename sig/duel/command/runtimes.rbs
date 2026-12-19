@@ -13,6 +13,10 @@ module Duel
 
       private
 
+      # Runs the comparisons: those that ran, with their results, and why
+      # each of the rest couldn't, by its runtime's name.
+      def compare: (Array[RuntimeComparison] comparisons) -> [Array[RuntimeReport::compared], Hash[String, String]]
+
       # The runtimes to compare, the first first.
       def runtimes: (Config config) -> Array[Runtime]
 

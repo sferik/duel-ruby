@@ -55,6 +55,9 @@ module Duel
 
     def passed?: (Array[Result] results) -> bool
 
+    # Finds both runtimes' Rubies, or raises an Error.
+    def check: () -> Hash[String, Side]
+
     private
 
     def confirm: (Array[Result] _suspects) -> nil

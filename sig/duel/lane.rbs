@@ -77,6 +77,11 @@ module Duel
     # version.
     def only_on: () -> Hash[String, Array[String]]
 
+    @iterations: Integer
+
+    # What failed first, of an error and its causes.
+    def self.first_failure: (Exception error) -> Exception
+
     # The files that each version's workers went on without, with why.
     def broken: () -> Hash[String, Hash[String, String]]
 
@@ -97,8 +102,14 @@ module Duel
 
     private
 
-    # What a benchmark that failed raises on each version, by version.
-    def tried: (String name) -> Hash[String, String]
+    # The version whose worker an error is of, and the other's workers.
+    def sides_of: (Exception error) -> [String, Array[WorkerProcess]]?
+
+    # Whether a version's workers run a benchmark that failed on the other.
+    def runs?: (Array[WorkerProcess] workers, String name) -> bool
+
+    # Tears a benchmark down in a worker, if it's set up there.
+    def let_go: (WorkerProcess worker, String name) -> void
 
     # Tears a benchmark down in the workers, unless this thread is being killed.
     def tear_down: (Array[WorkerProcess] workers, String name) -> void

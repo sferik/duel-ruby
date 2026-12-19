@@ -33,7 +33,7 @@ end
 |---|---|
 | `ruby:` | The Ruby: a version, as a `.ruby-version` file names it, installed with rbenv, chruby, mise, or asdf, or the path of any executable that runs Ruby, from the project's root. By default, the Ruby that the benchmarks would run on anyway (see [Run each version on its own Ruby](configuration.md#run-each-version-on-its-own-ruby)). |
 | `jit:` | The JIT (see [Choose a JIT](#choose-a-jit)). By default, whatever the Ruby does as it's started. |
-| `options:` | More options for the Ruby, as a String or a list of them, such as `"--yjit-call-threshold=10"` or `"-J-Xmx2g"`. They're added to `RUBYOPT`, `JRUBY_OPTS`, or `TRUFFLERUBYOPT`, whichever the Ruby reads. Duel fails for a Ruby that reads none of them, such as ZRuby. |
+| `options:` | More options for the Ruby, as a String or a list of them, such as `"--yjit-call-threshold=10"` or `"-J-Xmx2g"`. They're added to `RUBYOPT`, `JRUBY_OPTS`, or `TRUFFLERUBYOPT`, whichever the Ruby reads. Duel fails for a Ruby that reads none of them, such as ZRuby. They're for the workers alone, and not for what `c.prepare` runs for a version. |
 | `env:` | Environment variables, as a Hash. `nil` unsets one. |
 | `java_home:` | The JVM that JRuby runs on (`JAVA_HOME`). |
 | `bundle:` | `false` to run outside your bundle (see [Give each Ruby its gems](#give-each-ruby-its-gems)). |
@@ -110,7 +110,8 @@ CPU time, next to interpreter's:
   compared on their process's CPU time.
 - **No ratio fails it.** It fails when a benchmark doesn't work on either
   runtime, when the run reaches its time limit, or when nothing could be
-  compared.
+  timed on both. It also fails when a runtime doesn't start, but still
+  reports the others.
 - **It runs one tree:** yours as it is, or `--candidate`'s. You need no
   copy of it.
 - **Native extensions aren't built for each Ruby.** Duel builds the tree
@@ -143,8 +144,8 @@ counts objects can't run on zruby: NoMethodError: undefined method 'stat' for mo
 Compared 1 of 3 benchmarks
 ```
 
-Duel tries a benchmark that fails on each of the two. Where it fails on
-both, the benchmark is broken, and so the run fails. A file that loads on
+When a benchmark fails on one, Duel runs it on the other, for as many
+iterations. Where it fails there too, the benchmark is broken, and so the run fails. A file that loads on
 neither is an error too. And `duel`, with `--runtime` or without, stays
 strict: there, a file that doesn't load may be a regression.
 

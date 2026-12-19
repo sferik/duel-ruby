@@ -1274,31 +1274,103 @@ class LaneTest < DuelTest
     end
   end
 
-  # With a judging that tries each version, a benchmark that fails is
-  # run again on both: one that a single version can't run is its, and
-  # any other fails as ever.
-  def test_a_benchmark_tried_on_each_version
+  # `duel runtimes`' way of judging a failure.
+  class TriesEach < Duel::Judging
+    def new_on_baseline?(_benchmark) = false
+
+    def tries_each? = true
+  end
+
+  # With a judging that tries each version, a benchmark that fails in any
+  # of a version's workers is run on the other, as many iterations as
+  # failed: where it runs there, it's the first that can't run it.
+  def tried(name, **options)
+    with_fake_workers do |workers|
+      workers.benchmark("a") { |side, n, label| yield(side, n, label) && {"timed" => {"cpu" => n * 100_000}, "counted" => {}, "heap" => 0} }
+      workers.benchmark("process", process: {"command" => ["x"], "code" => nil, "runs" => 1})
+      each = TriesEach.new
+      run = settings
+      @workers = workers
+      options.each { |label, op| workers.fail(label.to_s.tr("_", "-"), op, name) }
+      Duel::Lane.new(config, run, sides(run), processes: 2, judging: each).compare(name)
+    end
+  end
+
+  def test_a_benchmark_that_one_version_cant_run
+    result = tried("a", head_1: "setup") { true }
+
+    assert_equal ["a", "candidate", "head-1: RuntimeError: oops"], [result.name, result.unable, result.error]
+    assert_equal [["base-1", "a", {n: 1, runs: 1, count: false}]], @workers.requests("sample")
+    assert_equal %w[base-1 base-2 base-1], @workers.requests("teardown").map(&:first), "let go of first, and after"
+    assert_equal "baseline", tried("a", base_1: "setup") { true }.unable
+    assert_equal "candidate", tried("a", head_2: "sample") { true }.unable, "in any worker"
+    assert_equal "baseline", tried("process", base_1: "run").unable
+    assert_raises(Duel::Failed) { tried("process", base_1: "run", head_1: "run") }
+    error = assert_raises(Duel::Failed) { tried("a", head_1: "setup", base_1: "setup") { true } }
+
+    assert_equal "head-1: RuntimeError: oops", error.message, "what failed first"
+  end
+
+  # Where it takes many iterations to fail.
+  def test_a_benchmark_tried_as_it_failed
+    failing = ->(*sides) { ->(side, n, label) { (n < 5 || !sides.include?(side)) || raise(Duel::Failed, "#{label} worker exited") } }
+    result = tried("a", &failing.call("candidate"))
+
+    assert_equal ["candidate", "head-1 worker exited"], [result.unable, result.error]
+    assert_operator @workers.requests("sample").last.last.fetch(:n), :>=, 5
+    assert_equal "base-1", @workers.requests("sample").last.first
+    assert_raises(Duel::Failed, "broken") { tried("a", &failing.call("baseline", "candidate")) }
+  end
+
+  # One that crashed fails to tear down too, and the rest are let go of.
+  def test_a_benchmark_that_crashes_a_version
+    result = tried("a", base_1: "teardown") { |side, _, label| side == "candidate" || raise(Duel::Failed, "#{label} worker didn't answer") }
+
+    assert_equal ["baseline", "base-1 worker didn't answer"], [result.unable, result.error]
+    requests = @workers.log.filter_map { |label, op, *| op if label == "head-1" }
+
+    assert_equal %w[teardown setup sample teardown], requests.last(4)
+    assert_equal "baseline", tried("a", base_1: "setup", head_1: "nothing", head_2: "teardown") { true }.unable
+  end
+
+  def test_whether_a_version_runs_it
     with_fake_workers do |workers|
       workers.benchmark("a")
-      workers.benchmark("process", process: {"command" => ["x"], "code" => nil, "runs" => 1})
-      each = Class.new(Duel::Judging) { def tries_each? = true }.new
       run = settings
-      compared = ->(name, judging = each) { Duel::Lane.new(config, run, sides(run), processes: 2, judging: judging).compare(name) }
-      workers.fail("head-1", "setup", "a")
-      result = compared.call("a")
+      lane = Duel::Lane.new(config, run, sides(run), processes: 1)
+      lane.compare("a")
+      workers.fail("head-1", "sample", "a")
 
-      assert_equal ["a", "candidate", "head-1: RuntimeError: oops"], [result.name, result.unable, result.error]
-      assert_equal [["base-1", "a", {n: 1, runs: 1, count: false}]], workers.requests("sample")
-      assert_equal ["base-1", "a"], workers.requests("teardown").last.first(2)
-      assert_raises(Duel::Failed) { compared.call("a", Duel::Judging::DUEL) }
-      workers.fail("base-1", "sample", "a")
-      assert_raises(Duel::Failed) { compared.call("a") }
-      workers.benchmark("b")
-      workers.fail("head-2", "sample", "b")
-      assert_raises(Duel::Failed, "where each first worker runs it") { compared.call("b") }
-      workers.fail("base-1", "run", "process")
+      assert_equal [true, false], %w[@bases @candidates].map { |side| lane.send(:runs?, lane.instance_variable_get(side), "a") }
+    end
+  end
 
-      assert_equal "baseline", compared.call("process").unable
+  def test_what_failed_first
+    raised = lambda do |*errors|
+      errors.reduce(nil) do |cause, error|
+        raise error, cause: cause
+      rescue Duel::Failed, IOError => e
+        e
+      end
+    end
+    one, two, three = %w[one two three].map { |message| Duel::Failed.new(message) }
+
+    assert_same one, Duel::Lane.first_failure(raised.call(one, two, three))
+    assert_same one, Duel::Lane.first_failure(one)
+    closed = Duel::Failed.new("closed")
+
+    assert_same closed, Duel::Lane.first_failure(raised.call(IOError.new("pipe"), closed)), "the system's say less"
+  end
+
+  def test_a_failure_thats_no_workers
+    each = TriesEach.new
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      workers.fail("head-1", "setup", "a", error: Duel::Failed.new("head-10: not its"))
+      run = settings
+
+      assert_raises(Duel::Failed) { Duel::Lane.new(config, run, sides(run), processes: 1, judging: each).compare("a") }
+      assert_raises(Duel::Failed) { Duel::Lane.new(config, run, sides(run), processes: 1).compare("a") }
       refute_predicate Duel::Judging::DUEL, :tries_each?
     end
   end

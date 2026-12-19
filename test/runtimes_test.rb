@@ -240,9 +240,58 @@ class RuntimesTest < DuelTest
       workers.benchmark("a") { |_, n, _| {"timed" => {"cpu" => n}, "counted" => {}, "heap" => n << 30} }
       status, out, json, markdown = runtimes("interpreter", "plain")
 
-      assert_equal [0, nil, nil], [status, json.fetch("runtimes").first.fetch("geometric_mean"), json.fetch("runtimes").first.fetch("benchmarks").first.fetch("cpu")]
+      assert_equal [1, nil, nil], [status, json.fetch("runtimes").first.fetch("geometric_mean"), json.fetch("runtimes").first.fetch("benchmarks").first.fetch("cpu")]
       refute_includes out, "next to"
+      assert_includes out, "Compared 0 of 1 benchmark\n"
       assert_includes markdown, "| `a` | not timed |\n| geometric mean (0 of 1) | not timed |\n"
+    end
+  end
+
+  # One whose workers don't start keeps none of what the others measured,
+  # and one whose Ruby can't be found fails before anything's measured.
+  def test_a_runtime_that_doesnt_start
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      made = workers.method(:make)
+      start = lambda do |label, *args, **options|
+        raise Duel::Failed, "#{label} worker exited while loading\nmore" if options.fetch(:env)["DUEL_RUNTIME"] == "yjit"
+
+        made.call(label, *args, **options)
+      end
+      stub(Duel::WorkerProcess, :new, start) do
+        status, out, json, markdown = runtimes
+
+        assert_equal [1, "failed", ["plain"]], [status, json.fetch("status"), json.fetch("runtimes").map { |each| each.fetch("name") }]
+        assert_match(/^ERROR yjit wasn't compared: head-\d worker exited while loading/, out)
+        assert_match(/\Ahead-\d worker exited while loading\nmore/, json.fetch("not_compared").fetch("yjit"))
+        assert_match(/\n- yjit wasn't compared: head-\d worker exited while loading[^\n]*\n\z/, markdown)
+        assert_includes markdown, "| `a` | 2.00x slower |\n"
+        workers.made.clear
+
+        assert_equal 2, runtimes("interpreter", "yjit").first
+        assert_match(/\Aduel: head-\d worker exited while loading/, @err.string)
+        status, _, json = runtimes("interpreter", "yjit", "plain", "--filter", "nope")
+
+        assert_equal [1, {}], [status, json.fetch("not_compared").except("yjit")]
+      end
+      workers.made.clear
+
+      assert_equal 2, runtimes("interpreter", "plain", "ruby-0.0.1").first
+      assert_empty workers.made
+      assert_includes @err.string, "the runtime ruby-0.0.1 asks for Ruby ruby-0.0.1"
+      assert_empty JSON.parse(File.read(File.join(tmpdir, "r.json"))).fetch("not_compared")
+    end
+  end
+
+  # Names and JITs of any length leave both environments as long.
+  def test_environments_as_long
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      runtimes("interpreter", "plain")
+      envs = workers.made.map { |*, options| ENV.to_h.merge(options.fetch(:env)).compact }.uniq { |env| env.fetch("DUEL_RUNTIME") }
+
+      assert_equal %w[interpreter plain], envs.map { |env| env.fetch("DUEL_RUNTIME") }.sort
+      assert_equal 1, envs.map { |env| [env.size, env.sum { |pair| pair.sum(&:bytesize) }] }.uniq.size
     end
   end
 
@@ -337,13 +386,13 @@ class RuntimesTest < DuelTest
     [comparison, comparison.run]
   end
 
-  def report(*each) = Duel::RuntimeReport.new(each, settings: settings, exit: 0)
+  def report(*each) = Duel::RuntimeReport.new(each, failed: {}, settings: settings, exit: 0)
 
   def test_its_tree
     config = Duel::Config.new(tmpdir)
     root = ->(dir) { Duel::RuntimeComparison.new(config, settings(candidate_dir: dir), nil, nil, out: StringIO.new).root }
 
-    assert_equal [tmpdir, "/other", File.join(Dir.pwd, "lib")], [nil, "/other", "lib"].map(&root)
+    assert_equal [tmpdir, File.expand_path("/other"), File.join(Dir.pwd, "lib")], [nil, "/other", "lib"].map(&root)
   end
 
   # CPU time alone is judged: the rest can't be compared between Rubies.

@@ -55,7 +55,7 @@ module Duel
                        ruby: String, timeout: Float, cache: String, ?so_far: bool) { (Resource) -> void } -> Hash[String, String?]
 
     # @api private
-    def self.environment: (String name, Hash[String, String?] env, Hash[String, String?] vars) -> Hash[String, String?]
+    def self.environment: (String name, Hash[String, String?] env, Hash[String, String?] vars, ?given: Hash[String, String?]) -> Hash[String, String?]
 
     # The worker it's for ("base-1", say).
     # What a cache key names, without its version and hash.

@@ -326,9 +326,11 @@ the following:
 | `root` | The tree whose code was run, as an absolute path. `null` without a comparison. |
 | `baseline` | The first runtime, which the others are compared with: its `name`, its `jit` (or `null` for its Ruby's default), and its `ruby` (`RUBY_DESCRIPTION`). `null` without a comparison. |
 | `runtimes` | The others, in order (see below). |
+| `not_compared` | Why each runtime whose workers didn't start wasn't compared, by its name. |
 
 Its `status` is `"failed"` only when a benchmark failed on both of two
-runtimes or wasn't measured, or when nothing could be compared.
+runtimes or wasn't measured, when a runtime didn't start, or when nothing
+could be timed on both.
 
 Each of `runtimes` has a `name`, `jit` and `ruby` too, and the following:
 
@@ -338,7 +340,7 @@ Each of `runtimes` has a `name`, `jit` and `ruby` too, and the following:
 | `geometric_mean` | The geometric mean of its ratios, over the benchmarks timed on every runtime compared, or `null` where there are none. |
 | `not_defined` | The benchmarks not compared, as only one of the two defines them: a list of names for each runtime that doesn't, by its name. |
 | `not_loaded` | The files of benchmarks that couldn't load, and why (`{path: error}`), for each of the two, by its name. |
-| `compared`, `of` | How many benchmarks ran on both, of how many that either defines. |
+| `compared`, `of` | How many benchmarks were timed on both, of how many that either defines. |
 | `benchmarks` | Each benchmark that both define: its `name`, `iterations` a sample, `seconds`, `error`, `cant_run_on` (the name of the runtime that can't run it, where the other can, or `null`), and `cpu`. |
 | `cut_short` | As `duel`'s. |
 

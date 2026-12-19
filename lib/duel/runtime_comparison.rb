@@ -98,14 +98,31 @@ module Duel
     # (see Result#unable), or else the candidate.
     def runtime(result) = (result.unable == "baseline") ? baseline : candidate
 
-    # How many benchmarks ran on both, of how many that either defines.
-    def coverage(results) = [results.count { |result| !result.error }, results.size + undefined.values.sum(&:size)]
+    # How many benchmarks were timed on both, of how many that either
+    # defines.
+    def coverage(results) = [results.count { |result| result.timed.key?("cpu") }, results.size + undefined.values.sum(&:size)]
 
-    # Whether at least one benchmark ran on both, and none failed but for
+    # Whether at least one benchmark was timed on both, and none failed but for
     # those that one of the two can't run.
     def passed?(results) = coverage(results).first.positive? && results.all? { |result| result.error.nil? || result.unable }
 
+    # Finds both runtimes' Rubies, or raises an Error: before a run of
+    # several comparisons measures anything, rather than as this one
+    # starts.
+    def check = find_rubies
+
     private
+
+    # (Their names, and JITs, make their environments differ: see
+    # Runtime.padded.)
+    def prepare
+      super.tap do |prepared|
+        both = prepared.values
+        # (Prepared, so each has one.)
+        envs = both.map(&:env) #: Array[Hash[String, String?]]
+        Runtime.padded(envs).each_with_index { |env, i| both.fetch(i).env = env }
+      end
+    end
 
     def sides = {"baseline" => baseline, "candidate" => candidate}.to_h { |name, runtime| [name, Side.new(name, root, nil, {PARTIAL => "1"}, nil, runtime)] }
 

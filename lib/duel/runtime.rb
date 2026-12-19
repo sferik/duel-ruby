@@ -67,6 +67,23 @@ module Duel
       new(text, ruby: (ruby unless ruby.empty?), jit: jit)
     end
 
+    # What #padded fills environments with.
+    # @api private
+    PAD = "DUEL_PAD"
+
+    # +envs+, each a process's over +inherited+, filled so that each has as
+    # many variables, of as many bytes in all: where a process's stack
+    # starts moves with them, and the same code can be a few percent
+    # slower in every process that starts it somewhere else.
+    # @api private
+    def self.padded(envs, inherited: ENV.to_hash)
+      whole = ->(env) { inherited.merge(env).compact }
+      most = envs.map { |env| whole.call(env).size }.max
+      counted = envs.map { |env| env.merge(Array.new(most - whole.call(env).size) { |i| ["#{PAD}_#{i}", ""] }.to_h) }
+      bytes = counted.map { |env| whole.call(env).sum { |name, value| name.bytesize + value.bytesize } }
+      counted.zip(bytes).map { |env, size| env.merge(PAD => "." * (bytes.max - size)) }
+    end
+
     # Its name, as reports have it.
     attr_reader :name
 
@@ -118,10 +135,11 @@ module Duel
     def engine(ruby) = Rubies.engine(ruby, outside.merge(@env))
 
     # What its workers on +ruby+ (whose engine is +engine+) get in their
-    # environment, over +inherited+, the runner's own. A JIT that the
-    # engine doesn't have is an Error, as are options that it wouldn't read.
+    # environment, over the runner's own. A JIT that the
+    # engine doesn't have is an Error, as are options that it wouldn't
+    # read. The options aren't in it: see #with_options.
     # @api private
-    def environment(ruby, engine, inherited: ENV)
+    def environment(ruby, engine)
       jit = @jit
       unless jit.nil? || Runtime.jits(engine).include?(jit)
         has = Runtime.jits(engine)
@@ -131,13 +149,25 @@ module Duel
 
       env = outside.merge(Rubies.environment(ruby), @env, RUNTIME => name)
       JIT_VARIABLES.each { |known, variable| env[variable] = ("1" if jit.name == known) } if jit && engine == "ruby"
-      flags = FLAGS.dig(engine, jit).to_a + @options
-      return env if flags.empty?
-
-      variable = OPTIONS.fetch(engine) do
+      unless @options.empty? || OPTIONS.key?(engine)
         raise Error, "the runtime #{name} has options, and #{engine} reads none from its environment: give ruby: the path of " \
           "a script that runs it with them"
       end
+
+      env
+    end
+
+    # +env+, its workers' on +engine+ (see #environment), with its options,
+    # and its JIT's, after those in +env+, or else in +inherited+, the
+    # runner's own. They're the workers' alone: the runner's options start
+    # Bundler, where it's under it, which what prepares a version (and may
+    # install its bundle) mustn't be told to.
+    # @api private
+    def with_options(env, engine, inherited: ENV)
+      flags = FLAGS.dig(engine, @jit).to_a + @options
+      return env if flags.empty?
+
+      variable = OPTIONS.fetch(engine)
       env.merge(variable => [env.fetch(variable) { inherited[variable] }, flags].compact.join(" "))
     end
 

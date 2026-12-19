@@ -13,13 +13,15 @@ module Duel
     # "error"), its +exit+ status, and +message+, what it said.
     def self.note(status, exit, message, settings)
       none = [] #: Array[JSONReport::value]
-      Report.head(status, exit, settings, message:, kind: "runtimes").merge("root" => nil, "baseline" => nil, "runtimes" => none)
+      failed = {} #: Hash[String, String]
+      Report.head(status, exit, settings, message:, kind: "runtimes").merge("root" => nil, "baseline" => nil, "runtimes" => none, "not_compared" => failed)
     end
 
     # +compared+ is each comparison with its results, all with the same
-    # baseline, as +settings+ say, and +exit+ the run's status.
-    def initialize(compared, settings:, exit:)
+    # baseline, and +failed+ why each other couldn't run, by its runtime, as +settings+ say, and +exit+ the run's status.
+    def initialize(compared, failed:, settings:, exit:)
       @compared = compared
+      @failed = failed
       @settings = settings
       @exit = exit
       @first = compared.first.first
@@ -63,7 +65,8 @@ module Duel
            "geometric_mean" => mean, "not_defined" => comparison.undefined, "not_loaded" => comparison.unloaded,
            "compared" => comparison.coverage(results).first, "of" => comparison.coverage(results).last,
            "benchmarks" => results.map { |result| benchmark(result, comparison) }, "cut_short" => comparison.cut_short}
-        end
+        end,
+        "not_compared" => @failed
       )
     end
 
@@ -83,7 +86,7 @@ module Duel
           results.filter_map do |result|
             "#{result.name}, on #{comparison.runtime(result).name}: #{RuntimeComparison.why(result)}" if result.error
           end + [comparison.cut_short_note&.then { |note| "#{name}: #{note}" }].compact
-      end.uniq
+      end.uniq + @failed.map { |name, why| "#{name} wasn't compared: #{why.partition("\n").first}" }
     end
 
     # The table's head (the runtimes), a row for each benchmark (its

@@ -392,6 +392,22 @@ module Duel
     # ends. Its workers are told the kind of run (#mode) and their side
     # (see Duel.mode and Duel.side).
     def prepare
+      given = find_rubies
+      default_by_engine(given)
+      given.each_value do |side|
+        side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
+          env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
+        # (Last: they're the workers' alone.)
+        side.runtime&.then { |runtime| side.env = runtime.with_options(side.env, side.engine) }
+        check_gc(side)
+        side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
+      end
+    end
+
+    # Each side (see #sides), its Ruby and engine found, with the
+    # environment they need. One that can't be, or whose runtime asks for
+    # what its Ruby doesn't have, is an Error.
+    def find_rubies
       choice = @settings.ruby || @config.ruby
       given = sides
       raise Error, "a run's sides are #{Side::LABELS.keys.join(" and ")}, not #{given.keys.join(", ")}" unless given.keys.sort == Side::LABELS.keys
@@ -404,13 +420,6 @@ module Duel
         side.engine = runtime ? runtime.engine(side.ruby) : Rubies.engine(side.ruby)
         side.env = (runtime ? runtime.environment(side.ruby, side.engine) : Rubies.environment(side.ruby)).merge(side.env.to_h)
         check_gc(side)
-      end
-      default_by_engine(given)
-      given.each_value do |side|
-        side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
-          env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
-        check_gc(side)
-        side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
       end
     end
 

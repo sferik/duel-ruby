@@ -11,11 +11,12 @@ module Duel
     @first: RuntimeComparison
     @results: Array[Hash[String, Result]]
     @timed: Array[String]
+    @failed: Hash[String, String]
 
     # A run that didn't compare.
     def self.note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
 
-    def initialize: (Array[compared] compared, settings: Settings, exit: Integer) -> void
+    def initialize: (Array[compared] compared, failed: Hash[String, String], settings: Settings, exit: Integer) -> void
 
     def text: () -> String
 

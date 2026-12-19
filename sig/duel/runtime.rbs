@@ -29,6 +29,13 @@ module Duel
     # @api private
     def self.jits: (String engine) -> Array[Symbol]
 
+    # @api private
+    PAD: String
+
+    # The environments, each filled to as many variables and bytes.
+    # @api private
+    def self.padded: (Array[Hash[String, String?]] envs, ?inherited: Hash[String, String]) -> Array[Hash[String, String?]]
+
     # The runtime that +text+ names: one of +config+'s, or as it's typed.
     # @api private
     def self.named: (String text, Config config) -> Runtime
@@ -57,7 +64,11 @@ module Duel
 
     # What its workers get in their environment.
     # @api private
-    def environment: (String ruby, String engine, ?inherited: Rubies::_Environment) -> Hash[String, String?]
+    def environment: (String ruby, String engine) -> Hash[String, String?]
+
+    # Its workers' environment, with its options.
+    # @api private
+    def with_options: (Hash[String, String?] env, String engine, ?inherited: Rubies::_Environment) -> Hash[String, String?]
 
     # Its Ruby's description, with the JIT it was given.
     # @api private

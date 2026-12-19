@@ -685,6 +685,19 @@ class RunnerTest < DuelTest
     assert_equal [[other, "other", nil]] * 2, prepared.call(nil).map { |side| [side.ruby, side.engine, side.env["DUEL_RUNTIME"]] }
   end
 
+  # Its options are its workers', after what prepared the version, which
+  # runs without them.
+  def test_the_runtimes_options
+    config = Duel::Config.new(candidate)
+    seen = []
+    config.prepare(:version) { |version| (seen << version.env["RUBYOPT"]) && {"RUBYOPT" => "-W1"} }
+    runner = Duel::Runner.new(config, settings(runtime: Duel::Runtime.new("r", options: "-W0")), "base", out: StringIO.new)
+    runner.instance_variable_set(:@dir, tmpdir)
+
+    assert_equal ["-W1 -W0"] * 2, runner.send(:prepare).values.map { |side| side.env.fetch("RUBYOPT") }
+    assert_equal [nil, nil], seen
+  end
+
   def test_says_the_runtime
     with_fake_workers do |workers|
       workers.benchmark("a")

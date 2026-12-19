@@ -268,11 +268,15 @@ module Duel
     def side = ENV.fetch(SIDE, nil)
 
     # The name of the runtime this worker runs on (see Config#runtime), as
-    # a String, or nil where the run was given none. A file of benchmarks
+    # a String, or nil where the run was given none (or an empty one, as
+    # the runner takes DUEL_RUNTIME). A file of benchmarks
     # can leave out what a runtime can't run:
     #
     #   duel("parse: natively") { MyLib.native_parse(INPUT) } unless Duel.runtime == "zruby"
-    def runtime = ENV.fetch(RUNTIME, nil)
+    def runtime
+      name = ENV.fetch(RUNTIME, "")
+      name unless name.empty?
+    end
 
     # Each file's hooks (see DSL#setup, say), by its path, then by name.
     # @api private

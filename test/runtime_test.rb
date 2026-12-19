@@ -15,7 +15,10 @@ class RuntimeTest < DuelTest
   def runtime(**options) = Duel::Runtime.new("r", root: tmpdir, **options)
 
   # What its workers on the runner's Ruby (as if +engine+ were its) get.
-  def environment(engine, inherited: {}, **options) = runtime(**options).environment(RbConfig.ruby, engine, inherited: inherited)
+  def environment(engine, inherited: {}, **options)
+    made = runtime(**options)
+    made.with_options(made.environment(RbConfig.ruby, engine), engine, inherited: inherited)
+  end
 
   def test_as_its_typed
     parsed = lambda do |text|
@@ -70,8 +73,8 @@ class RuntimeTest < DuelTest
     ruby = fake_command(File.join(tmpdir, "bin", "ruby"), "")
 
     assert_nil runtime.ruby, "the one a version would run on anyway"
-    assert_equal ruby, runtime(ruby: "bin/ruby").ruby, "from the project's root"
-    assert_equal ruby, Duel::Config.new(tmpdir).runtime(:a, ruby: "./bin/ruby").ruby
+    assert_equal ruby, runtime(ruby: "bin/#{File.basename(ruby)}").ruby, "from the project's root"
+    assert_equal ruby, Duel::Config.new(tmpdir).runtime(:a, ruby: "./bin/#{File.basename(ruby)}").ruby
     assert_equal "/found", stub(Duel::Rubies, :installed, ->(version) { "/found" if version == "4.0" }) { runtime(ruby: "4.0").ruby }
     error = assert_raises(Duel::Error) { stub(Duel::Rubies, :installed, ->(_) {}) { runtime(ruby: "4.0").ruby } }
 
@@ -123,6 +126,7 @@ class RuntimeTest < DuelTest
   end
 
   def test_options_that_its_ruby_wouldnt_read
+    assert_equal({Duel::RUNTIME => "r"}, environment("zruby"), "none to read")
     error = assert_raises(Duel::Error) { environment("zruby", options: "-W0") }
 
     assert_equal "the runtime r has options, and zruby reads none from its environment: give ruby: the path of a script that runs it with them",
@@ -137,6 +141,29 @@ class RuntimeTest < DuelTest
       assert_nil runtime(bundle: false).bundled
     end
     with_env("BUNDLE_GEMFILE" => nil) { assert_nil runtime.bundled }
+  end
+
+  # What prepares a version runs without its options, and without those
+  # the runner was started with, which start Bundler.
+  def test_options_are_the_workers_alone
+    with_env("RUBYOPT" => "-rbundler/setup") do
+      refute runtime(options: "-W0").environment(RbConfig.ruby, "ruby").key?("RUBYOPT")
+      refute runtime(jit: :c1).environment(RbConfig.ruby, "jruby").key?("JRUBY_OPTS")
+    end
+  end
+
+  # As many variables, of as many bytes, over the runner's.
+  def test_padded
+    inherited = {"HOME" => "/home", "GONE" => "1"}
+    envs = [{"DUEL_RUNTIME" => "interpreter", "GONE" => nil}, {"DUEL_RUNTIME" => "é", "A" => "1", "B" => "2"}, {}]
+    padded = Duel::Runtime.padded(envs, inherited: inherited)
+    whole = padded.map { |env| inherited.merge(env).compact }
+
+    assert_equal [1, 1], [whole.map(&:size).uniq.size, whole.map { |env| env.sum { |pair| pair.sum(&:bytesize) } }.uniq.size]
+    envs.zip(padded) { |env, filled| assert_equal env, filled.slice(*env.keys) }
+    assert_equal [true, [""]], [padded.all? { |env| env["DUEL_PAD"].delete(".").empty? }, padded.first.fetch_values("DUEL_PAD_0", "DUEL_PAD_1").uniq]
+    assert_equal [{"DUEL_PAD" => ""}] * 2, Duel::Runtime.padded([{}, {}])
+    with_env("ODD" => "four") { assert_equal ["....", ""], Duel::Runtime.padded([{"ODD" => ""}, {}]).map { |env| env.fetch("DUEL_PAD") } }
   end
 
   def test_its_environment
@@ -156,7 +183,7 @@ class RuntimeTest < DuelTest
   # The runner's own environment, and directory, unless it's told others.
   def test_defaults
     with_env("RUBYOPT" => "-W1") do
-      assert_equal "-W1 -W0", runtime(options: "-W0").environment(RbConfig.ruby, "ruby").fetch("RUBYOPT")
+      assert_equal "-W1 -W0", runtime(options: "-W0").with_options({}, "ruby").fetch("RUBYOPT")
     end
     assert_equal File.join(Dir.pwd, "bin/ruby"), Duel::Runtime.new("r", ruby: "bin/ruby").ruby
   end
@@ -168,5 +195,6 @@ class RuntimeTest < DuelTest
   def test_a_workers_runtime
     assert_nil Duel.runtime
     assert_equal "zjit", with_env("DUEL_RUNTIME" => "zjit") { Duel.runtime }
+    assert_nil with_env("DUEL_RUNTIME" => "") { Duel.runtime }, "as the runner takes it"
   end
 end
