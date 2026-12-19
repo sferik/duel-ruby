@@ -58,7 +58,8 @@ module Duel
         first = found.fetch(0)
         others = found.drop(1)
         Baseline.build(config, settings.candidate_dir || config.root, "the tree")
-        comparisons = others.map { |other| RuntimeComparison.new(config, settings, first, other, out:) }
+        since = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        comparisons = others.map { |other| RuntimeComparison.new(config, settings, first, other, out:, since:) }
         # (Each before any is measured, which may take long.)
         comparisons.each(&:check)
         compared, failed = compare(comparisons)
@@ -102,7 +103,7 @@ module Duel
         twice = found.map(&:name).tally.select { |_, count| count > 1 }.keys
         raise Error, "#{twice.join(", ")} given more than once" unless twice.empty?
 
-        (found.size == 1) ? [Runtime.new("this Ruby"), *found] : found
+        (found.size == 1) ? [Runtime.new("this Ruby", ruby: RbConfig.ruby), *found] : found
       end
 
       def note(status, exit, message, settings) = RuntimeReport.note(status, exit, message, settings)

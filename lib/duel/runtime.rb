@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "rubies"
-
 module Duel
   # What benchmarks run on: a Ruby, the JIT it runs with, and the options
   # and environment it starts with. .duel.rb names those a project cares
@@ -17,6 +15,10 @@ module Duel
   # `duel --runtime zjit` compares two versions of the code on one, and
   # `duel runtimes` compares one version of the code on each of them. Both
   # take one that isn't named too, as .parse reads it.
+  #
+  # (Workers load this file, as .duel.rb names runtimes there too, but only
+  # the runner finds their Rubies, with Rubies, which it loads: that takes
+  # open3, which would be loaded ahead of a version's own.)
   class Runtime
     # What a runtime's name may be: it's typed as an argument.
     # @api private
@@ -64,24 +66,26 @@ module Duel
     def self.parse(text)
       jit = JITS.find { |known| text.end_with?("+#{known}") }
       ruby = jit ? text.delete_suffix("+#{jit}") : text
-      new(text, ruby: (ruby unless ruby.empty?), jit: jit)
+      new(text, ruby: ruby.empty? ? RbConfig.ruby : ruby, jit: jit)
     end
 
-    # What #padded fills environments with.
+    # What .padding fills environments with.
     # @api private
     PAD = "DUEL_PAD"
 
-    # +envs+, each a process's over +inherited+, filled so that each has as
-    # many variables, of as many bytes in all: where a process's stack
+    # What to add to each of +envs+, each a process's over +inherited+, so
+    # that each has as many variables, of as many bytes in all: where a process's stack
     # starts moves with them, and the same code can be a few percent
     # slower in every process that starts it somewhere else.
     # @api private
-    def self.padded(envs, inherited: ENV.to_hash)
+    def self.padding(envs, inherited: ENV.to_hash)
       whole = ->(env) { inherited.merge(env).compact }
       most = envs.map { |env| whole.call(env).size }.max
-      counted = envs.map { |env| env.merge(Array.new(most - whole.call(env).size) { |i| ["#{PAD}_#{i}", ""] }.to_h) }
-      bytes = counted.map { |env| whole.call(env).sum { |name, value| name.bytesize + value.bytesize } }
-      counted.zip(bytes).map { |env, size| env.merge(PAD => "." * (bytes.max - size)) }
+      added = envs.map { |env| Array.new(most - whole.call(env).size) { |i| ["#{PAD}_#{i}", ""] }.to_h }
+      bytes = envs.each_with_index.map do |env, i|
+        whole.call(env.merge(added.fetch(i))).sum { |name, value| name.bytesize + value.bytesize }
+      end
+      added.zip(bytes).map { |names, size| names.merge(PAD => "." * (bytes.max - size)) }
     end
 
     # Its name, as reports have it.

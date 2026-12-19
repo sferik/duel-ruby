@@ -22,6 +22,9 @@ module Duel
     # A Ruby's own variables, set by a manager for the Ruby it chose.
     VARIABLES: Array[String]
 
+    # The variables that Bundler sets, or changes.
+    BUNDLERS: Regexp
+
     # The Ruby that +choice+ gives the version +name+d at +root+.
     def self.find: (Config::ruby choice, String root, String name) -> String
 

@@ -7,6 +7,7 @@ require_relative "support/fake_workers"
 # a runner prints and decides.
 class RunnerTest < DuelTest
   cover "Duel::Runner*"
+  cover "Duel::Side*"
 
   def candidate = File.join(tmpdir, "candidate")
 
@@ -685,17 +686,36 @@ class RunnerTest < DuelTest
     assert_equal [[other, "other", nil]] * 2, prepared.call(nil).map { |side| [side.ruby, side.engine, side.env["DUEL_RUNTIME"]] }
   end
 
-  # Its options are its workers', after what prepared the version, which
-  # runs without them.
+  # Its options are its workers' alone, not what prepares the version's.
+  # (Those that this Ruby reads.)
   def test_the_runtimes_options
+    variable = Duel::Runtime::OPTIONS.fetch(RUBY_ENGINE)
     config = Duel::Config.new(candidate)
     seen = []
-    config.prepare(:version) { |version| (seen << version.env["RUBYOPT"]) && {"RUBYOPT" => "-W1"} }
+    config.prepare(:version) { |version| (seen << version.env[variable]) && {variable => "-W1"} }
     runner = Duel::Runner.new(config, settings(runtime: Duel::Runtime.new("r", options: "-W0")), "base", out: StringIO.new)
     runner.instance_variable_set(:@dir, tmpdir)
+    sides = runner.send(:prepare).values
 
-    assert_equal ["-W1 -W0"] * 2, runner.send(:prepare).values.map { |side| side.env.fetch("RUBYOPT") }
+    assert_equal [["-W1", "-W1 -W0", "-W2 -W0"]] * 2,
+      sides.map { |side| [side.env, side.with_options, side.with_options({variable => "-W2"})].map { |env| env.fetch(variable) } }
     assert_equal [nil, nil], seen
+    side = Duel::Side.new("baseline", tmpdir, nil, {"A" => "1"}, "ruby")
+
+    assert_equal({"A" => "1"}, side.with_options, "without a runtime")
+  end
+
+  # A collector that they choose is checked before any worker starts.
+  def test_a_runtimes_collector
+    runtime = Duel::Runtime.new("r", options: "-J-XX:+UseG1GC")
+    side = Duel::Side.new("baseline", tmpdir, "/jruby", {}, "jruby", runtime)
+    config = Duel::Config.new(candidate)
+    given = []
+    stub(Duel::Rubies, :worker_environment, ->(env, *, **) { given << env }) do
+      Duel::Runner.new(config, settings, "base", out: StringIO.new).send(:check_gc, side)
+    end
+
+    assert_includes given.first.fetch("JRUBY_OPTS"), "-J-XX:+UseG1GC"
   end
 
   def test_says_the_runtime

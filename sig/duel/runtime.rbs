@@ -32,9 +32,10 @@ module Duel
     # @api private
     PAD: String
 
-    # The environments, each filled to as many variables and bytes.
+    # What to add to each environment, so that each has as many variables
+    # and bytes.
     # @api private
-    def self.padded: (Array[Hash[String, String?]] envs, ?inherited: Hash[String, String]) -> Array[Hash[String, String?]]
+    def self.padding: (Array[Hash[String, String?]] envs, ?inherited: Hash[String, String]) -> Array[Hash[String, String]]
 
     # The runtime that +text+ names: one of +config+'s, or as it's typed.
     # @api private

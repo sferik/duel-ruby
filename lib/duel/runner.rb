@@ -138,6 +138,11 @@ module Duel
     # What its workers, and its version's resources, are named for: "base"
     # or "head".
     def label = LABELS.fetch(name)
+
+    # +given+, its environment (#env, or a worker's, with what its prepare
+    # blocks set too), with its runtime's options, if it has one (see
+    # Runtime#with_options): what its workers start with.
+    def with_options(given = env) = runtime ? runtime.with_options(given, engine) : given
   end
 
   # Measures every benchmark, confirms what looks worse, and reports. A
@@ -397,8 +402,6 @@ module Duel
       given.each_value do |side|
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
-        # (Last: they're the workers' alone.)
-        side.runtime&.then { |runtime| side.env = runtime.with_options(side.env, side.engine) }
         check_gc(side)
         side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
       end
@@ -443,7 +446,7 @@ module Duel
           "set c.gc to :between_samples or :anytime for it"
       end
 
-      Rubies.worker_environment(side.env, side.engine, gc: @config.gc)
+      Rubies.worker_environment(side.with_options, side.engine, gc: @config.gc)
     end
 
     # What each side of the run measures, by name: "baseline" and

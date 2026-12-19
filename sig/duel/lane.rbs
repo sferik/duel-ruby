@@ -77,7 +77,10 @@ module Duel
     # version.
     def only_on: () -> Hash[String, Array[String]]
 
-    @iterations: Integer
+    # What each worker was asked of the benchmark being compared, by label,
+    # and how many times in a row.
+    type asked = [[String, Hash[Symbol, Integer | bool]], Integer]
+    @asked: Hash[String, Array[asked]]
 
     # What failed first, of an error and its causes.
     def self.first_failure: (Exception error) -> Exception
@@ -102,11 +105,17 @@ module Duel
 
     private
 
-    # The version whose worker an error is of, and the other's workers.
-    def sides_of: (Exception error) -> [String, Array[WorkerProcess]]?
+    # The label of the worker an error is of, its version, and the other's
+    # workers.
+    def failed_in: (Exception error) -> [String, String, Array[WorkerProcess]]?
 
     # Whether a version's workers run a benchmark that failed on the other.
-    def runs?: (Array[WorkerProcess] workers, String name) -> bool
+    def runs?: (Array[WorkerProcess] workers, String name, Array[asked] asked) -> bool
+
+    def sample: (WorkerProcess worker, String name, Integer n, ?runs: Integer, ?count: bool) -> untyped
+
+    # What a worker replies to a request, noted as asked of it.
+    def ask: (WorkerProcess worker, String op, String name, **(Integer | bool) args) -> untyped
 
     # Tears a benchmark down in a worker, if it's set up there.
     def let_go: (WorkerProcess worker, String name) -> void

@@ -16,6 +16,7 @@ module Duel
 
     @baseline: Runtime
     @candidate: Runtime
+    @since: Float
 
     # How many times slower or faster, for a ratio of CPU times.
     def self.speed: (Float ratio) -> String
@@ -32,7 +33,7 @@ module Duel
     attr_reader baseline: Runtime
     attr_reader candidate: Runtime
 
-    def initialize: (Config config, Settings settings, Runtime baseline, Runtime candidate, out: _Output) -> void
+    def initialize: (Config config, Settings settings, Runtime baseline, Runtime candidate, out: _Output, ?since: Float) -> void
 
     # Each runtime, by name, with its Ruby.
     def described: () -> Hash[String, String]

@@ -8,6 +8,7 @@ require_relative "support/fake_workers"
 class LaneTest < DuelTest
   cover "Duel::Lane*"
   cover "Duel::Measuring*"
+  cover "Duel::Side*"
 
   def config = @config ||= Duel::Config.new(File.join(tmpdir, "candidate"))
 
@@ -1317,7 +1318,10 @@ class LaneTest < DuelTest
     result = tried("a", &failing.call("candidate"))
 
     assert_equal ["candidate", "head-1 worker exited"], [result.unable, result.error]
-    assert_operator @workers.requests("sample").last.last.fetch(:n), :>=, 5
+    asked = ->(label) { @workers.requests("sample").filter_map { |its, _, args| args if its == label } }
+
+    assert_operator asked.call("head-1").last.fetch(:n), :>=, 5
+    assert_equal asked.call("head-1"), asked.call("base-1").last(asked.call("head-1").size), "all that it did"
     assert_equal "base-1", @workers.requests("sample").last.first
     assert_raises(Duel::Failed, "broken") { tried("a", &failing.call("baseline", "candidate")) }
   end
@@ -1329,7 +1333,7 @@ class LaneTest < DuelTest
     assert_equal ["baseline", "base-1 worker didn't answer"], [result.unable, result.error]
     requests = @workers.log.filter_map { |label, op, *| op if label == "head-1" }
 
-    assert_equal %w[teardown setup sample teardown], requests.last(4)
+    assert_equal %w[teardown setup sample], requests.last(4).first(3)
     assert_equal "baseline", tried("a", base_1: "setup", head_1: "nothing", head_2: "teardown") { true }.unable
   end
 
@@ -1341,7 +1345,88 @@ class LaneTest < DuelTest
       lane.compare("a")
       workers.fail("head-1", "sample", "a")
 
-      assert_equal [true, false], %w[@bases @candidates].map { |side| lane.send(:runs?, lane.instance_variable_get(side), "a") }
+      asked = [[["sample", {n: 2, runs: 3, count: true}], 2], [["memory", {n: 4}], 1]]
+
+      assert_equal [true, false], %w[@bases @candidates].map { |side| lane.send(:runs?, lane.instance_variable_get(side), "a", asked) }
+      assert_equal [["base-1", "a", {n: 2, runs: 3, count: true}]] * 2, workers.requests("sample").last(3).first(2)
+      assert_equal [["base-1", "a", {n: 4}]], workers.requests("memory").last(1)
+      lane.instance_variable_set(:@deadline, 0)
+
+      assert_raises(Duel::TimeUp) { lane.send(:runs?, lane.instance_variable_get(:@bases), "a", asked) }
+    end
+  end
+
+  # One that fails only once its worker has run it for long, whichever
+  # version it's on, is broken.
+  def test_a_benchmark_that_wears_out
+    ran = Hash.new(0)
+    error = assert_raises(Duel::Failed) do
+      tried("a") { |_, n, label| (ran[label] += n) < 20 || raise(Duel::Failed, "#{label}: RuntimeError: worn out") }
+    end
+
+    assert_match(/worn out/, error.message)
+  end
+
+  # What a worker was asked, with how many times in a row, of the
+  # benchmark that's being compared alone.
+  def test_what_was_asked
+    with_fake_workers do |workers|
+      %w[a b].each { |name| workers.benchmark(name) }
+      run = settings
+      lane = Duel::Lane.new(config, run, sides(run), processes: 1)
+      locked = 0
+      lane.instance_variable_set(:@lock, Object.new.tap { |lock| lock.define_singleton_method(:synchronize) { |&block| (locked += 1) && block.call } })
+      worker = workers.made.first && lane.instance_variable_get(:@bases).first
+      2.times { lane.send(:sample, worker, "a", 3) }
+      lane.send(:sample, worker, "a", 4, runs: 2, count: true)
+      2.times { lane.send(:sample, worker, "a", 3) }
+      one = ["sample", {n: 3, runs: 1, count: false}]
+
+      assert_equal({"base-1" => [[one, 2], [["sample", {n: 4, runs: 2, count: true}], 1], [one, 2]]}, lane.instance_variable_get(:@asked))
+      assert_equal 5, locked, "workers are asked in parallel"
+    end
+  end
+
+  def test_asked_of_one_benchmark_alone
+    with_fake_workers do |workers|
+      %w[a b].each { |name| workers.benchmark(name) }
+      run = settings
+      lane = Duel::Lane.new(config, run, sides(run), processes: 1)
+      lane.instance_variable_set(:@asked, {"base-1" => [[["sample", {n: 987_654}], 1]]})
+      lane.compare("b")
+
+      refute_includes lane.instance_variable_get(:@asked).fetch("base-1").map { |(_, args), _| args.fetch(:n) }, 987_654
+    end
+  end
+
+  # A worker of its own, for its peak memory, is one of its version's.
+  def test_whose_failure
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      run = settings
+      lane = Duel::Lane.new(config, run, sides(run), processes: 1)
+      bases, candidates = %w[@bases @candidates].map { |name| lane.instance_variable_get(name) }
+      found = ->(message) { lane.send(:failed_in, Duel::Failed.new(message)) }
+
+      assert_equal ["head-25", "candidate", bases], found.call("head-25: NoMemoryError")
+      assert_equal ["base-1", "baseline", candidates], found.call("base-1 worker exited")
+      ["other-1: x", "head-x: y", "head-1", "a head-1: x"].each { |message| assert_nil found.call(message) }
+    end
+  end
+
+  # Its runtime's options come after what its prepare blocks set.
+  def test_a_runtimes_options
+    variable = Duel::Runtime::OPTIONS.fetch(RUBY_ENGINE)
+    config.prepare(:worker) { |worker| worker.env[variable] ? flunk : {variable => "-W1"} }
+    with_fake_workers do |workers|
+      run = settings
+      each = sides(run).each_value do |side|
+        side.engine = RUBY_ENGINE
+        side.runtime = Duel::Runtime.new("r", options: "-W0")
+      end
+      Duel::Lane.new(config, run, each, processes: 1).stop
+
+      assert_equal ["-W1 -W0"] * 2, workers.made.map { |*, options| options.fetch(:env).fetch(variable) }
     end
   end
 
@@ -1366,7 +1451,7 @@ class LaneTest < DuelTest
     each = TriesEach.new
     with_fake_workers do |workers|
       workers.benchmark("a")
-      workers.fail("head-1", "setup", "a", error: Duel::Failed.new("head-10: not its"))
+      workers.fail("head-1", "setup", "a", error: Duel::Failed.new("headless: not its"))
       run = settings
 
       assert_raises(Duel::Failed) { Duel::Lane.new(config, run, sides(run), processes: 1, judging: each).compare("a") }

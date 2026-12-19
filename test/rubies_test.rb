@@ -104,18 +104,19 @@ class RubiesTest < DuelTest
   # What Bundler set is undone, but the PATH, and without Bundler, there's
   # nothing to.
   def test_unbundled
-    before = {"PATH" => "/bin", "SAME" => "1", "RUBYOPT" => "-W0", "GONE" => "back"}
-    env = {"PATH" => "/bundle/bin:/bin", "SAME" => "1", "RUBYOPT" => "-W0 -rbundler/setup", "BUNDLE_GEMFILE" => "/Gemfile"}
+    before = {"PATH" => "/bin", "RUBYLIB" => "/same", "RUBYOPT" => "-W0", "GEM_HOME" => "back", "LANG" => "C", "UNSET_SINCE" => "1"}
+    env = {"PATH" => "/bundle/bin:/bin", "RUBYLIB" => "/same".dup, "RUBYOPT" => "-W0 -rbundler/setup", "BUNDLE_GEMFILE" => "/Gemfile", "BUNDLER_VERSION" => "4",
+           "LANG" => "en", "APP_KEY" => "set since", "MY_BUNDLE_X" => "mine"}
     bundler = Module.new.tap { |m| m.define_singleton_method(:unbundled_env) { before } }
 
-    assert_equal({"RUBYOPT" => "-W0", "BUNDLE_GEMFILE" => nil, "GONE" => "back"}, with_constants(Object, Bundler: bundler) { Duel::Rubies.unbundled(env) })
+    assert_equal({"RUBYOPT" => "-W0", "BUNDLE_GEMFILE" => nil, "BUNDLER_VERSION" => nil, "GEM_HOME" => "back"}, with_constants(Object, Bundler: bundler) { Duel::Rubies.unbundled(env) })
     with_constants(Object, Bundler: nil) do
       Object.send(:remove_const, :Bundler)
 
       assert_empty Duel::Rubies.unbundled(env)
     end
-    with_constants(Object, Bundler: Module.new.tap { |m| m.define_singleton_method(:unbundled_env) { ENV.to_h.merge("NEW" => "1") } }) do
-      assert_equal({"NEW" => "1"}, Duel::Rubies.unbundled, "from the runner's own")
+    with_constants(Object, Bundler: Module.new.tap { |m| m.define_singleton_method(:unbundled_env) { ENV.to_h.merge("BUNDLE_NEW" => "1") } }) do
+      assert_equal({"BUNDLE_NEW" => "1"}, Duel::Rubies.unbundled, "from the runner's own")
     end
   end
 

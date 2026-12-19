@@ -68,6 +68,10 @@ module Duel
     # all (see WorkerProcess#read).
     OUT_OF_HEAP = 3
 
+    # The variables that Bundler sets, or changes (see #unbundled): its
+    # own, and those that Ruby and RubyGems read.
+    BUNDLERS = /\A(?:BUNDLER?_\w+|RUBYOPT|RUBYLIB|GEM_HOME|GEM_PATH|MANPATH|RB_USER_INSTALL)\z/
+
     class << self
       # The Ruby (its executable) that +choice+ gives the version +name+d
       # ("baseline") at +root+: one that isn't there fails.
@@ -150,13 +154,14 @@ module Duel
       end
 
       # What undoes what Bundler set in the environment, where the runner is
-      # under it: each variable as it was before (nil, where it wasn't
-      # set), but the PATH, which keeps the bundle's programs.
+      # under it: each variable of BUNDLERS as it was before (nil, where it
+      # wasn't set). What else changed since isn't Bundler's, and the PATH
+      # keeps the bundle's programs.
       def unbundled(env = ENV)
         return {} unless defined?(::Bundler)
 
         before = Bundler.unbundled_env
-        (env.keys | before.keys).reject { |name| name == "PATH" || env[name] == before[name] }.to_h { |name| [name, before[name]] }
+        (env.keys | before.keys).select { |name| BUNDLERS.match?(name) && !env[name].eql?(before[name]) }.to_h { |name| [name, before[name]] }
       end
 
       # The Ruby +version+ names, as a version file does: the runner's own,

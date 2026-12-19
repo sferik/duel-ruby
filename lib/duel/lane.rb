@@ -83,6 +83,7 @@ module Duel
       @resources = []
       @workers = []
       @lock = Mutex.new
+      @asked = {}
       @config = config
       @settings = settings
       @sides = sides
@@ -195,7 +196,7 @@ module Duel
     def compare(name)
       result = Result.new(name)
       started = monotonic
-      @iterations = 1
+      @asked = {}
       if process_of(name)
         measure_process(name, result)
       else
@@ -214,8 +215,8 @@ module Duel
       raise unless @judging.tries_each?
 
       first = Lane.first_failure(e)
-      failed, others = sides_of(first) || raise
-      raise unless runs?(others, name)
+      label, failed, others = failed_in(first) || raise
+      raise unless runs?(others, name, @asked.fetch(label) { [[["sample", {n: 1, runs: 1, count: false}], 1]] })
 
       Result.new(name).tap do |result|
         result.unable = failed
@@ -247,19 +248,23 @@ module Duel
 
     private
 
-    # The version whose worker +error+ is of (it starts with its label), and
-    # the other's workers, or nil where it's no worker's.
-    def sides_of(error)
-      [["baseline", @bases, @candidates], ["candidate", @candidates, @bases]].each do |side, workers, others| #: [String, Array[WorkerProcess], Array[WorkerProcess]]
-        return [side, others] if workers.any? { |worker| error.message.start_with?("#{worker.label} ", "#{worker.label}:") }
+    # The label of the worker that +error+ is of (it starts with it), its
+    # version, and the other's workers, or nil where it's no worker's.
+    # (One of its own, for peak memory, is no longer among the lane's.)
+    def failed_in(error)
+      found = error.message.match(/\A((\w+)-\d+)[ :]/) or return
+      label, named = found.captures #: [String, String]
+      case Side::LABELS.key(named)
+      when "baseline" then [label, "baseline", @candidates]
+      when "candidate" then [label, "candidate", @bases]
       end
-      nil
     end
 
     # Whether +workers+, a version's, run +name+, which failed on the
-    # other: as many iterations as it did there, in the first of them, once
-    # every one has let go of what it set up.
-    def runs?(workers, name)
+    # other: all that was +asked+ of the worker that it failed in, in the
+    # first of them, once every one has let go of what it set up. (It may
+    # fail only once it has run for a while, on either.)
+    def runs?(workers, name, asked)
       process = process_of(name)
       worker = workers.first #: WorkerProcess
       if process
@@ -267,12 +272,31 @@ module Duel
       else
         workers.each { |each| let_go(each, name) }
         worker.request("setup", name)
-        worker.sample(name, @iterations)
+        asked.each do |(op, args), times|
+          times.times do
+            on_time
+            worker.request(op, name, **args)
+          end
+        end
         worker.request("teardown", name)
       end
       true
     rescue Failed
       false
+    end
+
+    # A sample of +name+ from +worker+ (see WorkerProcess#sample).
+    def sample(worker, name, n, runs: 1, count: false) = ask(worker, "sample", name, n:, runs:, count:)
+
+    # What +worker+ replies to +op+ of +name+, with +args+, noted as asked
+    # of it (see #runs?): once, with how many times in a row, as a warm-up
+    # asks for the same sample over and over.
+    def ask(worker, op, name, **args)
+      noted = @lock.synchronize { @asked[worker.label] ||= [] }
+      request = [op, args] #: [String, Hash[Symbol, Integer | bool]]
+      noted << [request, 0] unless noted.last&.first == request
+      noted.fetch(-1)[1] += 1
+      worker.request(op, name, **args)
     end
 
     # Tears +name+ down in +worker+, if it's set up there.
@@ -307,6 +331,7 @@ module Duel
       label = "#{version.label}-#{index + 1}"
       env = Resource.prepare(@config.prepares.fetch(:worker), File.join(@dir, label), label, version.root, env: version.env,
         ruby: version.ruby, timeout: @settings.timeout, cache: @config.cache) { |resource| keep(@resources, resource) }
+      env = version.with_options(env)
       copies = Lane.copy_native(version.root, File.join(@dir, "#{label}.native")) if version.engine == "ruby"
       env = env.merge(Config::NATIVE_COPIES => copies) if copies
       worker = begin
@@ -535,9 +560,9 @@ module Duel
     def warm(name, n)
       warm_until = [monotonic + @warm, @deadline].min
       in_parallel(every_worker) do |worker|
-        2.times { worker.sample(name, n) }
+        2.times { sample(worker, name, n) }
         if @settings.warm
-          worker.sample(name, n) until monotonic > warm_until
+          sample(worker, name, n) until monotonic > warm_until
         else
           steady(worker, name, n, warm_until)
         end
@@ -590,7 +615,7 @@ module Duel
       loop do
         # (A sample of cases by its geometric mean, not its quickest case,
         # as #above_floors? reads it: what's steady is what's judged.)
-        samples << worker.sample(name, n).fetch("timed").fetch("cpu")
+        samples << sample(worker, name, n).fetch("timed").fetch("cpu")
         now = monotonic
         return [samples, now] if now > window_until || now > warm_until
       end
@@ -895,7 +920,6 @@ module Duel
     def sampled(name, n, base, candidate, base_first:, runs:, count:)
       on_time
 
-      @iterations = n
       order = base_first ? [base, candidate] : [candidate, base]
       process = process_of(name)
       replies = if process
@@ -910,7 +934,7 @@ module Duel
         @peaks.fetch("candidate") << fastest.fetch(candidate).fetch("peak")
         fastest
       else
-        order.to_h { |worker| [worker, worker.sample(name, n, runs: runs, count: count)] }
+        order.to_h { |worker| [worker, sample(worker, name, n, runs: runs, count: count)] }
       end
       [replies.fetch(base), replies.fetch(candidate)]
     end
@@ -1004,7 +1028,7 @@ module Duel
           on_time
           peaks.fetch(side) << fresh(side) do |worker|
             worker.request("setup", name, trial: false)
-            worker.request("memory", name, n: n).fetch("peak")
+            ask(worker, "memory", name, n: n).fetch("peak")
           end
         end
       end

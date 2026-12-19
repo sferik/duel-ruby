@@ -141,6 +141,10 @@ class RuntimesTest < DuelTest
       assert_match(/^  a .* same$/, out)
       assert_includes out, "plain, next to this Ruby: 1.01x slower (the geometric mean"
       assert_equal "this Ruby", json.fetch("baseline").fetch("name")
+      runtimes("plain", config: "#{NAMED}Duel.configure { |c| c.ruby = #{fake_command(File.join(tmpdir, "other"), "").dump} }")
+      ran = workers.made.last(10).to_h { |label, *, options| [label[0, 4], options.fetch(:ruby)] }
+
+      assert_equal [RbConfig.ruby, true], [ran.fetch("base"), ran.fetch("head") != RbConfig.ruby], "whatever c.ruby says"
       refute_includes out, "CPU time, next to"
     end
   end
@@ -283,14 +287,30 @@ class RuntimesTest < DuelTest
     end
   end
 
+  # However many are compared, the run has one time limit.
+  def test_one_time_limit
+    comparison = Duel::RuntimeComparison.new(Duel::Config.new(tmpdir), settings(time_limit: 5.0), nil, nil, out: StringIO.new, since: 100.0)
+
+    assert_in_delta 105.0, comparison.send(:deadline)
+    given = []
+    made = Duel::RuntimeComparison.method(:new)
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      stub(Duel::RuntimeComparison, :new, ->(*args, **options) { (given << options.fetch(:since)) && made.call(*args, **options) }) { runtimes }
+    end
+
+    assert_equal [2, 1], [given.size, given.uniq.size]
+    assert_in_delta Process.clock_gettime(Process::CLOCK_MONOTONIC), given.first, 60
+  end
+
   # Names and JITs of any length leave both environments as long.
   def test_environments_as_long
     with_fake_workers do |workers|
       timed(workers, "a", 2)
-      runtimes("interpreter", "plain")
+      runtimes("long", "plain", config: 'Duel.configure { |c| c.runtime(:long, jit: :none, options: "-W0") && c.runtime(:plain) }')
       envs = workers.made.map { |*, options| ENV.to_h.merge(options.fetch(:env)).compact }.uniq { |env| env.fetch("DUEL_RUNTIME") }
 
-      assert_equal %w[interpreter plain], envs.map { |env| env.fetch("DUEL_RUNTIME") }.sort
+      assert_equal %w[long plain], envs.map { |env| env.fetch("DUEL_RUNTIME") }.sort
       assert_equal 1, envs.map { |env| [env.size, env.sum { |pair| pair.sum(&:bytesize) }] }.uniq.size
     end
   end

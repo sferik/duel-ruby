@@ -147,6 +147,9 @@ module Duel
 
     # What its workers, and its version's resources, are named for.
     def label: () -> String
+
+    # An environment, its own by default, with its runtime's options.
+    def with_options: (?Hash[String, String?] given) -> Hash[String, String?]
   end
 
   # Measures every benchmark, confirms what looks worse, and reports.

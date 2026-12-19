@@ -33,7 +33,7 @@ end
 |---|---|
 | `ruby:` | The Ruby: a version, as a `.ruby-version` file names it, installed with rbenv, chruby, mise, or asdf, or the path of any executable that runs Ruby, from the project's root. By default, the Ruby that the benchmarks would run on anyway (see [Run each version on its own Ruby](configuration.md#run-each-version-on-its-own-ruby)). |
 | `jit:` | The JIT (see [Choose a JIT](#choose-a-jit)). By default, whatever the Ruby does as it's started. |
-| `options:` | More options for the Ruby, as a String or a list of them, such as `"--yjit-call-threshold=10"` or `"-J-Xmx2g"`. They're added to `RUBYOPT`, `JRUBY_OPTS`, or `TRUFFLERUBYOPT`, whichever the Ruby reads. Duel fails for a Ruby that reads none of them, such as ZRuby. They're for the workers alone, and not for what `c.prepare` runs for a version. |
+| `options:` | More options for the Ruby, as a String or a list of them, such as `"--yjit-call-threshold=10"` or `"-J-Xmx2g"`. They're added to `RUBYOPT`, `JRUBY_OPTS`, or `TRUFFLERUBYOPT`, whichever the Ruby reads. Duel fails for a Ruby that reads none of them, such as ZRuby. They're for the workers alone, and not for what `c.prepare` runs. |
 | `env:` | Environment variables, as a Hash. `nil` unsets one. |
 | `java_home:` | The JVM that JRuby runs on (`JAVA_HOME`). |
 | `bundle:` | `false` to run outside your bundle (see [Give each Ruby its gems](#give-each-ruby-its-gems)). |
@@ -41,7 +41,7 @@ end
 You can also type a runtime that you haven't named: a Ruby's version or
 path, then `+` and a JIT if you want one, such as `jruby-10.1.3.0`,
 `ruby-4.0.1+zjit`, or `jruby-10.1.3.0+c1`. `+zjit` alone is the Ruby
-that runs Duel, with ZJIT.
+that runs Duel, with ZJIT, whatever `c.ruby` says.
 
 ## Choose a JIT
 
@@ -91,7 +91,7 @@ steps:
 ```sh
 duel runtimes                    # every one that .duel.rb names
 duel runtimes yjit zjit          # these two
-duel runtimes +yjit              # YJIT, with this Ruby as it is
+duel runtimes +yjit              # YJIT, with the Ruby that runs Duel as it is
 ```
 
 Each is compared with the first, and with more than two, a table shows
@@ -112,6 +112,8 @@ CPU time, next to interpreter's:
   runtime, when the run reaches its time limit, or when nothing could be
   timed on both. It also fails when a runtime doesn't start, but still
   reports the others.
+- **`--time-limit` is for the whole run**, however many runtimes there
+  are. Raise it for many of them, and list those that matter most first.
 - **It runs one tree:** yours as it is, or `--candidate`'s. You need no
   copy of it.
 - **Native extensions aren't built for each Ruby.** Duel builds the tree
@@ -144,8 +146,8 @@ counts objects can't run on zruby: NoMethodError: undefined method 'stat' for mo
 Compared 1 of 3 benchmarks
 ```
 
-When a benchmark fails on one, Duel runs it on the other, for as many
-iterations. Where it fails there too, the benchmark is broken, and so the run fails. A file that loads on
+When a benchmark fails on one, Duel has the other do all that the first
+had done of it. Where it fails there too, the benchmark is broken, and so the run fails. A file that loads on
 neither is an error too. And `duel`, with `--runtime` or without, stays
 strict: there, a file that doesn't load may be a regression.
 

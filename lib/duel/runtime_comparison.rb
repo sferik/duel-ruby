@@ -73,10 +73,13 @@ module Duel
     # The runtimes it compares.
     attr_reader :baseline, :candidate
 
-    def initialize(config, settings, baseline, candidate, out:)
+    # +since+ is when the run that it's one of several comparisons of
+    # started (by the monotonic clock): they share its time limit.
+    def initialize(config, settings, baseline, candidate, out:, since: monotonic)
       super(config, settings, settings.candidate_dir || config.root, out:)
       @baseline = baseline
       @candidate = candidate
+      @since = since
     end
 
     # Each runtime, by name, with its Ruby (see Runtime#described). Set by
@@ -113,16 +116,19 @@ module Duel
 
     private
 
-    # (Their names, and JITs, make their environments differ: see
-    # Runtime.padded.)
+    # (Their names, JITs and options make their environments differ: see
+    # Runtime.padding.)
     def prepare
       super.tap do |prepared|
         both = prepared.values
-        # (Prepared, so each has one.)
-        envs = both.map(&:env) #: Array[Hash[String, String?]]
-        Runtime.padded(envs).each_with_index { |env, i| both.fetch(i).env = env }
+        Runtime.padding(both.map(&:with_options)).each_with_index do |added, i|
+          side = both.fetch(i)
+          side.env = side.env.merge(added)
+        end
       end
     end
+
+    def deadline = @since + settings.time_limit
 
     def sides = {"baseline" => baseline, "candidate" => candidate}.to_h { |name, runtime| [name, Side.new(name, root, nil, {PARTIAL => "1"}, nil, runtime)] }
 

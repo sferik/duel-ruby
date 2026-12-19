@@ -28,7 +28,7 @@ class RuntimeTest < DuelTest
 
     assert_equal ["ruby-4.0.1", "ruby-4.0.1", nil], parsed.call("ruby-4.0.1")
     assert_equal ["ruby-4.0.1+zjit", "ruby-4.0.1", :zjit], parsed.call("ruby-4.0.1+zjit")
-    assert_equal ["+yjit", nil, :yjit], parsed.call("+yjit"), "the runner's Ruby"
+    assert_equal ["+yjit", RbConfig.ruby, :yjit], parsed.call("+yjit"), "the runner's Ruby"
     assert_equal ["truffleruby+graalvm-24.1.0", "truffleruby+graalvm-24.1.0", nil], parsed.call("truffleruby+graalvm-24.1.0")
     assert_equal ["truffleruby+graalvm-24.1.0+none", "truffleruby+graalvm-24.1.0", :none], parsed.call("truffleruby+graalvm-24.1.0+none")
     assert_equal ["ruby-4.0.1+", "ruby-4.0.1+", nil], parsed.call("ruby-4.0.1+"), "no JIT's"
@@ -153,17 +153,17 @@ class RuntimeTest < DuelTest
   end
 
   # As many variables, of as many bytes, over the runner's.
-  def test_padded
+  def test_padding
     inherited = {"HOME" => "/home", "GONE" => "1"}
     envs = [{"DUEL_RUNTIME" => "interpreter", "GONE" => nil}, {"DUEL_RUNTIME" => "é", "A" => "1", "B" => "2"}, {}]
-    padded = Duel::Runtime.padded(envs, inherited: inherited)
-    whole = padded.map { |env| inherited.merge(env).compact }
+    added = Duel::Runtime.padding(envs, inherited: inherited)
+    whole = envs.zip(added).map { |env, its| env.merge(its) }.map { |env| inherited.merge(env).compact }
 
     assert_equal [1, 1], [whole.map(&:size).uniq.size, whole.map { |env| env.sum { |pair| pair.sum(&:bytesize) } }.uniq.size]
-    envs.zip(padded) { |env, filled| assert_equal env, filled.slice(*env.keys) }
-    assert_equal [true, [""]], [padded.all? { |env| env["DUEL_PAD"].delete(".").empty? }, padded.first.fetch_values("DUEL_PAD_0", "DUEL_PAD_1").uniq]
-    assert_equal [{"DUEL_PAD" => ""}] * 2, Duel::Runtime.padded([{}, {}])
-    with_env("ODD" => "four") { assert_equal ["....", ""], Duel::Runtime.padded([{"ODD" => ""}, {}]).map { |env| env.fetch("DUEL_PAD") } }
+    assert_equal [%w[DUEL_PAD_0 DUEL_PAD_1 DUEL_PAD_2 DUEL_PAD], %w[DUEL_PAD], %w[DUEL_PAD_0 DUEL_PAD_1 DUEL_PAD_2 DUEL_PAD]], added.map(&:keys)
+    assert_equal [true, [""]], [added.all? { |env| env["DUEL_PAD"].delete(".").empty? }, added.first.fetch_values("DUEL_PAD_0", "DUEL_PAD_1").uniq]
+    assert_equal [{"DUEL_PAD" => ""}] * 2, Duel::Runtime.padding([{}, {}])
+    with_env("ODD" => "four") { assert_equal ["....", ""], Duel::Runtime.padding([{"ODD" => ""}, {}]).map { |env| env.fetch("DUEL_PAD") } }
   end
 
   def test_its_environment
