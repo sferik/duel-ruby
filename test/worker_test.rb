@@ -438,6 +438,47 @@ class WorkerTest < DuelTest
     $LOAD_PATH.delete(File.join(root, "lib"))
   end
 
+  # A worker that's to go on without the files it can't load says which
+  # they were, and any other fails.
+  def test_files_it_cant_load
+    files = {"good" => "ConfigProbe.loaded = true", "missing" => 'require "no_such_file"', "raises" => 'raise "one\ntwo"', "syntax" => "def ("}.map do |name, code|
+      File.join(tmpdir, "duel", "#{name}.rb").tap do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, code)
+      end
+    end
+    broken = Duel::Worker.load_files(files.rotate, tmpdir, partial: true)
+
+    assert ConfigProbe.loaded, "what comes after one that can't load"
+    assert_equal %w[duel/missing.rb duel/raises.rb duel/syntax.rb], broken.keys
+    assert_match(/\ALoadError: .*no_such_file/, broken.fetch("duel/missing.rb"))
+    assert_equal "RuntimeError: one", broken.fetch("duel/raises.rb")
+    assert_match(/\ASyntaxError: /, broken.fetch("duel/syntax.rb"))
+    assert_raises(LoadError) { Duel::Worker.load_files(files, tmpdir) }
+    assert_equal broken, with_env("DUEL_PARTIAL" => "1") { Duel::Worker.load_files(files, tmpdir) }
+    assert_empty Duel::Worker.load_files(files.first(1), tmpdir)
+    assert_equal [{}, broken], [Duel::Worker.new, Duel::Worker.new(broken: broken)].map { |worker| worker.hello.fetch("broken") }
+  ensure
+    ConfigProbe.loaded = nil
+  end
+
+  def test_main_goes_on_without_a_file
+    root = project(File.join(tmpdir, "version"))
+    File.write(File.join(root, "duel", "a_duel.rb"), 'raise "oops"')
+    server, control = Duel::Control.listen(File.join(short_tmpdir, "c.sock"), unix: Duel::Control::UNIX)
+    with_env("DUEL_PARTIAL" => "1") do
+      worker = Thread.new { Duel::Worker.main(root, root, control) }
+      server = ready(server, worker).accept
+      hello = Duel::Message.read(ready(server, worker))
+
+      assert_equal [["work"], {"duel/a_duel.rb" => "RuntimeError: oops"}], [hello.fetch("benchmarks").map { |b| b.fetch("name") }, hello.fetch("broken")]
+      server.close
+      worker.join(5)
+    end
+  ensure
+    $LOAD_PATH.delete(File.join(root, "lib"))
+  end
+
   # Each of the worker's copies of its version's native extensions (see
   # Lane.copy_native) is the file it's a copy of, for the runner's check
   # that each version loaded its own builds.

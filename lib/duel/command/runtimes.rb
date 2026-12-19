@@ -20,8 +20,9 @@ module Duel
         "Says how many times slower or faster this tree's benchmarks are on each RUNTIME than on the first. Each is one\n" \
         "that .duel.rb names (c.runtime), or a Ruby's version or path, with + and a JIT if it's to run with one:\n" \
         "ruby-4.0.1+zjit, or +zjit for this Ruby. Without any, it's every one that .duel.rb names, and with one, it's\n" \
-        "compared with this Ruby. It fails only if a benchmark does. Its options are duel's, but --base, --force,\n" \
-        "--ruby and --runtime.\n\n"
+        "compared with this Ruby. It leaves out, and lists, what one of two can't run. It fails if a\n" \
+        "benchmark works on neither, or none can be compared. Its options are duel's, but --base, --force, --ruby\n" \
+        "and --runtime.\n\n"
 
       # The options that are `duel`'s alone, with the setting each sets.
       DUELS = {"--base" => %i[base base_dir], "--force" => %i[force], "--ruby" => %i[ruby]}.freeze
@@ -65,7 +66,7 @@ module Duel
           return nothing("nothing to compare", "no benchmark to compare#{" that matches --filter" unless settings.filter.source.empty?}")
         end
 
-        status = compared.flat_map(&:last).none?(&:error) ? 0 : 1
+        status = compared.reject { |comparison, results| comparison.passed?(results) }.empty? ? 0 : 1
         report = RuntimeReport.new(compared, settings:, exit: status)
         out.puts report.text if others.size > 1
         publish(-> { report.markdown }, -> { report.to_h })

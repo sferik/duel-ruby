@@ -160,6 +160,10 @@ module Duel
   # @api private
   RUNTIME: String
 
+  # Set for a worker that's to go on without files it can't load.
+  # @api private
+  PARTIAL: String
+
   # The hooks, by name, in the order a benchmark's life runs them.
   HOOKS: Array[Symbol]
 

@@ -33,6 +33,6 @@ module Duel
 
     def table: () -> [Array[String], Array[Array[String]], Array[String]]
 
-    def benchmark: (Result result) -> JSONReport::report
+    def benchmark: (Result result, RuntimeComparison comparison) -> JSONReport::report
   end
 end

@@ -49,6 +49,7 @@ module Duel
       attr_reader twice: Hash[String, Hash[String, Array[String]]]
       attr_reader foreign: Hash[String, Array[String]]
       attr_reader gem_dirs: Hash[String, Array[String]]
+      attr_reader broken: Hash[String, Hash[String, String]]
 
       # Each version's CPU time per iteration, in nanoseconds.
       attr_reader per_iteration: Hash[String, Integer]
@@ -128,6 +129,8 @@ module Duel
         def foreign: () -> Array[String]
 
         def gem_dirs: () -> Array[String]
+
+        def broken: () -> Hash[String, String]
 
         # A run of a process benchmark.
         def run: (Definition::process process) -> untyped

@@ -77,6 +77,9 @@ module Duel
     # version.
     def only_on: () -> Hash[String, Array[String]]
 
+    # The files that each version's workers went on without, with why.
+    def broken: () -> Hash[String, Hash[String, String]]
+
     # What the DSL methods recorded as the workers loaded their files, by
     # key.
     def records: () -> Hash[String, Duel::record]
@@ -93,6 +96,9 @@ module Duel
     def profile: (String name, Integer n) -> Hash[String, Profile::profile]?
 
     private
+
+    # What a benchmark that failed raises on each version, by version.
+    def tried: (String name) -> Hash[String, String]
 
     # Tears a benchmark down in the workers, unless this thread is being killed.
     def tear_down: (Array[WorkerProcess] workers, String name) -> void

@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `duel runtimes` compares one version of the code on two or more
   runtimes, and says how many times slower or faster each benchmark is
   than on the first. It needs no copy of the tree, and no ratio fails it.
+  It leaves out a file or a benchmark that one of them can't run, and
+  says why.
 - `Duel.runtime`, the name of the runtime a worker runs on, for a file of
   benchmarks to leave out what a runtime can't run.
 - A runtime with `bundle: false` runs outside the bundle, for a Ruby that

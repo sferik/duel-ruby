@@ -137,6 +137,11 @@ module Duel
   # @api private
   RUNTIME = "DUEL_RUNTIME"
 
+  # Set for a worker that's to go on without the files of benchmarks that
+  # it can't load (see RuntimeComparison), where any other fails.
+  # @api private
+  PARTIAL = "DUEL_PARTIAL"
+
   # What a worker's blocks (Config#in_worker) are given: blocks to run
   # when the worker ends, last first.
   class Stops

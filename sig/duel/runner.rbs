@@ -220,6 +220,10 @@ module Duel
     # The benchmarks that only one version's workers defined, by version.
     attr_reader only_on: Hash[String, Array[String]]
 
+    # The files that each version went on without, with why.
+    # @api private
+    attr_reader broken: Hash[String, Hash[String, String]]
+
     def initialize: (Config config, Settings settings, String base_root, ?out: _Output) -> void
 
     # Returns the Results.

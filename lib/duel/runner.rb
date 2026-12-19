@@ -218,6 +218,11 @@ module Duel
     # by #run, as it starts measuring.
     attr_reader :only_on
 
+    # The files of benchmarks that each version went on without (see
+    # Lane#broken), by version.
+    # @api private
+    attr_reader :broken
+
     def initialize(config, settings, base_root, out: $stdout)
       @config = config
       @settings = settings
@@ -311,6 +316,7 @@ module Duel
         @benchmarks = first.benchmarks
         @records = first.records
         @only_on = first.only_on
+        @broken = first.broken
         @rubies = first.rubies
         found = fit_names(measurable.grep(@settings.filter))
         announce(found)

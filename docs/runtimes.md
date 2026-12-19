@@ -108,8 +108,9 @@ CPU time, next to interpreter's:
 - **It compares CPU time alone.** Rubies count objects and instructions
   differently, so those counts can't be compared. Process benchmarks are
   compared on their process's CPU time.
-- **No ratio fails it.** It fails only when a benchmark raises an error
-  or can't be measured.
+- **No ratio fails it.** It fails when a benchmark doesn't work on either
+  runtime, when the run reaches its time limit, or when nothing could be
+  compared.
 - **It runs one tree:** yours as it is, or `--candidate`'s. You need no
   copy of it.
 - **Native extensions aren't built for each Ruby.** Duel builds the tree
@@ -126,10 +127,30 @@ to a minute, until they're steady. JRuby's timings vary more between
 processes than CRuby's do, so small differences are more often too close
 to call there.
 
-## Leave out what a runtime can't run
+## See what a runtime can't run
 
-A file of benchmarks is Ruby, so it can ask what it's running on.
-`Duel.runtime` is the runtime's name, as a String, or `nil` without one:
+When a file of benchmarks doesn't load on one of the two, or a benchmark
+raises an error, crashes or hangs there, `duel runtimes` compares the
+rest, and says what's missing and why:
+
+```
+  can't load on zruby: duel/logger_duel.rb (LoadError: cannot load such file -- logger)
+  not compared: logs, which isn't defined on zruby
+  counts objects                                   can't run on zruby
+  loop                                               0.8s n=5      cpu 3.023 [2.926, 3.090] 3.02x slower
+
+counts objects can't run on zruby: NoMethodError: undefined method 'stat' for module GC
+Compared 1 of 3 benchmarks
+```
+
+Duel tries a benchmark that fails on each of the two. Where it fails on
+both, the benchmark is broken, and so the run fails. A file that loads on
+neither is an error too. And `duel`, with `--runtime` or without, stays
+strict: there, a file that doesn't load may be a regression.
+
+To leave a benchmark out yourself, ask what it's running on. A file of
+benchmarks is Ruby, and `Duel.runtime` is the runtime's name, as a
+String, or `nil` without one:
 
 ```ruby
 duel("parse: coerced") { MyLib.coerce(INPUT) } unless RUBY_ENGINE == "zruby"

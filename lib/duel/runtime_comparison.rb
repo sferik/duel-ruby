@@ -16,10 +16,19 @@ module Duel
     # CPU time alone.
     class Judging < Duel::Judging
       def metrics(_benchmark, measured) = measured.select { |spec| spec.fetch("name") == "cpu" }
+
+      # (None is new: they run the same code.)
+      def new_on_baseline?(_benchmark) = false
+
+      def tries_each? = true
     end
 
     # A comparison's judging.
     JUDGING = Judging.new.freeze
+
+    # What a benchmark that failed says of the candidate, by the version
+    # that can't run it (see Result#unable), or nil for an error.
+    UNABLE = {"candidate" => "can't run", "baseline" => "not compared", nil => "error"}.freeze
 
     # How many times slower or faster, for a +ratio+ of CPU times, or "as
     # fast" where that's neither, to two places.
@@ -33,10 +42,10 @@ module Duel
     # What +result+ says of the candidate: how many times slower or faster
     # it is, "same" within the run's limit, "too close to call" where the
     # timing didn't settle, "not timed" where it took too little, or
-    # "skipped" or "error".
+    # "can't run" where only it fails, "not compared" where only the
+    # baseline does, or "error".
     def self.verdict(result)
-      return "error" if result.error
-      return "skipped" if result.skipped
+      return UNABLE.fetch(result.unable) if result.error
 
       timed = result.timed["cpu"] or return "not timed"
       case timed.fetch("verdict")
@@ -44,6 +53,13 @@ module Duel
       when "unsettled" then "too close to call"
       else speed(timed.fetch("median"))
       end
+    end
+
+    # The first line of +result+'s error, without the name of the worker
+    # that a benchmark that only one runtime can't run failed in.
+    def self.why(result)
+      error = result.error #: String
+      error.partition("\n").first.sub(/\A\w+-\d+:? /, "")
     end
 
     # The geometric mean of the ratios of +results+ that were timed, or nil
@@ -74,14 +90,37 @@ module Duel
     # The tree whose code they run.
     def root = File.expand_path(@base_root)
 
+    # The files of benchmarks that couldn't be loaded, with why, by the
+    # runtime they couldn't be on.
+    def unloaded = {baseline.name => broken.fetch("baseline"), candidate.name => broken.fetch("candidate")}
+
+    # The runtime that +result+'s error is of: the one that can't run it
+    # (see Result#unable), or else the candidate.
+    def runtime(result) = (result.unable == "baseline") ? baseline : candidate
+
+    # How many benchmarks ran on both, of how many that either defines.
+    def coverage(results) = [results.count { |result| !result.error }, results.size + undefined.values.sum(&:size)]
+
+    # Whether at least one benchmark ran on both, and none failed but for
+    # those that one of the two can't run.
+    def passed?(results) = coverage(results).first.positive? && results.all? { |result| result.error.nil? || result.unable }
+
     private
 
-    def sides = {"baseline" => baseline, "candidate" => candidate}.to_h { |name, runtime| [name, Side.new(name, root, nil, nil, nil, runtime)] }
+    def sides = {"baseline" => baseline, "candidate" => candidate}.to_h { |name, runtime| [name, Side.new(name, root, nil, {PARTIAL => "1"}, nil, runtime)] }
 
     def judging = JUDGING
 
     # Those that both define.
-    def measurable = super - only_on.fetch("candidate")
+    # (A file that loads on neither is broken, whatever it runs on.)
+    def measurable
+      both = broken.fetch("candidate").slice(*broken.fetch("baseline").keys)
+      unless both.empty?
+        raise Error, "can't load on #{baseline.name} or #{candidate.name}: #{both.map { |file, why| "#{file} (#{why})" }.join(", ")}"
+      end
+
+      super - only_on.fetch("candidate")
+    end
 
     def compare_all
       raise Error, "duel runtimes compares CPU time, which c.measure(\"cpu\", skip: true) leaves out" if config.skip?("cpu")
@@ -93,6 +132,7 @@ module Duel
       out.puts "Comparing #{Runner.count(names.size, "benchmark")}, #{settings.jobs} at a time, on #{candidate.name} with #{baseline.name}, in #{root} " \
         "(a #{(settings.confidence * 100).round(1)}% interval, #{interval_over})"
       described.each { |name, ruby| out.puts "  #{name}: #{ruby}" }
+      unloaded.each { |runtime, files| files.each { |file, why| out.puts "  can't load on #{runtime}: #{file} (#{why})" } }
       undefined.each { |runtime, missing| missing.each { |name| out.puts "  not compared: #{name}, which isn't defined on #{runtime}" } }
     end
 
@@ -107,6 +147,7 @@ module Duel
 
     def line(result)
       timed = result.timed["cpu"]
+      return format("  %-*s can't run on %s", width, result.name, runtime(result).name) if result.unable
       return super if timed.nil?
 
       low, high = timed.fetch("interval")
@@ -116,7 +157,11 @@ module Duel
 
     def report(results, _seconds)
       out.puts
-      results.select(&:error).each { |result| out.puts "ERROR #{result.name}: #{result.error}" }
+      unable, errors = results.select(&:error).partition(&:unable)
+      errors.each { |result| out.puts "ERROR #{result.name}: #{result.error}" }
+      unable.each { |result| out.puts "#{result.name} can't run on #{runtime(result).name}: #{RuntimeComparison.why(result)}" }
+      ran, of = coverage(results)
+      out.puts "Compared #{ran} of #{Runner.count(of, "benchmark")}" if ran < of
       cut_short_note&.then { |note| out.puts "TIME LIMIT: #{note}" }
       mean = RuntimeComparison.mean(results) or return
       out.puts "#{candidate.name}, next to #{baseline.name}: #{RuntimeComparison.speed(mean)} (the geometric mean of its benchmarks)"

@@ -90,7 +90,7 @@ class RuntimesTest < DuelTest
 
       assert_equal({"ratio" => 4.0, "interval" => [4.0, 4.0], "verdict" => "slower", "baseline" => 100_000.0, "runtime" => 400_000.0, "unit" => "ns"},
         a.fetch("cpu"))
-      assert_equal ["a", nil, nil, Integer, Float], [*a.values_at("name", "error", "skipped"), a.fetch("iterations").class, a.fetch("seconds").class]
+      assert_equal ["a", nil, nil, Integer, Float], [*a.values_at("name", "error", "cant_run_on"), a.fetch("iterations").class, a.fetch("seconds").class]
       refute_path_exists outputs, "it comments on nothing"
       assert_equal 10, workers.made.size, "measured once: no ratio is a regression"
       assert_equal [["base", "interpreter", nil], ["head", "plain", "1"]],
@@ -150,19 +150,85 @@ class RuntimesTest < DuelTest
       timed(workers, "a", 2)
       timed(workers, "b", 3)
       timed(workers, "new", 1)
-      workers.fail("head-1", "setup", "a")
-      workers.fail("base-1", "setup", "new")
+      %w[head-1 base-1].each { |label| workers.fail(label, "setup", "a") }
       status, out, json, markdown = runtimes("interpreter", "plain")
 
       assert_equal 1, status
       assert_includes out, "\nERROR a: Duel::Failed: head-1: RuntimeError: oops\n"
-      assert_includes out, "plain, next to interpreter: 3.00x slower"
-      assert_match(/^  new +skipped: not on the baseline \(base-1: RuntimeError: oops\)$/, out)
+      assert_includes out, "plain, next to interpreter: 1.73x slower"
+      assert_includes out, "Compared 2 of 3 benchmarks\n"
+      assert_match(/^  a +error$/, out)
       assert_equal ["failed", 1], json.values_at("status", "exit")
       assert_equal ["Duel::Failed: head-1: RuntimeError: oops", nil], json.fetch("runtimes").first.fetch("benchmarks").first.values_at("error", "cpu")
+      assert_nil json.fetch("runtimes").first.fetch("benchmarks").first.fetch("cant_run_on")
       assert_equal "### 🔻 Duel: 1 benchmark failed\n", markdown.lines.first
-      ["| `a` | error |\n", "| `new` | skipped |\n", "| geometric mean (1 of 3) | 3.00x slower |\n", "\n- a, on plain: Duel::Failed: head-1: RuntimeError: oops\n",
-        "\n- new, on plain: not on the baseline (base-1: RuntimeError: oops)\n"].each { |said| assert_includes markdown, said }
+      ["| `a` | error |\n", "| geometric mean (2 of 3) | 1.73x slower |\n", "\n- a, on plain: Duel::Failed: head-1: RuntimeError: oops\n"].each { |said| assert_includes markdown, said }
+    end
+  end
+
+  # One that only one of the two can't run is that runtime's gap, not a
+  # failure: the rest are compared, and it's said why.
+  def test_a_benchmark_that_one_runtime_cant_run
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      timed(workers, "b", 3)
+      timed(workers, "c", 4)
+      workers.fail("head-1", "setup", "a")
+      workers.fail("base-1", "setup", "b", error: Duel::Failed.new("base-1 worker exited"))
+      status, out, json, markdown = runtimes("interpreter", "plain")
+
+      assert_equal [0, "passed"], [status, json.fetch("status")]
+      assert_match(/^  a +can't run on plain\n  b +can't run on interpreter\n  c /, out)
+      assert_operator out, :end_with?, "\na can't run on plain: RuntimeError: oops\nb can't run on interpreter: worker exited\n" \
+        "Compared 1 of 3 benchmarks\nplain, next to interpreter: 4.00x slower (the geometric mean of its benchmarks)\n"
+      plain = json.fetch("runtimes").first
+
+      assert_equal [1, 3], plain.values_at("compared", "of")
+      assert_equal [["head-1: RuntimeError: oops", "plain"], ["base-1 worker exited", "interpreter"], [nil, nil]],
+        plain.fetch("benchmarks").map { |each| each.values_at("error", "cant_run_on") }
+      assert_equal "### 🟢 Duel: plain compared with interpreter\n", markdown.lines.first
+      ["| `a` | can't run |\n| `b` | not compared |\n", "\n- a, on plain: RuntimeError: oops\n- b, on interpreter: worker exited\n"].each do |said|
+        assert_includes markdown, said
+      end
+    end
+  end
+
+  # A file that doesn't load on one of the two leaves out what only the
+  # other defines.
+  def test_a_file_that_one_runtime_cant_load
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      timed(workers, "logs", 2, only: "baseline")
+      workers.broken["candidate"] = {"duel/logs_duel.rb" => "LoadError: no logger"}
+      status, out, json, markdown = runtimes("interpreter", "plain")
+
+      assert_equal 0, status
+      assert_includes out, "\n  can't load on plain: duel/logs_duel.rb (LoadError: no logger)\n  not compared: logs, which isn't defined on plain\n"
+      assert_includes out, "\nCompared 1 of 2 benchmarks\n"
+      assert_equal({"interpreter" => {}, "plain" => {"duel/logs_duel.rb" => "LoadError: no logger"}}, json.fetch("runtimes").first.fetch("not_loaded"))
+      assert_includes markdown, "\n- #{Duel::Report.escape("duel/logs_duel.rb, which can't load on plain: LoadError: no logger")}\n"
+      assert_equal ["1"], workers.made.map { |*, options| options.fetch(:env)["DUEL_PARTIAL"] }.uniq
+      workers.broken["baseline"] = {"duel/logs_duel.rb" => "LoadError: no", "duel/b.rb" => "no"}
+
+      assert_equal 2, runtimes("interpreter", "plain").first
+      assert_equal "duel: can't load on interpreter or plain: duel/logs_duel.rb (LoadError: no logger)\n", @err.string
+      workers.broken["candidate"]["duel/b.rb"] = "why"
+
+      runtimes("interpreter", "plain")
+
+      assert_includes @err.string, "(LoadError: no logger), duel/b.rb (why)\n"
+    end
+  end
+
+  def test_nothing_that_both_can_run
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      workers.fail("head-1", "setup", "a")
+      status, out, _, markdown = runtimes("interpreter", "plain")
+
+      assert_equal 1, status
+      assert_includes out, "Compared 0 of 1 benchmark\n"
+      assert_equal "### 🔻 Duel: plain compared with interpreter\n", markdown.lines.first
     end
   end
 
@@ -178,6 +244,12 @@ class RuntimesTest < DuelTest
       refute_includes out, "next to"
       assert_includes markdown, "| `a` | not timed |\n| geometric mean (0 of 1) | not timed |\n"
     end
+  end
+
+  def test_why
+    why = ->(error) { Duel::RuntimeComparison.why(Duel::Result.new("a").tap { |result| result.error = error }) }
+
+    assert_equal ["worker exited", "X: oops", "Duel::Failed: head-1: oops"], ["head-12 worker exited", "base-1: X: oops\n  at", "Duel::Failed: head-1: oops"].map(&why)
   end
 
   def test_too_close_to_call
@@ -279,6 +351,7 @@ class RuntimesTest < DuelTest
     judging = Duel::RuntimeComparison.new(Duel::Config.new(tmpdir), settings, nil, nil, out: StringIO.new).send(:judging)
     cpu = {"name" => "cpu"}
 
+    assert_same false, judging.new_on_baseline?(nil), "they run the same code"
     assert_equal [cpu], judging.metrics(nil, [{"name" => "allocations"}, cpu, {"name" => "other"}])
   end
 
@@ -294,9 +367,7 @@ class RuntimesTest < DuelTest
       one = compared(first, Duel::Runtime.new("y_jit_", jit: :yjit))
       timed(workers, "late", 16)
       timed(workers, "fails", 1)
-      timed(workers, "new", 1)
-      workers.fail("head-1", "setup", "fails")
-      workers.fail("base-1", "setup", "new")
+      %w[head-1 base-1].each { |label| workers.fail(label, "setup", "fails") }
       workers.jit = {"candidate" => "zjit"}
       two = compared(first, Duel::Runtime.new("z", jit: :zjit))
       two.last.find(&:error).error = "<b>one\ntwo"
@@ -307,8 +378,7 @@ class RuntimesTest < DuelTest
       hash.fetch("runtimes").each { |each| assert_in_delta 4.0, each.fetch("geometric_mean") }
       benchmarks = hash.fetch("runtimes").last.fetch("benchmarks").to_h { |each| [each.fetch("name"), each] }
 
-      assert_equal [nil, "<b>one\ntwo", nil], benchmarks.fetch("fails").values_at("cpu", "error", "skipped")
-      assert_match(/\Anot on the baseline/, benchmarks.fetch("new").fetch("skipped"))
+      assert_equal [nil, "<b>one\ntwo"], benchmarks.fetch("fails").values_at("cpu", "error")
       assert_equal "  benchmark#{" " * (long.size - 9)}  y_jit_        z\n", made.text.lines[2]
       markdown = made.markdown
 

@@ -38,6 +38,10 @@ module Duel
 
     attr_reader :name, :timed, :counted, :details, :confirmations, :n, :seconds, :skipped, :error, :memory
 
+    # The version that can't run it, where the other can ("baseline" or
+    # "candidate": see Judging#tries_each?), which its #error is of.
+    attr_reader :unable
+
     # The timed metrics it improved on (see #judge_improvement): none
     # until the run says.
     attr_reader :improved
@@ -68,7 +72,7 @@ module Duel
     attr_reader :rechecks
 
     # @api private
-    attr_writer :n, :seconds, :skipped, :error, :memory, :profile
+    attr_writer :n, :seconds, :skipped, :error, :unable, :memory, :profile
 
     # A counted measure's (+c+'s) count an iteration (of its "n", one at
     # least): [baseline's, candidate's].

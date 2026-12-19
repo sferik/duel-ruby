@@ -170,6 +170,10 @@ module Duel
       {"baseline" => defined.fetch("baseline") - defined.fetch("candidate"), "candidate" => defined.fetch("candidate") - defined.fetch("baseline")}
     end
 
+    # The files of benchmarks that each version's workers went on without,
+    # with why (see Worker.load_files), by version.
+    def broken = firsts.transform_values(&:broken)
+
     # What the DSL methods recorded as the workers loaded their files
     # (see Duel.record), by key.
     def records = @candidates.first.records
@@ -205,6 +209,13 @@ module Duel
       end
       result.seconds = monotonic - started
       result
+    rescue Failed
+      raise unless @judging.tries_each?
+
+      errors = tried(name)
+      raise unless errors.size == 1
+
+      Result.new(name).tap { |failed| failed.unable, failed.error = errors.first }
     end
 
     # Profiles of the benchmark on each version (+n+ iterations a
@@ -223,6 +234,26 @@ module Duel
     end
 
     private
+
+    # What +name+, which failed, raises on each version, run once in its
+    # first worker, by version: none of one that runs it. (The worker may
+    # be gone, where it crashed or hung, which is one that can't.)
+    def tried(name)
+      process = process_of(name)
+      errors = {} #: Hash[String, String]
+      firsts.each do |side, worker|
+        if process
+          worker.run(process)
+        else
+          worker.request("setup", name)
+          worker.sample(name, 1)
+          worker.request("teardown", name)
+        end
+      rescue Failed => e
+        errors[side] = e.message
+      end
+      errors
+    end
 
     # Tears +name+ down in +workers+, unless this thread is being killed
     # (Ctrl-C, or a cancelled job's SIGTERM: see Runner#measure_all). Then

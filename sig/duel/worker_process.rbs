@@ -26,6 +26,7 @@ module Duel
     @twice: Hash[String, Array[String]]
     @foreign: Array[String]
     @gem_dirs: Array[String]
+    @broken: Hash[String, String]
     @socket: UNIXSocket | TCPSocket
     @benchmarks: Hash[String, Definition::summary]
     @metrics: Array[Metric::spec]
@@ -60,6 +61,9 @@ module Duel
 
     # The directories gems are installed in, as real paths ending in "/".
     attr_reader gem_dirs: Array[String]
+
+    # The files it couldn't load, with why.
+    attr_reader broken: Hash[String, String]
 
     # Where a worker on +ruby+ loads Duel from, ahead of anything else.
     def self.load_path: (String ruby, ?specs: Hash[String, Gem::BasicSpecification]) -> Array[String]

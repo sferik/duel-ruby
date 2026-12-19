@@ -38,9 +38,10 @@ module Duel
 
       # Each version's Ruby (RUBY_DESCRIPTION), native extensions
       # ({feature => path}), those loaded twice ({feature => paths}), the
-      # candidate's Ruby files that it loaded (paths) and directories gems
-      # are installed in, by version.
-      attr_reader :rubies, :extensions, :twice, :foreign, :gem_dirs
+      # candidate's Ruby files that it loaded (paths), directories gems
+      # are installed in and files it went on without ({path => why}), by
+      # version.
+      attr_reader :rubies, :extensions, :twice, :foreign, :gem_dirs, :broken
 
       # Each version's CPU time per iteration, in nanoseconds (by default).
       attr_reader :per_iteration
@@ -65,6 +66,7 @@ module Duel
         @twice = {"baseline" => {}, "candidate" => {}}
         @foreign = {"baseline" => [], "candidate" => []}
         @gem_dirs = {"baseline" => [], "candidate" => []}
+        @broken = {"baseline" => {}, "candidate" => {}}
       end
 
       # A benchmark (as a worker's hello has it), whose measures are the
@@ -201,6 +203,8 @@ module Duel
         def foreign = @workers.foreign.fetch(side)
 
         def gem_dirs = @workers.gem_dirs.fetch(side)
+
+        def broken = @workers.broken.fetch(side)
 
         # A run of a process benchmark (logged as a "run" of the benchmark
         # whose process it is).

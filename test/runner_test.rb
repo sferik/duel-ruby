@@ -701,10 +701,12 @@ class RunnerTest < DuelTest
       workers.benchmark("a")
       workers.benchmark("old", only: "baseline")
       workers.benchmark("new", only: "candidate")
+      workers.broken["candidate"] = {"a.rb" => "why"}
       results, _, runner = run_duel(workers)
 
       assert_equal %w[a new], results.map(&:name)
       assert_equal({"baseline" => ["old"], "candidate" => ["new"]}, runner.only_on)
+      assert_equal({"baseline" => {}, "candidate" => {"a.rb" => "why"}}, runner.broken)
     end
   end
 

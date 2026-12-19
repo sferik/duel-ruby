@@ -27,6 +27,11 @@ module Duel
     # couldn't, is new: skipped, not broken.
     def new_on_baseline?(_benchmark) = true
 
+    # Whether a benchmark that fails is tried on each version, to tell one
+    # that only one of them can't run (Result#unable) from one that's
+    # broken.
+    def tries_each? = false
+
     # `duel`'s judging.
     DUEL = new.freeze
   end

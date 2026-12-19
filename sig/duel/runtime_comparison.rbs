@@ -5,9 +5,14 @@ module Duel
     # CPU time alone.
     class Judging < Duel::Judging
       def metrics: (Definition::summary _benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+
+      def new_on_baseline?: (Definition::summary _benchmark) -> bool
     end
 
     JUDGING: Judging
+
+    # What a benchmark that failed says, by the version that can't run it.
+    UNABLE: Hash[String?, String]
 
     @baseline: Runtime
     @candidate: Runtime
@@ -20,6 +25,9 @@ module Duel
 
     # The geometric mean of the results' ratios, or nil.
     def self.mean: (Array[Result] results) -> Float?
+
+    # The first line of a result's error.
+    def self.why: (Result result) -> String
 
     attr_reader baseline: Runtime
     attr_reader candidate: Runtime
@@ -35,6 +43,17 @@ module Duel
 
     # The tree whose code they run.
     def root: () -> String
+
+    # The files that couldn't be loaded, with why, by runtime.
+    def unloaded: () -> Hash[String, Hash[String, String]]
+
+    # The runtime that can't run a result's benchmark.
+    def runtime: (Result result) -> Runtime
+
+    # How many benchmarks ran on both, of how many.
+    def coverage: (Array[Result] results) -> [Integer, Integer]
+
+    def passed?: (Array[Result] results) -> bool
 
     private
 

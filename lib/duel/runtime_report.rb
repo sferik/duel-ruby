@@ -42,8 +42,8 @@ module Duel
     end
 
     def markdown
-      failed = @compared.sum { |_, results| results.count(&:error) }
-      mark = failed.zero? ? Report::PASSED_MARK : Report::FAILED_MARK
+      failed = @compared.sum { |_, results| results.count { |result| result.error && !result.unable } }
+      mark = @exit.zero? ? Report::PASSED_MARK : Report::FAILED_MARK
       heading = failed.zero? ? "#{names.join(", ")} compared with #{@first.baseline.name}" : "#{Runner.count(failed, "benchmark")} failed"
       head, rows, mean = table
       cells = [head, head.map { "---" }, *rows.map { |row| [Report.code(Report.cell(row.fetch(0)))] + row.drop(1) }, mean]
@@ -60,8 +60,9 @@ module Duel
         "runtimes" => @compared.zip(means).map do |(comparison, results), mean|
           runtime = comparison.candidate
           {"name" => runtime.name, "jit" => runtime.jit&.name, "ruby" => comparison.rubies.fetch("candidate"), "seconds" => comparison.seconds,
-           "geometric_mean" => mean, "not_defined" => comparison.undefined,
-           "benchmarks" => results.map { |result| benchmark(result) }, "cut_short" => comparison.cut_short}
+           "geometric_mean" => mean, "not_defined" => comparison.undefined, "not_loaded" => comparison.unloaded,
+           "compared" => comparison.coverage(results).first, "of" => comparison.coverage(results).last,
+           "benchmarks" => results.map { |result| benchmark(result, comparison) }, "cut_short" => comparison.cut_short}
         end
       )
     end
@@ -77,10 +78,10 @@ module Duel
     def notes
       @compared.flat_map do |comparison, results|
         name = comparison.candidate.name
-        comparison.undefined.flat_map { |runtime, missing| missing.map { |benchmark| "#{benchmark}, which isn't defined on #{runtime}" } } +
+        comparison.unloaded.flat_map { |runtime, files| files.map { |file, why| "#{file}, which can't load on #{runtime}: #{why}" } } +
+          comparison.undefined.flat_map { |runtime, missing| missing.map { |benchmark| "#{benchmark}, which isn't defined on #{runtime}" } } +
           results.filter_map do |result|
-            why = result.error || result.skipped
-            "#{result.name}, on #{name}: #{why.lines.first.chomp}" if why
+            "#{result.name}, on #{comparison.runtime(result).name}: #{RuntimeComparison.why(result)}" if result.error
           end + [comparison.cut_short_note&.then { |note| "#{name}: #{note}" }].compact
       end.uniq
     end
@@ -96,13 +97,14 @@ module Duel
       [["benchmark", *names], rows, ["geometric mean#{of}", *means.map { |mean| mean ? RuntimeComparison.speed(mean) : "not timed" }]]
     end
 
-    def benchmark(result)
+    def benchmark(result, comparison)
       timed = result.timed["cpu"]
       # (Read only where it's timed, so measured, with an n.)
       n = result.n #: Integer
       cpu = timed && {"ratio" => timed.fetch("median"), "interval" => timed.fetch("interval"), "verdict" => timed.fetch("verdict"),
                       "baseline" => timed.fetch("baseline").fdiv(n), "runtime" => timed.fetch("candidate").fdiv(n), "unit" => timed.fetch("unit")}
-      {"name" => result.name, "cpu" => cpu, "iterations" => result.n, "seconds" => result.seconds, "error" => result.error, "skipped" => result.skipped}
+      {"name" => result.name, "cpu" => cpu, "iterations" => result.n, "seconds" => result.seconds, "error" => result.error,
+       "cant_run_on" => (comparison.runtime(result).name if result.unable)}
     end
   end
 end

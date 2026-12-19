@@ -1274,6 +1274,44 @@ class LaneTest < DuelTest
     end
   end
 
+  # With a judging that tries each version, a benchmark that fails is
+  # run again on both: one that a single version can't run is its, and
+  # any other fails as ever.
+  def test_a_benchmark_tried_on_each_version
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      workers.benchmark("process", process: {"command" => ["x"], "code" => nil, "runs" => 1})
+      each = Class.new(Duel::Judging) { def tries_each? = true }.new
+      run = settings
+      compared = ->(name, judging = each) { Duel::Lane.new(config, run, sides(run), processes: 2, judging: judging).compare(name) }
+      workers.fail("head-1", "setup", "a")
+      result = compared.call("a")
+
+      assert_equal ["a", "candidate", "head-1: RuntimeError: oops"], [result.name, result.unable, result.error]
+      assert_equal [["base-1", "a", {n: 1, runs: 1, count: false}]], workers.requests("sample")
+      assert_equal ["base-1", "a"], workers.requests("teardown").last.first(2)
+      assert_raises(Duel::Failed) { compared.call("a", Duel::Judging::DUEL) }
+      workers.fail("base-1", "sample", "a")
+      assert_raises(Duel::Failed) { compared.call("a") }
+      workers.benchmark("b")
+      workers.fail("head-2", "sample", "b")
+      assert_raises(Duel::Failed, "where each first worker runs it") { compared.call("b") }
+      workers.fail("base-1", "run", "process")
+
+      assert_equal "baseline", compared.call("process").unable
+      refute_predicate Duel::Judging::DUEL, :tries_each?
+    end
+  end
+
+  def test_broken
+    with_fake_workers do |workers|
+      workers.broken["baseline"] = {"a.rb" => "why"}
+      run = settings
+
+      assert_equal({"baseline" => {"a.rb" => "why"}, "candidate" => {}}, Duel::Lane.new(config, run, sides(run), processes: 1).broken)
+    end
+  end
+
   # A worker that doesn't start in the bundle says what to try.
   def test_a_runtime_that_doesnt_start
     run = settings
