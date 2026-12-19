@@ -7,6 +7,7 @@ includes:
 requires:
   - ./test/test_helper
   # What the tests don't load at once, so mutant finds its subjects.
+  - duel/command/runtimes
   - duel/rake_task
   - duel/testing
 coverage_criteria:

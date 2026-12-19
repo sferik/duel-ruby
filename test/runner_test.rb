@@ -660,6 +660,54 @@ class RunnerTest < DuelTest
     assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
   end
 
+  # Both versions run on the run's runtime (--runtime), over c.ruby and
+  # --ruby, unless a side has its own, and where a runtime gives no Ruby,
+  # on the one each would run on anyway.
+  def test_the_runtime
+    ruby, other = %w[ruby other].map { |name| fake_command(File.join(tmpdir, name), "printf #{name}$A") }
+    prepared = lambda do |runtime, own = nil, **set|
+      config = Duel::Config.new(candidate)
+      config.ruby = other
+      runner = Duel::Runner.new(config, settings(runtime:, **set), "base", out: StringIO.new)
+      runner.instance_variable_set(:@dir, tmpdir)
+      given = {"baseline" => nil, "candidate" => own}.to_h { |name, its| [name, Duel::Side.new(name, tmpdir, nil, {"OWN" => "1"}, nil, its)] }
+      stub(runner, :sides, -> { given }) { runner.send(:prepare) }.values
+    end
+    runtime = Duel::Runtime.new("r", ruby: ruby, env: {"A" => "r"})
+    sides = prepared.call(runtime, ruby: other)
+
+    assert_equal [[ruby, "rubyr", "r", "r", "1", runtime]] * 2,
+      sides.map { |side| [side.ruby, side.engine, *side.env.values_at("A", "DUEL_RUNTIME", "OWN"), side.runtime] }
+    own = Duel::Runtime.new("own", env: {"A" => "own"})
+
+    assert_equal [[ruby, "r"], [other, "own"]], prepared.call(runtime, own).map { |side| [side.ruby, side.env.fetch("A")] }
+    assert_equal ["1", "1"], prepared.call(Duel::Runtime.new("jit", ruby: ruby, jit: :yjit)).map { |side| side.env["RUBY_YJIT_ENABLE"] }
+    assert_equal [[other, "other", nil]] * 2, prepared.call(nil).map { |side| [side.ruby, side.engine, side.env["DUEL_RUNTIME"]] }
+  end
+
+  def test_says_the_runtime
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      _, out, = run_duel(workers, runtime: Duel::Runtime.new("plain"))
+
+      assert_equal "  on the runtime plain: #{RUBY_DESCRIPTION}", out.lines(chomp: true)[1]
+    end
+  end
+
+  # One that only the baseline defines isn't measured, and one that only
+  # the candidate does is, as new.
+  def test_benchmarks_that_one_version_defines
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+      workers.benchmark("old", only: "baseline")
+      workers.benchmark("new", only: "candidate")
+      results, _, runner = run_duel(workers)
+
+      assert_equal %w[a new], results.map(&:name)
+      assert_equal({"baseline" => ["old"], "candidate" => ["new"]}, runner.only_on)
+    end
+  end
+
   # What nothing set is the default of the Rubies the versions run on: a
   # JVM's where either is one, and CRuby's where neither is, whatever the
   # runner's own is. What was set stays.

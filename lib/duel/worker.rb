@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbconfig"
+require "rubygems" # (ZRuby starts without it)
 require "socket"
 require_relative "../duel"
 require_relative "context"

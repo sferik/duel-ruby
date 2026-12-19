@@ -73,6 +73,10 @@ module Duel
 
     def benchmarks: () -> Hash[String, Definition::summary]
 
+    # The names of those that only one version's workers defined, by
+    # version.
+    def only_on: () -> Hash[String, Array[String]]
+
     # What the DSL methods recorded as the workers loaded their files, by
     # key.
     def records: () -> Hash[String, Duel::record]

@@ -84,13 +84,14 @@ module Duel
       end
 
       # The engine of +ruby+ (RUBY_ENGINE): the runner's, or what +ruby+
-      # says, without the runner's gems (or "ruby", where it can't say).
-      def engine(ruby)
+      # says, with +env+ and without the runner's gems (or "ruby", where it
+      # can't say).
+      def engine(ruby, env = {})
         return RUBY_ENGINE if runner?(ruby)
 
         # (Its errors read, not shown: JRuby's IO.popen on Windows ignores
         # err:, https://github.com/jruby/jruby/issues/10081.)
-        out, _, status = Spawn.open3(:capture3, environment(ruby).merge("RUBYOPT" => nil), ruby, "--disable-gems", "-e", "print RUBY_ENGINE")
+        out, _, status = Spawn.open3(:capture3, environment(ruby).merge(env, "RUBYOPT" => nil), ruby, "--disable-gems", "-e", "print RUBY_ENGINE")
         status.success? ? out : "ruby"
       rescue SystemCallError
         "ruby"
@@ -146,6 +147,32 @@ module Duel
         return {} if runner?(ruby)
 
         VARIABLES.to_h { |variable| [variable, nil] }.merge("PATH" => [File.dirname(ruby), path].compact.join(File::PATH_SEPARATOR))
+      end
+
+      # What undoes what Bundler set in the environment, where the runner is
+      # under it: each variable as it was before (nil, where it wasn't
+      # set), but the PATH, which keeps the bundle's programs.
+      def unbundled(env = ENV)
+        return {} unless defined?(::Bundler)
+
+        before = Bundler.unbundled_env
+        (env.keys | before.keys).reject { |name| name == "PATH" || env[name] == before[name] }.to_h { |name| [name, before[name]] }
+      end
+
+      # The Ruby +version+ names, as a version file does: the runner's own,
+      # if it's that one (see #runner_asked?: installed where no manager
+      # looks, by CI's setup step, say), or the first manager's that has
+      # it, or nil.
+      def installed(version)
+        return RbConfig.ruby if runner_asked?(version)
+
+        MANAGERS.each_value do |manager|
+          prefix = manager.call(version)
+          # (JRuby's may have no bin/ruby, and on Windows, each is a .exe.)
+          ruby = prefix && PROGRAMS.map { |program| File.join(prefix, "bin", program) }.find { |path| File.executable?(path) }
+          return ruby if ruby
+        end
+        nil
       end
 
       # The nearest version file, from +root+ up, that names a Ruby, and the
@@ -209,26 +236,15 @@ module Duel
 
       private
 
-      # The Ruby the nearest version file names (see #requested): the
-      # runner's, if it's that one (see #runner_asked?) or there's no
-      # version file, or else the first manager's that has it.
+      # The Ruby the nearest version file names (see #requested and
+      # #installed), or the runner's, if there's no version file.
       def from_version_file(root, name)
         requested = requested(root)
         return RbConfig.ruby unless requested
 
         file, version = requested
-        # (The runner's own, if it's the one asked for: installed where no
-        # manager looks, by CI's setup step, say.)
-        return RbConfig.ruby if runner_asked?(version)
-
-        MANAGERS.each_value do |manager|
-          prefix = manager.call(version)
-          # (JRuby's may have no bin/ruby, and on Windows, each is a .exe.)
-          ruby = prefix && PROGRAMS.map { |program| File.join(prefix, "bin", program) }.find { |path| File.executable?(path) }
-          return ruby if ruby
-        end
-        raise Error, "the #{name}'s #{file} asks for Ruby #{version}, which isn't installed with rbenv, chruby, mise or " \
-          "asdf: install it, or set c.ruby in .duel.rb"
+        installed(version) || raise(Error, "the #{name}'s #{file} asks for Ruby #{version}, which isn't installed with rbenv, chruby, mise or " \
+          "asdf: install it, or set c.ruby in .duel.rb")
       end
     end
   end

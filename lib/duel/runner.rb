@@ -107,10 +107,11 @@ module Duel
   # the memory available (see Runner#fit): the defaults, but not what
   # an option set. +by_engine+ names those of +jobs+, +processes+ and
   # +timeout+ that nothing set, so that they're to be the defaults of the
-  # Rubies the versions run on (see EngineDefaults). +confirm_gap+ is Runner::CONFIRM_GAP, but in Duel's
+  # Rubies the versions run on (see EngineDefaults). +runtime+ is the
+  # Runtime they run on (--runtime), or nil. +confirm_gap+ is Runner::CONFIRM_GAP, but in Duel's
   # own tests, which needn't wait.
   Settings = Struct.new(:base, :base_dir, :candidate_dir, :filter, :jobs, :processes, :limit, :confidence, :warm, :force,
-    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit, :confirm_gap, :by_engine) do
+    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit, :confirm_gap, :by_engine, :runtime) do
     # @type self: singleton(Settings)
     def self.defaults = new(filter: //, jobs: 1, processes: PROCESSES, limit: 1.02, confidence: 0.99, warm: nil, force: false,
       timeout: TIMEOUT, time_limit: TIME_LIMIT, fit: [], confirm_gap: Runner::CONFIRM_GAP, by_engine: [])
@@ -119,9 +120,10 @@ module Duel
   # One version as a run has it (see Runner#prepare), +name+d "baseline"
   # or "candidate": its tree (+root+), the Ruby its processes run on
   # (Config#ruby), and what they get in their environment (that Ruby's,
-  # and what its Config#prepare(:version) blocks gave it).
+  # and what its Config#prepare(:version) blocks gave it). Its +runtime+
+  # is its own, over the run's (Settings#runtime).
   # @api private
-  Side = Struct.new(:name, :root, :ruby, :env, :engine)
+  Side = Struct.new(:name, :root, :ruby, :env, :engine, :runtime)
 
   class Side
     # What each version's workers, their directories and their sockets
@@ -209,6 +211,12 @@ module Duel
     # name, and what their DSL methods recorded (see Duel.record), by key.
     # Set by #run, as it starts measuring.
     attr_reader :benchmarks, :records
+
+    # The names of the benchmarks that only one version's workers defined,
+    # by the version that did ("baseline" or "candidate"): both load the
+    # same files, so a file has asked which Ruby (or version) it's on. Set
+    # by #run, as it starts measuring.
+    attr_reader :only_on
 
     def initialize(config, settings, base_root, out: $stdout)
       @config = config
@@ -302,8 +310,9 @@ module Duel
         first = lanes.first #: Lane
         @benchmarks = first.benchmarks
         @records = first.records
+        @only_on = first.only_on
         @rubies = first.rubies
-        found = fit_names(@benchmarks.keys.grep(@settings.filter))
+        found = fit_names(measurable.grep(@settings.filter))
         announce(found)
         [found, measure_all(lanes, found)]
       end
@@ -313,6 +322,11 @@ module Duel
       results
     end
 
+    # The names of the benchmarks the run measures, of those that --filter
+    # matches: `duel`'s are the candidate's, and one that only it defines
+    # is skipped, as new.
+    def measurable = @benchmarks.keys
+
     # Says what the run measures, the benchmarks +names+d, as it starts.
     def announce(names)
       @out.puts "Comparing #{Runner.count(names.size, "benchmark")}, #{@settings.jobs} at a time: baseline #{@base_root} " \
@@ -320,6 +334,7 @@ module Duel
         "#{(@settings.confidence * 100).round(1)}% interval above #{@settings.limit}, #{interval_over})"
       rubies = @rubies #: Hash[String, String]
       rubies.each { |side, ruby| @out.puts "  #{side} on #{ruby}" } if rubies.values.uniq.size > 1
+      @settings.runtime&.then { |runtime| @out.puts "  on the runtime #{runtime.name}: #{rubies.fetch("candidate")}" }
       @out.puts "  with plugins #{plugins.join(", ")}" unless plugins.empty?
     end
 
@@ -364,8 +379,8 @@ module Duel
     PROCESSES_CHECKED = 20
 
     # Each side (see #sides), prepared once for the run, before any of
-    # its workers start: its Ruby found (its own, or Config#ruby, or
-    # --ruby), and, once both are (see #default_by_engine), its
+    # its workers start: its Ruby found (its runtime's, or its own, or
+    # --ruby, or Config#ruby), and, once both are (see #default_by_engine), its
     # Config#prepare(:version) blocks run, each given a
     # Resource (named for the side) whose processes stop when the run
     # ends. Its workers are told the kind of run (#mode) and their side
@@ -378,9 +393,10 @@ module Duel
       given.each do |name, side|
         raise Error, "the #{name} side is named #{side.name.inspect}" unless side.name == name
 
-        side.ruby = Rubies.find(side.ruby || choice, side.root, side.name)
-        side.env = Rubies.environment(side.ruby).merge(side.env.to_h)
-        side.engine = Rubies.engine(side.ruby)
+        runtime = side.runtime ||= @settings.runtime
+        side.ruby = Rubies.find(runtime&.ruby || side.ruby || choice, side.root, side.name)
+        side.engine = runtime ? runtime.engine(side.ruby) : Rubies.engine(side.ruby)
+        side.env = (runtime ? runtime.environment(side.ruby, side.engine) : Rubies.environment(side.ruby)).merge(side.env.to_h)
         check_gc(side)
       end
       default_by_engine(given)

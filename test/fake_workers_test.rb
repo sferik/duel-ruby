@@ -23,6 +23,18 @@ class FakeWorkersTest < DuelTest
     assert_equal "candidate", out
   end
 
+  # A benchmark that one version alone defines, and what each one's
+  # workers have of it.
+  def test_benchmarks_of_one_version
+    w = workers
+    w.benchmark("both")
+    w.benchmark("old", only: "baseline")
+    w.benchmark("new", only: "candidate")
+
+    assert_equal [%w[both old new], %w[both old], %w[both new]], [nil, "baseline", "candidate"].map { |side| w.benchmarks(side).keys }
+    assert_equal [%w[both old], %w[both new]], %w[base-1 head-1].map { |label| w.make(label, ".", ".", ".").benchmarks.keys }
+  end
+
   # What every worker says it has, until a test says otherwise: CPU time
   # and allocations, peak memory and profiles, no JIT, nothing recorded,
   # and this Ruby, with nothing of its own, in each version.

@@ -163,6 +163,13 @@ module Duel
 
     def benchmarks = @candidates.first.benchmarks
 
+    # The names of those that only one version's workers defined, by the
+    # version that did.
+    def only_on
+      defined = firsts.transform_values { |worker| worker.benchmarks.keys }
+      {"baseline" => defined.fetch("baseline") - defined.fetch("candidate"), "candidate" => defined.fetch("candidate") - defined.fetch("baseline")}
+    end
+
     # What the DSL methods recorded as the workers loaded their files
     # (see Duel.record), by key.
     def records = @candidates.first.records
@@ -244,9 +251,13 @@ module Duel
         ruby: version.ruby, timeout: @settings.timeout, cache: @config.cache) { |resource| keep(@resources, resource) }
       copies = Lane.copy_native(version.root, File.join(@dir, "#{label}.native")) if version.engine == "ruby"
       env = env.merge(Config::NATIVE_COPIES => copies) if copies
-      worker = WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
-        config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
-        gc: gc)
+      worker = begin
+        WorkerProcess.new(label, version.root, @sides.fetch("candidate").root, @dir,
+          config_path: @settings.config_path, env: env, timeout: @settings.timeout, ruby: version.ruby, engine: version.engine,
+          gc: gc)
+      rescue Failed => e
+        raise Failed, [e, version.runtime&.bundled].compact.join(". ")
+      end
       keep(@workers, worker)
       check_jit(side, worker, env, version.engine)
       worker
@@ -258,7 +269,17 @@ module Duel
     # A CRuby without the JIT ignores its variable, as one before 4.0, or
     # built without ZJIT, does RUBY_ZJIT_ENABLE, and so do JRuby and
     # TruffleRuby, whose JIT is their own.
+    #
+    # And fails where its version's runtime asks for no JIT (see Runtime),
+    # and +worker+ runs one, which the code turned on as it loaded, say.
     def check_jit(side, worker, env, engine)
+      runtime = @sides.fetch(side).runtime
+      on = worker.jit
+      if on && runtime && runtime.jit == :none
+        raise Failed, "the #{side}'s workers run #{on.upcase}, and the runtime #{runtime.name} asks for no JIT: something turned it " \
+          "on, such as RUBYOPT, or the code as it loaded"
+      end
+
       jit, variable = JIT_VARIABLES.find { |_, name| JIT_ON.include?(env.fetch(name) { ENV[name] }) }
       return if jit.nil? || worker.jit == jit
 

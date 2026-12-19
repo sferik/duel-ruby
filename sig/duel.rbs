@@ -156,6 +156,10 @@ module Duel
   # @api private
   SIDE: String
 
+  # The variable that tells a worker the name of its runtime.
+  # @api private
+  RUNTIME: String
+
   # The hooks, by name, in the order a benchmark's life runs them.
   HOOKS: Array[Symbol]
 
@@ -282,6 +286,9 @@ module Duel
 
   # This worker's side: "head" or "base", or nil outside a worker.
   def self.side: () -> String?
+
+  # The name of the runtime this worker runs on, or nil.
+  def self.runtime: () -> String?
 
   # Each file's hooks, by its path, then by name.
   # @api private

@@ -68,7 +68,7 @@ module Duel
 
   # How a run is set up (see Duel::CLI for where each comes from).
   # @api private
-  class Settings < Struct[String | Regexp | Integer | Float | bool | Config::ruby | nil]
+  class Settings < Struct[String | Runtime | Regexp | Integer | Float | bool | Config::ruby | nil]
     attr_accessor base: String?
     attr_accessor base_dir: String?
     attr_accessor candidate_dir: String?
@@ -108,15 +108,17 @@ module Duel
     # Of jobs, processes and timeout, those nothing set: the defaults of
     # the Rubies the versions run on (see EngineDefaults).
     attr_accessor by_engine: Array[Symbol]
+    # What the versions run on (--runtime), or nil.
+    attr_accessor runtime: Runtime?
 
     def self.new: (?String? base, ?String? base_dir, ?String? candidate_dir, ?Regexp filter, ?Integer jobs,
                    ?Integer processes, ?Float limit, ?Float confidence, ?Float? warm, ?bool force, ?String? config_path,
                    ?Float timeout, ?Config::ruby ruby, ?String? pushed,
-                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit, ?Float confirm_gap, ?Array[Symbol] by_engine) -> instance
+                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit, ?Float confirm_gap, ?Array[Symbol] by_engine, ?Runtime? runtime) -> instance
                 | (?base: String?, ?base_dir: String?, ?candidate_dir: String?, ?filter: Regexp, ?jobs: Integer,
                    ?processes: Integer, ?limit: Float, ?confidence: Float, ?warm: Float?, ?force: bool,
                    ?config_path: String?, ?timeout: Float, ?ruby: Config::ruby, ?pushed: String?,
-                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes], ?confirm_gap: Float, ?by_engine: Array[Symbol]) -> instance
+                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes], ?confirm_gap: Float, ?by_engine: Array[Symbol], ?runtime: Runtime?) -> instance
 
     def self.defaults: () -> Settings
   end
@@ -124,13 +126,15 @@ module Duel
   # One version as a run has it: its tree, the Ruby its processes run on,
   # and what they get in their environment.
   # @api private
-  class Side < Struct[String | Hash[String, String?]]
+  class Side < Struct[String | Runtime | Hash[String, String?] | nil]
     attr_accessor name: String
     attr_accessor root: String
     attr_accessor ruby: String
     attr_accessor env: Hash[String, String?]
     # Its Ruby's engine (RUBY_ENGINE).
     attr_accessor engine: String
+    # Its own runtime, over the run's, or nil.
+    attr_accessor runtime: Runtime?
 
     # What each version's workers are named for: "base" and "head", as
     # long as each other.
@@ -139,7 +143,7 @@ module Duel
     # (A side a run's #sides gives may leave out the rest: its Ruby, then,
     # is the run's, and it has no more of its environment. Its ruby may
     # be a choice, as Config#ruby takes, until it's prepared.)
-    def self.new: (String name, String root, ?Config::ruby ruby, ?Hash[String, String?] env, ?String engine) -> instance
+    def self.new: (String name, String root, ?Config::ruby ruby, ?Hash[String, String?]? env, ?String? engine, ?Runtime? runtime) -> instance
 
     # What its workers, and its version's resources, are named for.
     def label: () -> String
@@ -213,6 +217,9 @@ module Duel
     attr_reader benchmarks: Hash[String, Definition::summary]
     attr_reader records: Hash[String, Duel::record]
 
+    # The benchmarks that only one version's workers defined, by version.
+    attr_reader only_on: Hash[String, Array[String]]
+
     def initialize: (Config config, Settings settings, String base_root, ?out: _Output) -> void
 
     # Returns the Results.
@@ -250,6 +257,9 @@ module Duel
 
     # What #run does.
     def compare_all: () -> Array[Result]
+
+    # The names of the benchmarks the run measures.
+    def measurable: () -> Array[String]
 
     # Says what the run measures, as it starts.
     def announce: (Array[String] names) -> void

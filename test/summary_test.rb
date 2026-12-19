@@ -18,6 +18,14 @@ class SummaryTest < DuelTest
     Duel::Summary.new(runner, results, settings: settings(**overrides), baseline: baseline, candidate: candidate).markdown
   end
 
+  def test_the_runtime
+    with_fake_workers do |workers|
+      workers.benchmark("a")
+
+      assert_includes summarize(workers, runtime: Duel::Runtime.new("plain")), "\n\nCompared def5678 with #{BASELINE} on `plain`.\n\n"
+    end
+  end
+
   # The baseline, as CLI describes it: its commit bare, so GitHub links
   # it.
   BASELINE = "abc1234 (where HEAD left `main`)"

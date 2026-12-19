@@ -154,6 +154,27 @@ module Duel
       end
     end
 
+    # Names a runtime to test the code on: a Ruby, with the JIT, options
+    # and environment it runs with (see Runtime#initialize for what each
+    # option takes). `duel --runtime NAME` compares the versions on it, and
+    # `duel runtimes` compares the code on one with the others, the first
+    # named first.
+    #
+    #   c.runtime :yjit, jit: :yjit
+    #   c.runtime :zjit, jit: :zjit
+    #   c.runtime :jruby, ruby: "jruby-10.1.3.0"
+    #   c.runtime :java21, ruby: "jruby-10.1.3.0", java_home: "/usr/lib/jvm/java-21"
+    def runtime(name, **options)
+      name = name.to_s
+      raise Error, "c.runtime #{name.inspect}: give a name of letters, digits, _, . and -" unless Runtime::NAME.match?(name)
+      raise Error, "c.runtime #{name.inspect}: named more than once" if @runtimes.key?(name)
+
+      @runtimes[name] = Runtime.new(name, root:, **options)
+    end
+
+    # The runtimes #runtime named, by name, in order.
+    attr_reader :runtimes
+
     # When the workflow that `duel init` writes comments on a pull request
     # with the report:
     #
@@ -464,6 +485,7 @@ module Duel
       @accept_label = "duel: accept"
       @prepares = SCOPES.to_h { |scope| [scope, []] }
       @metrics = []
+      @runtimes = {} #: Hash[String, Runtime]
       @in_workers = []
       @hooks = HOOKS.to_h { |hook| [hook, []] }
       @used = {}

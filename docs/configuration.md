@@ -412,6 +412,9 @@ installed for that Ruby. For example, install it with
 runs on the version's Ruby. To install the baseline's Ruby on CI, see
 [Run each version on its own Ruby on CI](ci.md#run-each-version-on-its-own-ruby-on-ci).
 
+To name the Rubies and JITs that your code runs on, and compare on each
+or between them, see [Test on Ruby runtimes](runtimes.md).
+
 ## Choose when garbage is collected
 
 By default, on CRuby, each worker collects garbage before each sample

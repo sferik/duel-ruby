@@ -65,7 +65,7 @@ class ReportTest < PluginTest
     assert_equal({
       "schema" => 2, "duel_version" => Duel::VERSION, "status" => "passed", "exit" => 0, "passed_anyway" => nil, "message" => nil,
       "settings" => {"confidence" => 0.99, "limit" => 1.02, "filter" => "", "jobs" => 1, "processes" => 3, "timeout" => Duel::TIMEOUT,
-                     "time_limit" => 1800.0, "warm" => 0.0, "force" => false},
+                     "time_limit" => 1800.0, "warm" => 0.0, "force" => false, "runtime" => nil},
       "kind" => "rank", "seconds" => 1.5, "root" => root, "ruby" => "ruby 4.0",
       "pairs" => [
         {"name" => "r: a before b", "rank" => "r", "earlier" => "a", "later" => "b", "clock" => "thread", "verdict" => "in_order", "passed" => true,

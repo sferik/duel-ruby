@@ -246,6 +246,7 @@ was slower across the board and confirmed (`"confirmed": true`).
 | `time_limit` | The seconds that a run measures for, at most (`--time-limit`). |
 | `warm` | The seconds of warm-up for each benchmark (`--warm`), or `null` for the default: until steady, for up to as long as the Ruby takes. |
 | `force` | Whether `--force` was given. |
+| `runtime` | The name of the runtime that both versions ran on (`--runtime`: see [Test on Ruby runtimes](runtimes.md)), or `null`. |
 
 ### The versions
 
@@ -312,3 +313,34 @@ Each metric in `across`, such as `cpu`:
 | `processes` | The worker processes of each version that the interval is over, or `null` where it's over the benchmarks. |
 | `verdict` | `"slower"`, `"faster"`, `"same"`, or `"unsettled"`. |
 | `confirmed` | Whether it was slower again when every benchmark was measured a second time, which fails the run. |
+
+## The report of `duel runtimes`
+
+[`duel runtimes --json`](runtimes.md#compare-runtimes) writes a report
+that starts as `duel`'s does, from `schema` to `settings`, and then has
+the following:
+
+| Key | What it is |
+|---|---|
+| `kind` | `"runtimes"`. |
+| `root` | The tree whose code was run, as an absolute path. `null` without a comparison. |
+| `baseline` | The first runtime, which the others are compared with: its `name`, its `jit` (or `null` for its Ruby's default), and its `ruby` (`RUBY_DESCRIPTION`). `null` without a comparison. |
+| `runtimes` | The others, in order (see below). |
+
+Its `status` is `"failed"` only when a benchmark failed.
+
+Each of `runtimes` has a `name`, `jit` and `ruby` too, and the following:
+
+| Key | What it is |
+|---|---|
+| `seconds` | How long comparing it with the first took. |
+| `geometric_mean` | The geometric mean of its ratios, over the benchmarks timed on every runtime compared, or `null` where there are none. |
+| `not_defined` | The benchmarks not compared, as only one of the two defines them: a list of names for each runtime that doesn't, by its name. |
+| `benchmarks` | Each benchmark that both define: its `name`, `iterations` a sample, `seconds`, `error`, `skipped` (why the first runtime couldn't set it up), and `cpu`. |
+| `cut_short` | As `duel`'s. |
+
+A benchmark's `cpu` is `null` where it wasn't timed. Otherwise, it has
+the `ratio` of its CPU time on the runtime to its CPU time on the first
+(above 1 is slower), that ratio's `interval`, its `verdict` (`"slower"`,
+`"faster"`, `"same"` or `"unsettled"`), and the CPU time of an iteration
+on each, `baseline` (the first) and `runtime`, in its `unit`.

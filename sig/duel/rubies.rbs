@@ -2,6 +2,11 @@ module Duel
   # The Ruby each version runs on (Config#ruby).
   # @api private
   module Rubies
+    # An environment (ENV, or a Hash in its place).
+    interface _Environment
+      def []: (String name) -> String?
+    end
+
     # The files that name a Ruby, in the order they're looked at.
     VERSION_FILES: Array[String]
 
@@ -35,7 +40,7 @@ module Duel
     OUT_OF_HEAP: Integer
 
     # The engine of +ruby+ (RUBY_ENGINE).
-    def self.engine: (String ruby) -> String
+    def self.engine: (String ruby, ?Hash[String, String?] env) -> String
 
     # What a worker on +engine+ starts with: +env+, and on JRuby, the
     # JVM's options for a worker.
@@ -50,6 +55,12 @@ module Duel
 
     # What a version's processes on +ruby+ get in their environment.
     def self.environment: (String ruby, ?path: String?) -> Hash[String, String?]
+
+    # What undoes what Bundler set in the environment.
+    def self.unbundled: (?(Hash[String, String] | RBS::Unnamed::ENVClass) env) -> Hash[String, String?]
+
+    # The Ruby +version+ names, as a version file does, or nil.
+    def self.installed: (String version) -> String?
 
     # The nearest version file that names a Ruby, and the version.
     def self.requested: (String root) -> [String, String]?

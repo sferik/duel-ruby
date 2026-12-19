@@ -1,0 +1,38 @@
+module Duel
+  # The report of `duel runtimes`, as text, Markdown and JSON.
+  # @api private
+  class RuntimeReport
+    # A comparison, with its results.
+    type compared = [RuntimeComparison, Array[Result]]
+
+    @compared: Array[compared]
+    @settings: Settings
+    @exit: Integer
+    @first: RuntimeComparison
+    @results: Array[Hash[String, Result]]
+    @timed: Array[String]
+
+    # A run that didn't compare.
+    def self.note: (String status, Integer exit, String message, Settings settings) -> JSONReport::report
+
+    def initialize: (Array[compared] compared, settings: Settings, exit: Integer) -> void
+
+    def text: () -> String
+
+    def markdown: () -> String
+
+    def to_h: () -> JSONReport::report
+
+    private
+
+    def names: () -> Array[String]
+
+    def means: () -> Array[Float?]
+
+    def notes: () -> Array[String]
+
+    def table: () -> [Array[String], Array[Array[String]], Array[String]]
+
+    def benchmark: (Result result) -> JSONReport::report
+  end
+end

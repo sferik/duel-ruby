@@ -1,0 +1,45 @@
+module Duel
+  # Measures every benchmark on two runtimes, on the same code.
+  # @api private
+  class RuntimeComparison < Runner
+    # CPU time alone.
+    class Judging < Duel::Judging
+      def metrics: (Definition::summary _benchmark, Array[Metric::spec] measured) -> Array[Metric::spec]
+    end
+
+    JUDGING: Judging
+
+    @baseline: Runtime
+    @candidate: Runtime
+
+    # How many times slower or faster, for a ratio of CPU times.
+    def self.speed: (Float ratio) -> String
+
+    # What a result says of the candidate.
+    def self.verdict: (Result result) -> String
+
+    # The geometric mean of the results' ratios, or nil.
+    def self.mean: (Array[Result] results) -> Float?
+
+    attr_reader baseline: Runtime
+    attr_reader candidate: Runtime
+
+    def initialize: (Config config, Settings settings, Runtime baseline, Runtime candidate, out: _Output) -> void
+
+    # Each runtime, by name, with its Ruby.
+    def described: () -> Hash[String, String]
+
+    # The benchmarks that one of the runtimes doesn't define, by the name
+    # of the runtime that doesn't.
+    def undefined: () -> Hash[String, Array[String]]
+
+    # The tree whose code they run.
+    def root: () -> String
+
+    private
+
+    def confirm: (Array[Result] _suspects) -> nil
+
+    def conclude: (Array[Result] _results, Array[String] _names) -> nil
+  end
+end

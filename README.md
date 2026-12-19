@@ -228,8 +228,8 @@ that crashes leaves nothing behind that blocks the next run.
 
 Where it's hard to pass options, such as behind a Rake task or in a CI
 expression, set environment variables instead. Each is `DUEL_` and the
-option's name, for `--base`, `--candidate`, `--filter`, `--ruby`, and
-each option that `.duel.rb` can set too (see
+option's name, for `--base`, `--candidate`, `--filter`, `--ruby`,
+`--runtime`, and each option that `.duel.rb` can set too (see
 [Set a run's settings](docs/configuration.md#set-a-runs-settings)):
 
 | Variable | Option |
@@ -238,6 +238,7 @@ each option that `.duel.rb` can set too (see
 | `DUEL_CANDIDATE` | `--candidate` |
 | `DUEL_FILTER` | `--filter` |
 | `DUEL_RUBY` | `--ruby` |
+| `DUEL_RUNTIME` | `--runtime` |
 | `DUEL_LIMIT`, `DUEL_CONFIDENCE`, `DUEL_JOBS`, `DUEL_PROCESSES`, `DUEL_TIMEOUT`, `DUEL_TIME_LIMIT`, `DUEL_WARM` | `--limit`, `--confidence`, `--jobs`, `--processes`, `--timeout`, `--time-limit`, `--warm` |
 | `DUEL_FORCE=1` (or `true`) | `--force` (`0` or `false` is off, and anything else fails) |
 
@@ -248,6 +249,24 @@ unset.
 For where the baseline comes from, how Duel checks it out and builds it,
 and how it compares a project in a subdirectory of its repository, see
 [Where the baseline comes from](docs/how-it-works.md#where-the-baseline-comes-from).
+
+### Test on other Rubies and JITs
+
+Name the runtimes that your code runs on in `.duel.rb`:
+
+```ruby
+Duel.configure do |c|
+  c.runtime :interpreter, jit: :none
+  c.runtime :yjit, jit: :yjit
+  c.runtime :zjit, jit: :zjit
+  c.runtime :jruby, ruby: "jruby-10.1.3.0"
+end
+```
+
+`duel --runtime zjit` catches regressions on one of them, and
+`duel runtimes` says how much slower or faster your code is on each than
+on the first. For more information, see
+[Test on Ruby runtimes](docs/runtimes.md).
 
 ### Timeouts and exit status
 

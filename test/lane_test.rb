@@ -1263,6 +1263,49 @@ class LaneTest < DuelTest
     assert_in_delta 10.0, Duel::CRUBY_JIT_WARM
   end
 
+  def test_only_on
+    with_fake_workers do |workers|
+      workers.benchmark("both")
+      workers.benchmark("old", only: "baseline")
+      workers.benchmark("new", only: "candidate")
+      run = settings
+
+      assert_equal({"baseline" => ["old"], "candidate" => ["new"]}, Duel::Lane.new(config, run, sides(run), processes: 1).only_on)
+    end
+  end
+
+  # A worker that doesn't start in the bundle says what to try.
+  def test_a_runtime_that_doesnt_start
+    run = settings
+    failed = lambda do |runtime|
+      each = sides(run).each_value { |side| side.runtime = runtime }
+      stub(Duel::WorkerProcess, :new, ->(*, **) { raise Duel::Failed, "head-1 worker exited while loading" }) do
+        with_env("BUNDLE_GEMFILE" => "/Gemfile") { assert_raises(Duel::Failed) { Duel::Lane.new(config, run, each, processes: 1) } }.message
+      end
+    end
+    runtime = Duel::Runtime.new("r")
+
+    assert_equal "head-1 worker exited while loading", failed.call(nil)
+    assert_equal "head-1 worker exited while loading. #{with_env("BUNDLE_GEMFILE" => "/Gemfile") { runtime.bundled }}", failed.call(runtime)
+  end
+
+  # A runtime that asks for no JIT fails where its workers run one, which
+  # the code may turn on as it loads, and others don't.
+  def test_a_runtime_without_a_jit
+    with_fake_workers do |workers|
+      run = settings
+      on = ->(jit) { sides(run).tap { |each| each.fetch("candidate").runtime = Duel::Runtime.new("plain", jit: jit) } }
+      Duel::Lane.new(config, run, on.call(:none), processes: 1).stop
+      workers.jit = "yjit"
+      Duel::Lane.new(config, run, on.call(nil), processes: 1).stop
+      Duel::Lane.new(config, run, on.call(:yjit), processes: 1).stop
+      error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, on.call(:none), processes: 1) }
+
+      assert_equal "the candidate's workers run YJIT, and the runtime plain asks for no JIT: something turned it on, such as RUBYOPT, " \
+        "or the code as it loaded", error.message
+    end
+  end
+
   # One version on JRuby warms up both for as long as JRuby takes, even
   # where the other's CRuby has a JIT on.
   def test_warming_up_with_one_version_on_jruby

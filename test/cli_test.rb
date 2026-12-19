@@ -102,11 +102,13 @@ class CLITest < DuelTest
              duel comment [options]
              duel mark-passed BRANCH
              duel badge BRANCH [options]
+             duel runtimes [options] [RUNTIME...]
              duel COMMAND [options]
 
       Fails if this tree is slower than a baseline at any benchmark. `duel base` prints the commit `duel` would
       compare with, `duel init` sets Duel up in a project, `duel clean` removes tmp/duel and the baseline's git
       worktree, and `duel comment`, `duel mark-passed` and `duel badge` are what the workflows it writes run.
+      `duel runtimes` compares this tree on one Ruby, or JIT, with others.
       `duel COMMAND` runs a command a gem adds (duel/command/COMMAND: duel-rank's `duel rank`, say).
 
               --base REF|DIR               Baseline: a commit (default: where HEAD left the main branch), last-release (the newest
@@ -122,6 +124,8 @@ class CLITest < DuelTest
               --warm SECONDS               Warm-up per benchmark, in seconds (default: c.warm, or until steady, up to 60 on JRuby and TruffleRuby, 10 with YJIT or ZJIT on, else 0)
               --ruby version-file|PATH     Each version's Ruby: the one its version file names (.ruby-version, say), or a
                                            path (default: c.ruby, or this one)
+              --runtime RUNTIME            What both versions run on: one that c.runtime names, or a Ruby's version or path, with
+                                           + and a JIT if it's to run with one (ruby-4.0.1+zjit, or +zjit for this Ruby)
               --force                      Compare even if nothing watched changed
               --config PATH                Config file (default: .duel.rb, or in .config/: duel.rb or duel/config.rb)
               --markdown PATH              Also write the report to PATH in Markdown, for a pull request comment (on GitHub
@@ -405,6 +409,22 @@ class CLITest < DuelTest
     assert_equal({"jruby" => 300.0, "truffleruby" => 300.0}.fetch(RUBY_ENGINE, 60.0), s.timeout, "longer for a JVM to start")
     assert_equal %i[jobs processes timeout], s.by_engine, "the versions' Rubies' may differ"
     assert_equal %i[jobs], Dir.chdir(tmpdir) { cli("--processes", "8", "--timeout", "9").parse.by_engine }, "not what's given"
+  end
+
+  # --runtime's, or DUEL_RUNTIME's: one that .duel.rb names, or as it's
+  # typed.
+  def test_a_runtime
+    File.write(File.join(tmpdir, ".duel.rb"), "Duel.configure { |c| c.runtime :fast, jit: :yjit }")
+    _, _, settings = run_with(true, "--base", tmpdir, "--runtime", "fast", dir: tmpdir)
+
+    assert_equal ["fast", :yjit], [settings.runtime.name, settings.runtime.jit]
+    _, _, settings = run_with(true, "--base", tmpdir, "--runtime", "+zjit", dir: tmpdir)
+
+    assert_equal ["+zjit", :zjit], [settings.runtime.name, settings.runtime.jit]
+    _, _, settings = run_with(true, "--base", tmpdir, dir: tmpdir)
+
+    assert_nil settings.runtime
+    assert_equal "--runtime", Duel::CLI::ENV_OPTIONS.fetch("DUEL_RUNTIME")
   end
 
   def test_finds_dot_duel_rb

@@ -1,0 +1,4 @@
+module Bundler
+  # The environment as it was before Bundler changed it, without what it set.
+  def self.unbundled_env: () -> Hash[String, String]
+end

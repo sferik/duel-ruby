@@ -101,6 +101,38 @@ class RubiesTest < DuelTest
     assert_equal RbConfig.ruby, asked(runner)
   end
 
+  # What Bundler set is undone, but the PATH, and without Bundler, there's
+  # nothing to.
+  def test_unbundled
+    before = {"PATH" => "/bin", "SAME" => "1", "RUBYOPT" => "-W0", "GONE" => "back"}
+    env = {"PATH" => "/bundle/bin:/bin", "SAME" => "1", "RUBYOPT" => "-W0 -rbundler/setup", "BUNDLE_GEMFILE" => "/Gemfile"}
+    bundler = Module.new.tap { |m| m.define_singleton_method(:unbundled_env) { before } }
+
+    assert_equal({"RUBYOPT" => "-W0", "BUNDLE_GEMFILE" => nil, "GONE" => "back"}, with_constants(Object, Bundler: bundler) { Duel::Rubies.unbundled(env) })
+    with_constants(Object, Bundler: nil) do
+      Object.send(:remove_const, :Bundler)
+
+      assert_empty Duel::Rubies.unbundled(env)
+    end
+    with_constants(Object, Bundler: Module.new.tap { |m| m.define_singleton_method(:unbundled_env) { ENV.to_h.merge("NEW" => "1") } }) do
+      assert_equal({"NEW" => "1"}, Duel::Rubies.unbundled, "from the runner's own")
+    end
+  end
+
+  # Asked in the environment its workers get, but RUBYOPT.
+  def test_an_engine_in_an_environment
+    ruby = fake_command(File.join(tmpdir, "odd"), %(printf "$KIND-$RUBYOPT"))
+
+    assert_equal "jruby-", Duel::Rubies.engine(ruby, {"KIND" => "jruby", "RUBYOPT" => "-W0"})
+  end
+
+  def test_installed
+    rubies = managers
+
+    assert_equal rubies.fetch(:rbenv), Duel::Rubies.installed("3.2.6")
+    assert_nil Duel::Rubies.installed("2.9.9")
+  end
+
   # A manager's Ruby that isn't there (half removed, say) is no Ruby.
   # A Ruby on Windows, whose program is ruby.exe (JRuby's, jruby.exe).
   def test_a_windows_rubys_program

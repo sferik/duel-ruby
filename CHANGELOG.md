@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Runtimes: `c.runtime` in `.duel.rb` names a Ruby, with the JIT,
+  options and environment it runs with, such as YJIT and ZJIT on one
+  CRuby, or the JVM's C1 and C2 on one JRuby. `duel --runtime NAME` (or
+  `DUEL_RUNTIME`) compares two versions of the code on one. One that
+  isn't named is typed as a Ruby's version or path, with `+` and a JIT
+  (`ruby-4.0.1+zjit`, or `+zjit`). See
+  [Test on Ruby runtimes](docs/runtimes.md).
+- `duel runtimes` compares one version of the code on two or more
+  runtimes, and says how many times slower or faster each benchmark is
+  than on the first. It needs no copy of the tree, and no ratio fails it.
+- `Duel.runtime`, the name of the runtime a worker runs on, for a file of
+  benchmarks to leave out what a runtime can't run.
+- A runtime with `bundle: false` runs outside the bundle, for a Ruby that
+  can't run Bundler, or that the bundle isn't installed for.
+- Benchmarks run on [ZRuby](https://github.com/tenderlove/zruby), outside
+  the bundle.
+- The JSON report's `settings` have the run's `runtime`.
+- A plugin's tests can have a fake worker's benchmark defined on one
+  version alone (`workers.benchmark(name, only: "candidate")`).
+
 ### Changed
 
 - Duel stops, and names the file, when the baseline's worker loaded a
