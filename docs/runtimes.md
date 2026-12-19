@@ -134,7 +134,9 @@ to call there.
 
 When a file of benchmarks doesn't load on one of the two, or a benchmark
 raises an error, crashes or hangs there, `duel runtimes` compares the
-rest, and says what's missing and why:
+rest, and says what's missing and why. It leaves out every benchmark of
+a file that doesn't load, even those above the line that fails, as they
+may need what comes after it:
 
 ```
   can't load on zruby: duel/logger_duel.rb (LoadError: cannot load such file -- logger)
@@ -147,9 +149,12 @@ Compared 1 of 3 benchmarks
 ```
 
 When a benchmark fails on one, Duel has the other do all that the first
-had done of it. Where it fails there too, the benchmark is broken, and so the run fails. A file that loads on
-neither is an error too. And `duel`, with `--runtime` or without, stays
-strict: there, a file that doesn't load may be a regression.
+had done of it. Where it fails there too, the benchmark is broken, and so
+the run fails. So is a process benchmark that then runs where it had
+failed, as it fails at random. (Another that fails at random may still
+pass on the other, and be listed as a gap.) A file that loads on neither is an error too. And
+`duel`, with `--runtime` or without, stays strict: there, a file that
+doesn't load may be a regression.
 
 To leave a benchmark out yourself, ask what it's running on. A file of
 benchmarks is Ruby, and `Duel.runtime` is the runtime's name, as a

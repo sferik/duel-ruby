@@ -1356,6 +1356,53 @@ class LaneTest < DuelTest
     end
   end
 
+  # A process benchmark is run as many times as it was on the other.
+  def test_whether_a_version_runs_a_process
+    with_fake_workers do |workers|
+      workers.benchmark("p", process: {"command" => ["x"], "code" => nil, "runs" => 1})
+      run = settings
+      lane = Duel::Lane.new(config, run, sides(run), processes: 2, judging: TriesEach.new)
+      bases, candidates = %w[@bases @candidates].map { |name| lane.instance_variable_get(name) }
+      ran = []
+      fails = ->(its, times) { its.start_with?("head") && times >= 4 }
+      [*bases, *candidates].each do |worker|
+        worker.define_singleton_method(:run) do |process|
+          ran << label
+          raise Duel::Failed, "#{label}: x exited with 1" if fails.call(label, ran.grep(/\A#{label[0, 4]}/).size)
+
+          super(process)
+        end
+      end
+      lane.define_singleton_method(:measure_process) do |name, _|
+        @peaks = {"baseline" => [], "candidate" => []}
+        4.times { |i| sampled(name, 1, bases.fetch(i % 2), candidates.fetch(i % 2), base_first: i.odd?, runs: 1, count: false) }
+      end
+      result = lane.compare("p")
+
+      assert_equal ["candidate", "head-2: x exited with 1"], [result.unable, result.error]
+      assert_equal [*["base-1"] * 4, "head-1"], ran.last(5), "as many times, and where it failed again"
+      assert_equal({"base" => [[["run", {}], 4]], "head" => [[["run", {}], 4]]}, lane.instance_variable_get(:@asked))
+      ran.clear
+      fails = ->(its, times) { its.start_with?("base") && times >= 4 }
+
+      assert_equal "baseline", lane.compare("p").unable
+      ran.clear
+      %w[base head].each do |side|
+        fails = ->(its, times) { its.start_with?(side) && times == 4 }
+
+        assert_raises(Duel::Failed, "it fails at random, on either") { lane.compare("p") }
+        ran.clear
+      end
+      fails = ->(*) { false }
+
+      assert lane.send(:runs?, bases, "p", [[["run", {}], 2], [["run", {}], 3]])
+      assert_equal 5, ran.size
+      lane.instance_variable_set(:@deadline, 0)
+
+      assert_raises(Duel::TimeUp) { lane.send(:runs?, bases, "p", [[["run", {}], 1]]) }
+    end
+  end
+
   # One that fails only once its worker has run it for long, whichever
   # version it's on, is broken.
   def test_a_benchmark_that_wears_out
@@ -1496,8 +1543,23 @@ class LaneTest < DuelTest
       Duel::Lane.new(config, run, on.call(:yjit), processes: 1).stop
       error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, on.call(:none), processes: 1) }
 
-      assert_equal "the candidate's workers run YJIT, and the runtime plain asks for no JIT: something turned it on, such as RUBYOPT, " \
-        "or the code as it loaded", error.message
+      assert_equal "the candidate's workers run YJIT, and the runtime plain asks for no JIT: something turned YJIT on, such as RUBYOPT, " \
+        "a prepare block, or the code as it loaded", error.message
+    end
+  end
+
+  # Nor is another JIT the one that it asks for, whatever the variables
+  # say.
+  def test_a_runtime_on_another_jit
+    config.prepare(:worker) { |_| {"RUBY_YJIT_ENABLE" => "1"} }
+    with_fake_workers do |workers|
+      workers.jit = "yjit"
+      run = settings
+      on = sides(run)
+      on.fetch("candidate").runtime = Duel::Runtime.new("z", jit: :zjit)
+      error = assert_raises(Duel::Failed) { Duel::Lane.new(config, run, on, processes: 1) }
+
+      assert_match(/\Athe candidate's workers run YJIT, and the runtime z asks for ZJIT: something turned YJIT on/, error.message)
     end
   end
 

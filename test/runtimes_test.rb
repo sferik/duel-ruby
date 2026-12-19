@@ -287,6 +287,21 @@ class RuntimesTest < DuelTest
     end
   end
 
+  # Nor does one whose prepare block raises, whatever it raises, lose what
+  # the others measured.
+  def test_a_runtime_that_isnt_prepared
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      {'raise "no bundle"' => "RuntimeError: no bundle", 'raise LoadError, "no file"' => "LoadError: no file", 'raise Duel::Error, "ours"' => "ours"}.each do |raises, why|
+        config = "#{NAMED}Duel.configure { |c| c.prepare(:version) { |v| #{raises} if v.env['DUEL_RUNTIME'] == 'yjit'; {} } }"
+        status, out, json, = runtimes(config: config)
+
+        assert_equal [1, ["plain"], {"yjit" => why}], [status, json.fetch("runtimes").map { |each| each.fetch("name") }, json.fetch("not_compared")]
+        assert_includes out, "\nERROR yjit wasn't compared: #{why}\n"
+      end
+    end
+  end
+
   # However many are compared, the run has one time limit.
   def test_one_time_limit
     comparison = Duel::RuntimeComparison.new(Duel::Config.new(tmpdir), settings(time_limit: 5.0), nil, nil, out: StringIO.new, since: 100.0)

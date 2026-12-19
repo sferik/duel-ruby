@@ -72,16 +72,21 @@ module Duel
 
     # Loads +files+ (of benchmarks). One that raises fails the worker, but
     # where it's to go on without it (PARTIAL): returned are those, by their
-    # path in +root+, with why. (What such a file defined before it raised
-    # is kept.)
+    # path in +root+, with why. (The benchmarks that such a file defined
+    # before it raised are left out, as they may lack what comes after
+    # them: its setup, say.)
     def self.load_files(files, root, partial: ENV.key?(PARTIAL))
       broken = {} #: Hash[String, String]
       files.each do |file|
-        load file
-      rescue StandardError, ScriptError => e
-        raise unless partial
+        defined = Duel.benchmarks.keys
+        begin
+          load file
+        rescue StandardError, ScriptError => e
+          raise unless partial
 
-        broken[file.delete_prefix(File.join(root, ""))] = "#{e.class}: #{e.message.partition("\n").first}"
+          Duel.benchmarks.keep_if { |name, _| defined.include?(name) }
+          broken[file.delete_prefix(File.join(root, ""))] = "#{e.class}: #{e.message.partition("\n").first}"
+        end
       end
       broken
     end

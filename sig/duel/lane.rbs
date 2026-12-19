@@ -117,6 +117,12 @@ module Duel
     # What a worker replies to a request, noted as asked of it.
     def ask: (WorkerProcess worker, String op, String name, **(Integer | bool) args) -> untyped
 
+    # A run of a process benchmark, noted as asked of its version.
+    def run_process: (WorkerProcess worker, Definition::process process) -> ProcessSample::sampled
+
+    # Notes a request as asked of a label.
+    def note: (String label, String op, Hash[Symbol, Integer | bool] args) -> void
+
     # Tears a benchmark down in a worker, if it's set up there.
     def let_go: (WorkerProcess worker, String name) -> void
 

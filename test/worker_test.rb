@@ -438,6 +438,24 @@ class WorkerTest < DuelTest
     $LOAD_PATH.delete(File.join(root, "lib"))
   end
 
+  # It leaves out the benchmarks that such a file defined before it
+  # raised, as they may lack its setup, but not what others did.
+  def test_what_a_file_it_cant_load_defined
+    TOPLEVEL_BINDING.receiver.extend(Duel::DSL)
+    names = %w[first half last]
+    files = names.zip(["", "\nraise 'oops'", ""]).map do |name, after|
+      File.join(tmpdir, "duel", "#{name}.rb").tap do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, "duel('#{name}') { 1 }#{after}")
+      end
+    end
+    Duel::Worker.load_files(files, tmpdir, partial: true)
+
+    assert_equal %w[first last], Duel.benchmarks.keys & names
+  ensure
+    names.each { |name| Duel.benchmarks.delete(name) }
+  end
+
   # A worker that's to go on without the files it can't load says which
   # they were, and any other fails.
   def test_files_it_cant_load

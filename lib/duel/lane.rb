@@ -216,7 +216,11 @@ module Duel
 
       first = Lane.first_failure(e)
       label, failed, others = failed_in(first) || raise
-      raise unless runs?(others, name, @asked.fetch(label) { [[["sample", {n: 1, runs: 1, count: false}], 1]] })
+      asked = @asked.values_at(label, Side::LABELS.fetch(failed)).compact.first || [[["sample", {n: 1, runs: 1, count: false}], 1]]
+      raise unless runs?(others, name, asked)
+      # (A process that then runs where it failed fails at random, and may
+      # on either. A worker that failed may have crashed, so isn't asked.)
+      raise if process_of(name) && runs?((failed == "baseline") ? @bases : @candidates, name, asked)
 
       Result.new(name).tap do |result|
         result.unable = failed
@@ -261,14 +265,18 @@ module Duel
     end
 
     # Whether +workers+, a version's, run +name+, which failed on the
-    # other: all that was +asked+ of the worker that it failed in, in the
-    # first of them, once every one has let go of what it set up. (It may
-    # fail only once it has run for a while, on either.)
+    # other: all that was +asked+ of the worker that it failed in, or of a
+    # process benchmark, every run of that version's, in the first of
+    # them, once every one has let go of what it set up. (It may fail only
+    # once it has run for a while, on either.)
     def runs?(workers, name, asked)
       process = process_of(name)
       worker = workers.first #: WorkerProcess
       if process
-        worker.run(process)
+        asked.sum { |_, times| times }.times do
+          on_time
+          worker.run(process)
+        end
       else
         workers.each { |each| let_go(each, name) }
         worker.request("setup", name)
@@ -292,11 +300,24 @@ module Duel
     # of it (see #runs?): once, with how many times in a row, as a warm-up
     # asks for the same sample over and over.
     def ask(worker, op, name, **args)
-      noted = @lock.synchronize { @asked[worker.label] ||= [] }
+      note(worker.label, op, args)
+      worker.request(op, name, **args)
+    end
+
+    # A run of +process+ by +worker+ (see WorkerProcess#run), noted under
+    # its version's label: its runs share all but the worker that starts
+    # them, which does nothing else.
+    def run_process(worker, process)
+      note(worker.label.partition("-").first, "run", {})
+      worker.run(process)
+    end
+
+    # Notes +op+, with +args+, as asked of +label+.
+    def note(label, op, args)
+      noted = @lock.synchronize { @asked[label] ||= [] }
       request = [op, args] #: [String, Hash[Symbol, Integer | bool]]
       noted << [request, 0] unless noted.last&.first == request
       noted.fetch(-1)[1] += 1
-      worker.request(op, name, **args)
     end
 
     # Tears +name+ down in +worker+, if it's set up there.
@@ -353,14 +374,17 @@ module Duel
     # built without ZJIT, does RUBY_ZJIT_ENABLE, and so do JRuby and
     # TruffleRuby, whose JIT is their own.
     #
-    # And fails where its version's runtime asks for no JIT (see Runtime),
-    # and +worker+ runs one, which the code turned on as it loaded, say.
+    # And fails where its version's runtime asks for a JIT, or for none (see
+    # Runtime), and +worker+ runs another, which a prepare block, or the
+    # code as it loaded, turned on, say.
     def check_jit(side, worker, env, engine)
       runtime = @sides.fetch(side).runtime
       on = worker.jit
-      if on && runtime && runtime.jit == :none
-        raise Failed, "the #{side}'s workers run #{on.upcase}, and the runtime #{runtime.name} asks for no JIT: something turned it " \
-          "on, such as RUBYOPT, or the code as it loaded"
+      if on && runtime&.jit && !runtime.jit.to_s.eql?(on)
+        chosen = runtime.jit #: Symbol
+        asked = (chosen == :none) ? "no JIT" : chosen.upcase
+        raise Failed, "the #{side}'s workers run #{on.upcase}, and the runtime #{runtime.name} asks for #{asked}: something turned " \
+          "#{on.upcase} on, such as RUBYOPT, a prepare block, or the code as it loaded"
       end
 
       jit, variable = JIT_VARIABLES.find { |_, name| JIT_ON.include?(env.fetch(name) { ENV[name] }) }
@@ -924,7 +948,7 @@ module Duel
       process = process_of(name)
       replies = if process
         # (Each run of one version's next to one of the other's.)
-        each_run = Array.new(n) { order.map { |worker| worker.run(process) } }
+        each_run = Array.new(n) { order.map { |worker| run_process(worker, process) } }
         fastest = order.zip(each_run.transpose).to_h do |worker, samples|
           # (Never nil: each worker in order has its runs.)
           ran = samples #: Array[ProcessSample::sampled]

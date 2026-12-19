@@ -326,7 +326,7 @@ the following:
 | `root` | The tree whose code was run, as an absolute path. `null` without a comparison. |
 | `baseline` | The first runtime, which the others are compared with: its `name`, its `jit` (or `null` for its Ruby's default), and its `ruby` (`RUBY_DESCRIPTION`). `null` without a comparison. |
 | `runtimes` | The others, in order (see below). |
-| `not_compared` | Why each runtime whose workers didn't start wasn't compared, by its name. |
+| `not_compared` | Why each runtime that couldn't be compared wasn't (its workers didn't start, say, or a `c.prepare` block raised), by its name. |
 
 Its `status` is `"failed"` only when a benchmark failed on both of two
 runtimes or wasn't measured, when a runtime didn't start, or when nothing

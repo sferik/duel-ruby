@@ -77,21 +77,25 @@ module Duel
       # Runs +comparisons+, and returns those that ran, with their results,
       # and why each of the rest couldn't, by its runtime's name: one whose
       # workers don't start, say, keeps none of what the others measured.
-      # Where none ran, the first one's error is raised.
+      # (Whatever it raises, as a prepare block may raise anything.) Where
+      # none ran, the first one's error is raised.
       def compare(comparisons)
         compared = [] #: Array[RuntimeReport::compared]
-        errors = {} #: Hash[String, Error]
+        errors = {} #: Hash[String, Exception]
         comparisons.each do |comparison|
           compared << [comparison, comparison.run]
-        rescue Error => e
+        rescue StandardError, ScriptError => e
           name = comparison.candidate.name
           errors[name] = e
-          out.puts "\nERROR #{name} wasn't compared: #{e}"
+          out.puts "\nERROR #{name} wasn't compared: #{why(e)}"
         end
         errors.each_value { |error| raise error } if compared.empty?
 
-        [compared, errors.transform_values(&:message)]
+        [compared, errors.transform_values { |error| why(error) }]
       end
+
+      # What +error+ says, after what it is, unless it's one of Duel's.
+      def why(error) = error.is_a?(Error) ? error.message : "#{error.class}: #{error}"
 
       # The runtimes to compare, the first first: those asked for, or else
       # every one that +config+ names, after the runner's Ruby where that's
