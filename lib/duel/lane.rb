@@ -516,12 +516,13 @@ module Duel
 
     def measure(name, result)
       judge = benchmarks.fetch(name).fetch("judge")
+      counts = @judging.counts?
       unless judge.include?("timed")
-        count(name, result.n = COUNTS_ONLY, result)
+        result.n = COUNTS_ONLY
+        count(name, COUNTS_ONLY, result) if counts
         return
       end
 
-      timings_only = !judge.include?("counted")
       target = @measuring.sample_ns(benchmarks.fetch(name))
       n = calibrate(name, target, 1)
       warm(name, n)
@@ -535,13 +536,13 @@ module Duel
       end
       timeable!(floors, n)
       result.n = n
-      peak_memory(name, n, result) if judge.include?("peak_memory")
+      peak_memory(name, n, result) if counts && judge.include?("peak_memory")
       judge(name, n, floors, result)
       # (Counted once it's timed: on JRuby, the bytes a benchmark allocates
       # can fall as its JIT compiles it, so a count right after a short
       # warm-up could find one version's workers further along than the
       # other's.)
-      count(name, n, result) unless timings_only
+      count(name, n, result) if counts && judge.include?("counted")
     end
 
     # A process benchmark's samples (see DSL#duel_process): each the

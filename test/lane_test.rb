@@ -1795,6 +1795,27 @@ class LaneTest < DuelTest
     end
   end
 
+  class TimedAlone < Duel::Judging
+    def counts? = false
+  end
+
+  # A judging of timings alone has nothing counted, nor peak memory
+  # measured, whatever a benchmark is judged on.
+  def test_nothing_counted
+    with_fake_workers do |workers|
+      workers.benchmark("b", judge: %w[timed counted peak_memory])
+      workers.benchmark("c", judge: %w[counted])
+      l = lane(workers, judging: TimedAlone.new)
+      timed, counts = %w[b c].map { |name| l.compare(name) }
+      l.stop
+
+      assert_equal [%w[cpu], {}, nil], [timed.timed.keys, timed.counted, timed.memory]
+      assert_equal [{}, {}, 4], [counts.timed, counts.counted, counts.n]
+      assert_empty workers.requests("memory")
+      assert_empty(samples(workers).select { |*, count| count })
+    end
+  end
+
   def test_threads_of_its_own_arent_counted
     with_fake_workers do |workers|
       workers.benchmark("b", judge: %w[timed])

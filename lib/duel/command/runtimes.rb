@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../cli"
+require_relative "../message"
 require_relative "../runtime_comparison"
 require_relative "../runtime_report"
 
@@ -95,7 +96,7 @@ module Duel
       end
 
       # What +error+ says, after what it is, unless it's one of Duel's.
-      def why(error) = error.is_a?(Error) ? error.message : "#{error.class}: #{error}"
+      def why(error) = error.is_a?(Error) ? Message.text(error.message) : Message.why(error)
 
       # The runtimes to compare, the first first: those asked for, or else
       # every one that +config+ names, after the runner's Ruby where that's

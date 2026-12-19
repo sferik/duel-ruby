@@ -251,6 +251,39 @@ class RuntimesTest < DuelTest
     end
   end
 
+  # One that timed nothing takes no other's mean away.
+  def test_one_that_timed_nothing
+    with_fake_workers do |workers|
+      timed(workers, "a", 2)
+      first = Duel::Runtime.new("first")
+      one = compared(first, Duel::Runtime.new("one"))
+      workers.fail("head-1", "setup", "a")
+      made = report(compared(first, Duel::Runtime.new("none")), one)
+
+      assert_equal [nil, 2.0], made.to_h.fetch("runtimes").map { |runtime| runtime.fetch("geometric_mean")&.round(3) }
+      assert_equal "  geometric mean  not timed  2.00x slower\n", made.text.lines.last
+    end
+  end
+
+  # Only CPU time is measured: what a benchmark counts, and its peak
+  # memory, aren't, and one that's judged on its counts alone isn't timed.
+  def test_counts_and_memory
+    with_fake_workers do |workers|
+      timed(workers, "a", 2, judge: %w[timed counted peak_memory])
+      timed(workers, "counts", 2, judge: %w[counted])
+      status, out, json, markdown = runtimes("interpreter", "plain")
+
+      assert_equal 0, status
+      assert_empty workers.requests("memory")
+      refute(workers.requests("sample").any? { |_, _, args| args.fetch(:count) })
+      refute(workers.requests("sample").any? { |_, name, _| name == "counts" })
+      assert_match(/^  counts +not timed$/, out)
+      assert_includes out, "Compared 1 of 2 benchmarks\n"
+      assert_includes markdown, "| `counts` | not timed |\n"
+      assert_equal Duel::COUNTS_ONLY, json.fetch("runtimes").first.fetch("benchmarks").last.fetch("iterations")
+    end
+  end
+
   # One whose workers don't start keeps none of what the others measured,
   # and one whose Ruby can't be found fails before anything's measured.
   def test_a_runtime_that_doesnt_start
@@ -292,7 +325,8 @@ class RuntimesTest < DuelTest
   def test_a_runtime_that_isnt_prepared
     with_fake_workers do |workers|
       timed(workers, "a", 2)
-      {'raise "no bundle"' => "RuntimeError: no bundle", 'raise LoadError, "no file"' => "LoadError: no file", 'raise Duel::Error, "ours"' => "ours"}.each do |raises, why|
+      {'raise "no bundle"' => "RuntimeError: no bundle", 'raise LoadError, "no file"' => "LoadError: no file", 'raise Duel::Error, "ours"' => "ours",
+       'raise "caf\\xE9"' => "RuntimeError: caf\uFFFD", 'raise Duel::Error, "caf\\xE9"' => "caf\uFFFD"}.each do |raises, why|
         config = "#{NAMED}Duel.configure { |c| c.prepare(:version) { |v| #{raises} if v.env['DUEL_RUNTIME'] == 'yjit'; {} } }"
         status, out, json, = runtimes(config: config)
 
@@ -436,6 +470,7 @@ class RuntimesTest < DuelTest
     cpu = {"name" => "cpu"}
 
     assert_same false, judging.new_on_baseline?(nil), "they run the same code"
+    assert_same false, judging.counts?
     assert_equal [cpu], judging.metrics(nil, [{"name" => "allocations"}, cpu, {"name" => "other"}])
   end
 

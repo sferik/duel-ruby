@@ -86,6 +86,43 @@ steps:
       DUEL_RUNTIME: ${{ matrix.runtime }}
 ```
 
+With [`c.push_base = :last_passed`](configuration.md#compare-a-push-with-the-last-commit-that-passed),
+each runtime has a branch of its own that marks the last commit it
+passed, such as `duel/passed.zjit/main`, so a commit that passed on one
+runtime never hides a regression on another. To accept a regression,
+move the branch of the runtime that found it. (In a runtime's name, any
+character but a letter, a digit, `_` or `-` becomes `-` there.)
+
+A matrix job can't mark them all: GitHub keeps one `passed` output for
+the whole matrix, the last one set. So give each runtime jobs of its own
+there, which Duel's
+[reusable workflows](ci.md#call-duels-reusable-workflows) make short:
+
+```yaml
+jobs:
+  zjit:
+    uses: sferik/duel-ruby/.github/workflows/duel.yml@v0.4.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      report: zjit
+      setup: echo "DUEL_RUNTIME=zjit" >> "$GITHUB_ENV"
+  zjit-push:
+    needs: zjit
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    uses: sferik/duel-ruby/.github/workflows/duel-push.yml@v0.4.0
+    permissions:
+      contents: write
+    with:
+      comment: ${{ needs.zjit.outputs.comment }}
+      status: ${{ needs.zjit.outputs.status }}
+      passed: ${{ needs.zjit.outputs.passed }}
+      result: ${{ needs.zjit.result }}
+      report: zjit
+  # ... (and the same two jobs for each other runtime)
+```
+
 ## Compare runtimes
 
 ```sh
@@ -107,7 +144,8 @@ CPU time, next to interpreter's:
 
 - **It compares CPU time alone.** Rubies count objects and instructions
   differently, so those counts can't be compared. Process benchmarks are
-  compared on their process's CPU time.
+  compared on their process's CPU time. A benchmark that's judged on its
+  counts alone (`judge: :counted`) is run, but not timed.
 - **No ratio fails it.** It fails when a benchmark doesn't work on either
   runtime, when the run reaches its time limit, or when nothing could be
   timed on both. It also fails when a runtime doesn't start, but still
@@ -132,11 +170,11 @@ to call there.
 
 ## See what a runtime can't run
 
-When a file of benchmarks doesn't load on one of the two, or a benchmark
-raises an error, crashes or hangs there, `duel runtimes` compares the
-rest, and says what's missing and why. It leaves out every benchmark of
-a file that doesn't load, even those above the line that fails, as they
-may need what comes after it:
+When a file of benchmarks doesn't load on one of the two (it raises,
+exits, or runs out of stack), or a benchmark raises an error, crashes or
+hangs there, `duel runtimes` compares the rest, and says what's missing
+and why. It leaves out every benchmark of a file that doesn't load, even
+those above the line that fails, as they may need what comes after it:
 
 ```
   can't load on zruby: duel/logger_duel.rb (LoadError: cannot load such file -- logger)

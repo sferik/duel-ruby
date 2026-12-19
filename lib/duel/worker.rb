@@ -70,7 +70,8 @@ module Duel
       end
     end
 
-    # Loads +files+ (of benchmarks). One that raises fails the worker, but
+    # Loads +files+ (of benchmarks). One that raises (or exits, or recurses
+    # until it's out of stack) fails the worker, but
     # where it's to go on without it (PARTIAL): returned are those, by their
     # path in +root+, with why. (The benchmarks that such a file defined
     # before it raised are left out, as they may lack what comes after
@@ -81,11 +82,12 @@ module Duel
         defined = Duel.benchmarks.keys
         begin
           load file
-        rescue StandardError, ScriptError => e
-          raise unless partial
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          # (Any but a signal: JRuby's, out of stack, is a Java error.)
+          raise if !partial || e.is_a?(SignalException)
 
           Duel.benchmarks.keep_if { |name, _| defined.include?(name) }
-          broken[file.delete_prefix(File.join(root, ""))] = "#{e.class}: #{e.message.partition("\n").first}"
+          broken[file.delete_prefix(File.join(root, ""))] = Message.why(e).partition("\n").first
         end
       end
       broken
@@ -264,7 +266,7 @@ module Duel
       else raise ArgumentError, "unknown request #{request}"
       end
     rescue Exception => e # rubocop:disable Lint/RescueException
-      {"error" => "#{e.class}: #{e}", "backtrace" => e.backtrace.first(5)}
+      {"error" => Message.why(e), "backtrace" => e.backtrace.first(5)}
     end
 
     # The geometric mean of +values+, a metric's of each case. A value

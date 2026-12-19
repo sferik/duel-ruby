@@ -7,6 +7,7 @@ require_relative "../duel"
 require_relative "across"
 require_relative "lane"
 require_relative "memory"
+require_relative "message"
 require_relative "profile"
 require_relative "resource"
 require_relative "result"
@@ -704,7 +705,7 @@ module Duel
       @lock.synchronize { @ended[name] = now }
     end
 
-    def errored(name, error) = Result.new(name).tap { |r| r.error = "#{error.class}: #{error}" }
+    def errored(name, error) = Result.new(name).tap { |r| r.error = Message.why(error) }
 
     # A benchmark the run reached its time limit before it measured: an
     # error, so the run fails. (Each lane's thread adds to the list.)

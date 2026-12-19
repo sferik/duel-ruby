@@ -14,6 +14,9 @@ module Duel
     # Whether a benchmark that fails is tried on each version.
     def tries_each?: () -> bool
 
+    # Whether a benchmark's counts and its peak memory are measured.
+    def counts?: () -> bool
+
     # `duel`'s judging.
     DUEL: Judging
   end

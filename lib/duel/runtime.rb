@@ -153,6 +153,9 @@ module Duel
 
       env = outside.merge(Rubies.environment(ruby), @env, RUNTIME => name)
       JIT_VARIABLES.each { |known, variable| env[variable] = ("1" if jit.name == known) } if jit && engine == "ruby"
+      # (They're CRuby's: exported for it, they'd have another engine's
+      # workers fail, as they don't run its JITs. See Lane#check_jit.)
+      env = JIT_VARIABLES.each_value.to_h { |variable| [variable, nil] }.merge(env) unless engine == "ruby"
       unless @options.empty? || OPTIONS.key?(engine)
         raise Error, "the runtime #{name} has options, and #{engine} reads none from its environment: give ruby: the path of " \
           "a script that runs it with them"

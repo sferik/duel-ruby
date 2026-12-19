@@ -100,8 +100,19 @@ class RuntimeTest < DuelTest
     assert_equal off.merge("RUBY_ZJIT_ENABLE" => "1"), environment("ruby", jit: :zjit)
   end
 
+  # CRuby's JITs, exported for it, aren't asked of another engine, unless
+  # the runtime's own environment does.
+  def test_crubys_jits_on_another_engine
+    none = {"RUBY_YJIT_ENABLE" => nil, "RUBY_ZJIT_ENABLE" => nil}
+
+    %w[jruby truffleruby zruby].each { |engine| assert_equal none.merge(Duel::RUNTIME => "r"), environment(engine) }
+
+    assert_equal none.merge("RUBY_YJIT_ENABLE" => "1", Duel::RUNTIME => "r"), environment("jruby", env: {"RUBY_YJIT_ENABLE" => "1"})
+    assert_equal "1", environment("jruby", jit: :c1, env: {"RUBY_YJIT_ENABLE" => "1"}).fetch("RUBY_YJIT_ENABLE")
+  end
+
   def test_other_engines_jits
-    name = {Duel::RUNTIME => "r"}
+    name = {Duel::RUNTIME => "r", "RUBY_YJIT_ENABLE" => nil, "RUBY_ZJIT_ENABLE" => nil}
 
     assert_equal name.merge("JRUBY_OPTS" => "-J-XX:TieredStopAtLevel=1"), environment("jruby", jit: :c1)
     assert_equal name.merge("JRUBY_OPTS" => "--dev -J-XX:-TieredCompilation"), environment("jruby", jit: :c2, inherited: {"JRUBY_OPTS" => "--dev"})
@@ -122,11 +133,12 @@ class RuntimeTest < DuelTest
       environment("ruby", options: "--yjit-call-threshold=5", inherited: {"RUBYOPT" => "-W0"}), "after the runner's"
     assert_equal name.merge("RUBYOPT" => "-a -b"), environment("ruby", options: %w[-a -b], env: {"RUBYOPT" => nil}, inherited: {"RUBYOPT" => "-W0"}),
       "over its own environment's"
-    assert_equal name.merge("JRUBY_OPTS" => "-J-XX:TieredStopAtLevel=1 -J-Xmx1g"), environment("jruby", jit: :c1, options: "-J-Xmx1g")
+    assert_equal name.merge("RUBY_YJIT_ENABLE" => nil, "RUBY_ZJIT_ENABLE" => nil, "JRUBY_OPTS" => "-J-XX:TieredStopAtLevel=1 -J-Xmx1g"),
+      environment("jruby", jit: :c1, options: "-J-Xmx1g")
   end
 
   def test_options_that_its_ruby_wouldnt_read
-    assert_equal({Duel::RUNTIME => "r"}, environment("zruby"), "none to read")
+    assert_equal "r", environment("zruby")[Duel::RUNTIME], "none to read"
     error = assert_raises(Duel::Error) { environment("zruby", options: "-W0") }
 
     assert_equal "the runtime r has options, and zruby reads none from its environment: give ruby: the path of a script that runs it with them",

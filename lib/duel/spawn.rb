@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
+require_relative "message"
 require_relative "native"
 require_relative "platform"
 
@@ -222,7 +223,7 @@ module Duel
     # LOG_LINES lines, of those after its first +from+ bytes (if any), without
     # CRLF's CR (a Windows program's).
     def self.tail(path, from)
-      log = File.read(path, nil, from)
+      log = Message.text(File.read(path, nil, from))
       log.lines(chomp: true).last(LOG_LINES).map { |line| "#{line}\n" }.join
     end
 

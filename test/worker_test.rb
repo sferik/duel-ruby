@@ -393,6 +393,7 @@ class WorkerTest < DuelTest
     unknown = {"op" => "dance", "name" => "x"}
 
     assert_equal "ArgumentError: unknown request #{unknown.inspect}", worker.handle(unknown).fetch("error")
+    assert_equal "KeyError: key not found: \"\\xE9\"", worker.handle("op" => "setup", "name" => "\xE9").fetch("error")
   end
 
   # Nothing a version could be: in json's own repository, a json of
@@ -478,6 +479,26 @@ class WorkerTest < DuelTest
     assert_equal [{}, broken], [Duel::Worker.new, Duel::Worker.new(broken: broken)].map { |worker| worker.hello.fetch("broken") }
   ensure
     ConfigProbe.loaded = nil
+  end
+
+  # Nor is one that exits, or recurses for ever, the end of the worker,
+  # and why is text that a report can have.
+  def test_files_that_exit
+    files = {"abort" => "abort 'no'", "exit" => "exit", "memory" => "raise NoMemoryError, 'no more'", "stack" => "def self.deep = deep + 1\ndeep",
+             "bytes" => 'raise "caf\\xE9"'}.map do |name, code|
+      File.join(tmpdir, "#{name}.rb").tap { |path| File.write(path, code) }
+    end
+    broken = nil
+    _, err = capture_subprocess_io { broken = Duel::Worker.load_files(files, tmpdir, partial: true) }
+
+    assert_equal "no\n", err
+    assert_equal ["SystemExit: no", "SystemExit: exit", "NoMemoryError: no more", "RuntimeError: caf\uFFFD"],
+      broken.fetch_values("abort.rb", "exit.rb", "memory.rb", "bytes.rb")
+    assert_match(/\A(SystemStackError|Java::JavaLang::StackOverflowError): /, broken.fetch("stack.rb"))
+    assert_raises(SystemExit) { Duel::Worker.load_files([files.fetch(1)], tmpdir, partial: false) }
+    File.write(files.first, "raise Interrupt")
+
+    assert_raises(Interrupt) { Duel::Worker.load_files(files.first(1), tmpdir, partial: true) }
   end
 
   def test_main_goes_on_without_a_file

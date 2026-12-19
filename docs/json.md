@@ -337,7 +337,7 @@ Each of `runtimes` has a `name`, `jit` and `ruby` too, and the following:
 | Key | What it is |
 |---|---|
 | `seconds` | How long comparing it with the first took. |
-| `geometric_mean` | The geometric mean of its ratios, over the benchmarks timed on every runtime compared, or `null` where there are none. |
+| `geometric_mean` | The geometric mean of its ratios, over the benchmarks timed on every runtime compared (but for one that timed none, whose own is `null`), or `null` where there are none. |
 | `not_defined` | The benchmarks not compared, as only one of the two defines them: a list of names for each runtime that doesn't, by its name. |
 | `not_loaded` | The files of benchmarks that couldn't load, and why (`{path: error}`), for each of the two, by its name. |
 | `compared`, `of` | How many benchmarks were timed on both, of how many that either defines. |

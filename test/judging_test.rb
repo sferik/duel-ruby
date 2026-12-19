@@ -17,6 +17,7 @@ class JudgingTest < DuelTest
     assert_same measured, judging.metrics({"name" => "a", "meta" => {}}, measured)
     assert_same true, judging.new_on_baseline?({"name" => "a", "meta" => {}})
     assert_same false, judging.tries_each?
+    assert_same true, judging.counts?
     assert_predicate judging, :frozen?
     assert_instance_of Duel::Judging, judging
   end

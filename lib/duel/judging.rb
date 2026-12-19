@@ -32,6 +32,10 @@ module Duel
     # broken.
     def tries_each? = false
 
+    # Whether what a benchmark is judged on besides its timings is
+    # measured: its counts (allocations, say) and its peak memory.
+    def counts? = true
+
     # `duel`'s judging.
     DUEL = new.freeze
   end

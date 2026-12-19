@@ -2,6 +2,12 @@ module Duel
   # What the runner and a worker say to each other, marshaled.
   # @api private
   module Message
+    # What +error+ is, and what it says.
+    def self.why: (Exception error) -> String
+
+    # +string+ in UTF-8, with a mark in place of each byte that can't be.
+    def self.text: (String string) -> String
+
     # Sends +message+ over +io+.
     def self.write: (IO io, untyped message) -> Integer
 

@@ -97,8 +97,14 @@ module Duel
     # duel/passed/main, or for a project in a subdirectory of its
     # repository, with its path (duel/passed-gems-parser/main), so each
     # branch, and each of a monorepo's projects, has its own. (As
-    # Init#passed_branch names them, which the workflow is given.)
-    def passed_branch = "#{prefix.empty? ? "duel/passed" : "duel/passed-#{prefix.tr("/", "-")}"}/#{@settings.pushed}"
+    # Init#passed_branch names them, which the workflow is given.) And
+    # each runtime (Settings#runtime) has its own, duel/passed.zjit/main,
+    # as a commit that passed on one may have been slower on another.
+    def passed_branch
+      project = "-#{prefix.tr("/", "-")}" unless prefix.empty?
+      runtime = @settings.runtime&.then { |its| ".#{its.name.gsub(/[^\w-]+/, "-")}" }
+      "duel/passed#{project}#{runtime}/#{@settings.pushed}"
+    end
 
     # The last commit Duel passed in a push, as checked out from GitHub
     # (#passed_branch, on origin): the one that the commit there names,

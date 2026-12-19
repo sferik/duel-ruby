@@ -28,11 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Benchmarks run on [ZRuby](https://github.com/tenderlove/zruby), outside
   the bundle.
 - The JSON report's `settings` have the run's `runtime`.
+- With `c.push_base = :last_passed`, each runtime has a branch of its own
+  that marks the last commit it passed (`duel/passed.zjit/main`), so a
+  commit that passed on one can't hide a regression on another.
 - A plugin's tests can have a fake worker's benchmark defined on one
   version alone (`workers.benchmark(name, only: "candidate")`).
 
 ### Changed
 
+- In the workflows that `duel init` writes, the Mark the commit passed job
+  waits only for another that moves the same branch, so one runtime's
+  doesn't cancel another's.
 - A `c.prepare` block may set a variable that its version's environment
   only unsets, such as `GEM_HOME` on another Ruby.
 - Duel stops, and names the file, when the baseline's worker loaded a
@@ -44,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An error whose message isn't valid UTF-8 no longer crashes Duel as it
+  writes its report. Each byte that can't be read is a `�` there.
 - Where the versions run on another Ruby than the one that runs Duel
   (`c.ruby`), the default warm-up, number of workers, number of
   benchmarks at once and timeout are those of the versions' Rubies, and

@@ -29,8 +29,9 @@ module Duel
       # another.)
       @results = compared.map { |_, results| results.to_h { |result| [result.name, result] } }
       # (Those timed on every runtime: means of different benchmarks
-      # couldn't be compared.)
-      @timed = @results.map { |results| results.select { |_, result| result.timed.key?("cpu") }.keys }.reduce(:&)
+      # couldn't be compared. But one that timed none has no mean, so it
+      # takes none from the others.)
+      @timed = @results.map { |results| results.select { |_, result| result.timed.key?("cpu") }.keys }.reject(&:empty?).reduce(:&) || []
     end
 
     # A table, a column for each runtime, where there's more than one to
@@ -74,7 +75,8 @@ module Duel
 
     def names = @compared.map { |comparison, _| comparison.candidate.name }
 
-    # Each runtime's geometric mean, of the benchmarks timed on every one.
+    # Each runtime's geometric mean, of the benchmarks timed on every one
+    # (that timed any), or nil.
     def means = @results.map { |results| RuntimeComparison.mean(results.slice(*@timed).values) }
 
     # What each runtime's benchmarks left out, and its errors, a line each.

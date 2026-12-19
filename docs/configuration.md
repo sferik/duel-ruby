@@ -187,7 +187,7 @@ pass. `c.push_base` chooses what a push is compared with:
 | Value | What the workflow compares a push with |
 |---|---|
 | `:before` | The commit before the push. This is the default. |
-| `:last_passed` | The last commit that Duel passed, which a branch marks: `duel/passed/main` for `main`. |
+| `:last_passed` | The last commit that Duel passed, which a branch marks: `duel/passed/main` for `main`. [Each runtime](runtimes.md#catch-a-regression-on-a-runtime) has its own. |
 
 ```ruby
 Duel.configure do |c|

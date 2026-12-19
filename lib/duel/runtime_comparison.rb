@@ -21,6 +21,10 @@ module Duel
       def new_on_baseline?(_benchmark) = false
 
       def tries_each? = true
+
+      # (Nor are they reported, and peak memory takes fresh workers, which
+      # could fail a benchmark that runs.)
+      def counts? = false
     end
 
     # A comparison's judging.
@@ -171,7 +175,8 @@ module Duel
     def line(result)
       timed = result.timed["cpu"]
       return format("  %-*s can't run on %s", width, result.name, runtime(result).name) if result.unable
-      return super if timed.nil?
+      return super if result.error
+      return format("  %-*s not timed", width, result.name) unless timed
 
       low, high = timed.fetch("interval")
       format("  %-*s %5.1fs n=%-6d cpu %.3f [%.3f, %.3f] %s", width, result.name, result.seconds, result.n, timed.fetch("median"), low, high,
