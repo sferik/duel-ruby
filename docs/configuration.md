@@ -227,6 +227,12 @@ number in its range fails the run, as its option does. A measure's own
 limit (`c.measure("cpu", limit: 1.1)`: see [Metric settings](#metric-settings))
 is that measure's, whatever `c.limit` says.
 
+The defaults that differ on JRuby are the same on TruffleRuby, and
+depend on the Rubies that the versions run on, not the one that runs
+Duel (see [Run each version on its own Ruby](#run-each-version-on-its-own-ruby)).
+Where either version runs on JRuby or TruffleRuby, both get its
+defaults.
+
 A higher `c.confidence` fails less code that isn't slower, but takes
 more samples to fail code that is, and more workers to judge each
 benchmark over the workers: 5 of each version at 0.99, 6 at 0.995, and 7

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "etc"
 require "fileutils"
 require "rbconfig"
 require_relative "../duel"
@@ -12,13 +13,45 @@ require_relative "result"
 require_relative "rubies"
 
 module Duel
+  # What a run does by default for workers on one kind of Ruby: how long
+  # they warm up at most (+warm+: see JIT_WARM), how many of each version
+  # (+processes+: see PROCESSES), the CPUs for each lane of them
+  # (+cpus_per_lane+: see CPUS_PER_LANE), and the seconds each may take to
+  # answer (+timeout+: see TIMEOUT).
+  # @api private
+  EngineDefaults = Struct.new(:warm, :processes, :cpus_per_lane, :timeout)
+
+  class EngineDefaults
+    # CRuby's, and any other Ruby's that isn't a JVM.
+    NATIVE = new(0.0, 12, 2, 60.0).freeze
+
+    # JRuby's and TruffleRuby's.
+    JVM = new(60.0, 8, 4, 300.0).freeze
+
+    # The engines (RUBY_ENGINE) that are JVMs.
+    JVMS = %w[jruby truffleruby].freeze
+
+    # The defaults of a run whose workers are on +engines+: a JVM's where
+    # any is one, as both versions' workers are as many, run at once, and
+    # warm up for as long.
+    def self.for(*engines) = engines.intersect?(JVMS) ? JVM : NATIVE
+
+    # The benchmarks measured at once: a lane for every cpus_per_lane of
+    # +cpus+, and one at least.
+    def jobs(cpus = Etc.nprocessors) = [cpus / cpus_per_lane, 1].max
+  end
+
+  # (The constants below are the defaults on the runner's own Ruby, as
+  # --help says them. A run whose versions are on others takes theirs:
+  # see Runner#prepare.)
+
   # The most seconds each benchmark runs before it's measured, unless
   # --warm says: until each worker is steady (see Lane#steady), as long
   # as that takes. JRuby's and TruffleRuby's JITs keep compiling for
   # seconds, and some code is still several times faster at 5 than it
   # was, so they get up to a minute.
   # @api private
-  JIT_WARM = {"jruby" => 60.0, "truffleruby" => 60.0}.fetch(RUBY_ENGINE, 0.0)
+  JIT_WARM = EngineDefaults.for(RUBY_ENGINE).warm
 
   # The most seconds each benchmark runs before it's measured where a
   # worker has one of CRuby's JITs on, YJIT or ZJIT (an app may turn one
@@ -45,7 +78,7 @@ module Duel
   # more, as it narrows with each. JRuby's and TruffleRuby's are JVMs,
   # slow to start and big (some 500 MB), so they get fewer.
   # @api private
-  PROCESSES = {"jruby" => 8, "truffleruby" => 8}.fetch(RUBY_ENGINE, 12)
+  PROCESSES = EngineDefaults.for(RUBY_ENGINE).processes
 
   # The CPUs for each lane of workers, by default (see CLI#parse): half
   # the CPUs make lanes, so that each lane's pair of workers has a CPU of
@@ -53,14 +86,14 @@ module Duel
   # and each of their workers is a big JVM, so they get a lane for every
   # four: more lanes are no faster there, and take more memory.
   # @api private
-  CPUS_PER_LANE = {"jruby" => 4, "truffleruby" => 4}.fetch(RUBY_ENGINE, 2)
+  CPUS_PER_LANE = EngineDefaults.for(RUBY_ENGINE).cpus_per_lane
 
   # The seconds a worker may take to load, or to answer a request, by
   # default (see Settings#timeout). JRuby's and TruffleRuby's JVMs take a
   # while to start, and with -Xbatch (see Rubies::JRUBY_WORKER), they
   # compile as they load too: 16 at once can take over a minute.
   # @api private
-  TIMEOUT = {"jruby" => 300.0, "truffleruby" => 300.0}.fetch(RUBY_ENGINE, 60.0)
+  TIMEOUT = EngineDefaults.for(RUBY_ENGINE).timeout
 
   # The seconds a run measures for, at most, by default (see
   # Settings#time_limit and Runner#out_of_time?): two hours, as on JRuby,
@@ -72,13 +105,15 @@ module Duel
   # @api private
   # Of +jobs+ and +processes+, +fit+ names those Duel may lower to fit
   # the memory available (see Runner#fit): the defaults, but not what
-  # an option set. +confirm_gap+ is Runner::CONFIRM_GAP, but in Duel's
+  # an option set. +by_engine+ names those of +jobs+, +processes+ and
+  # +timeout+ that nothing set, so that they're to be the defaults of the
+  # Rubies the versions run on (see EngineDefaults). +confirm_gap+ is Runner::CONFIRM_GAP, but in Duel's
   # own tests, which needn't wait.
   Settings = Struct.new(:base, :base_dir, :candidate_dir, :filter, :jobs, :processes, :limit, :confidence, :warm, :force,
-    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit, :confirm_gap) do
+    :config_path, :timeout, :ruby, :pushed, :target, :time_limit, :accepted, :repository, :fit, :confirm_gap, :by_engine) do
     # @type self: singleton(Settings)
     def self.defaults = new(filter: //, jobs: 1, processes: PROCESSES, limit: 1.02, confidence: 0.99, warm: nil, force: false,
-      timeout: TIMEOUT, time_limit: TIME_LIMIT, fit: [], confirm_gap: Runner::CONFIRM_GAP)
+      timeout: TIMEOUT, time_limit: TIME_LIMIT, fit: [], confirm_gap: Runner::CONFIRM_GAP, by_engine: [])
   end
 
   # One version as a run has it (see Runner#prepare), +name+d "baseline"
@@ -330,7 +365,8 @@ module Duel
 
     # Each side (see #sides), prepared once for the run, before any of
     # its workers start: its Ruby found (its own, or Config#ruby, or
-    # --ruby), and its Config#prepare(:version) blocks run, each given a
+    # --ruby), and, once both are (see #default_by_engine), its
+    # Config#prepare(:version) blocks run, each given a
     # Resource (named for the side) whose processes stop when the run
     # ends. Its workers are told the kind of run (#mode) and their side
     # (see Duel.mode and Duel.side).
@@ -339,19 +375,30 @@ module Duel
       given = sides
       raise Error, "a run's sides are #{Side::LABELS.keys.join(" and ")}, not #{given.keys.join(", ")}" unless given.keys.sort == Side::LABELS.keys
 
-      given.to_h do |name, side|
+      given.each do |name, side|
         raise Error, "the #{name} side is named #{side.name.inspect}" unless side.name == name
 
         side.ruby = Rubies.find(side.ruby || choice, side.root, side.name)
         side.env = Rubies.environment(side.ruby).merge(side.env.to_h)
         side.engine = Rubies.engine(side.ruby)
         check_gc(side)
+      end
+      default_by_engine(given)
+      given.each_value do |side|
         side.env = Resource.prepare(@config.prepares.fetch(:version), File.join(@dir, side.label), side.label, side.root,
           env: side.env, ruby: side.ruby, timeout: @settings.timeout, cache: @config.cache, so_far: true) { |resource| @prepared << resource }
         check_gc(side)
         side.env = side.env.merge(MODE => mode.to_s, SIDE => side.label)
-        [name, side]
       end
+    end
+
+    # Sets the settings that nothing else did (Settings#by_engine) to the
+    # defaults of the Rubies +sides+ run on, whichever Ruby the runner's
+    # is: a JRuby's workers need a JRuby's timeout under a runner on CRuby
+    # too.
+    def default_by_engine(sides)
+      defaults = EngineDefaults.for(*sides.each_value.map(&:engine))
+      @settings.by_engine.each { |name| @settings[name] = defaults.public_send(name) }
     end
 
     # Fails where Config#gc turns the collector off and +side+'s Ruby

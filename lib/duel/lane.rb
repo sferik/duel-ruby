@@ -91,7 +91,8 @@ module Duel
       @bases = started.first(processes)
       @candidates = started.drop(processes)
       @profiler = @candidates.first.profiler
-      @warm = settings.warm || (started.any?(&:jit) ? CRUBY_JIT_WARM : JIT_WARM)
+      # (One version may be on JRuby, and the other on a CRuby with a JIT on.)
+      @warm = settings.warm || [EngineDefaults.for(*sides.each_value.map(&:engine)).warm, (CRUBY_JIT_WARM if started.any?(&:jit))].compact.max
       check_builds
       opened = true
     ensure
@@ -449,7 +450,8 @@ module Duel
     # Every worker runs the benchmark a few times, and then, all at once
     # (none of it is measured, so they needn't take turns), for the
     # seconds --warm says (Settings#warm), or else until it's steady (see
-    # #steady), for JIT_WARM's or CRUBY_JIT_WARM's seconds at most. Not
+    # #steady), for the versions' Rubies' seconds at most (see
+    # EngineDefaults), or CRUBY_JIT_WARM's. Not
     # past the deadline (see #initialize): it ends there, with TimeUp.
     def warm(name, n)
       warm_until = [monotonic + @warm, @deadline].min

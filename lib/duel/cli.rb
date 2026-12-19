@@ -189,6 +189,7 @@ module Duel
       settings = Settings.defaults
       settings.jobs = [Etc.nprocessors / CPUS_PER_LANE, 1].max
       settings.fit = %i[jobs processes]
+      settings.by_engine = %i[jobs processes timeout]
       rest = parser(settings).parse(env_options + @argv)
       raise OptionParser::NeedlessArgument, rest.first unless rest.empty?
 
@@ -688,10 +689,11 @@ module Duel
     end
 
     # Sets +settings+' +name+d setting to +value+: a number of processes,
-    # that many, not as many as fit in memory.
+    # that many, not as many as fit in memory, nor a Ruby's default.
     def set(settings, name, value)
       settings[name] = value
       settings.fit -= [name]
+      settings.by_engine -= [name]
     end
 
     # What --help says first: `duel`'s usage, or the command's.

@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Where the versions run on another Ruby than the one that runs Duel
+  (`c.ruby`), the default warm-up, number of workers, number of
+  benchmarks at once and timeout are those of the versions' Rubies, and
+  JRuby's or TruffleRuby's where either version runs on one. They were
+  the runner's Ruby's, so a version on JRuby under a runner on CRuby was
+  measured before its JIT had warmed up, and got a minute to start, not
+  five.
 - The docs and the workflows that `duel init` writes say to accept a
   regression with `git push --force origin main:duel/passed/main`. They
   left out `--force`, which a branch that Duel marked passed on GitHub

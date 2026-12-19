@@ -1233,8 +1233,9 @@ class LaneTest < DuelTest
 
   # Without --warm, a lane where a worker has YJIT or ZJIT on (an app
   # turned it on, say, or only the candidate did, upgraded) warms up for
-  # as long as CRUBY_JIT_WARM says at most, and else as JIT_WARM does
-  # (nothing on CRuby, 5 seconds on JRuby). --warm says otherwise.
+  # as long as CRUBY_JIT_WARM says at most, and else as the versions'
+  # Rubies do (nothing on CRuby, a minute on JRuby), whichever the
+  # runner's is. --warm says otherwise.
   def test_warming_up_with_a_jit
     with_fake_workers do |workers|
       workers.benchmark("b")
@@ -1245,7 +1246,7 @@ class LaneTest < DuelTest
         l&.stop
       end
 
-      assert_equal Duel::JIT_WARM, warm.call(nil)
+      assert_in_delta 0.0, warm.call(nil)
       workers.jit = "yjit"
 
       assert_equal Duel::CRUBY_JIT_WARM, warm.call(nil)
@@ -1260,6 +1261,27 @@ class LaneTest < DuelTest
       assert_in_delta 0.0, warm.call(0.0)
     end
     assert_in_delta 10.0, Duel::CRUBY_JIT_WARM
+  end
+
+  # One version on JRuby warms up both for as long as JRuby takes, even
+  # where the other's CRuby has a JIT on.
+  def test_warming_up_with_one_version_on_jruby
+    with_fake_workers do |workers|
+      workers.benchmark("b")
+      %w[baseline candidate].each do |jruby|
+        run = settings(warm: nil)
+        on = sides(run)
+        on.fetch(jruby).engine = "jruby"
+        [nil, {"baseline" => "yjit"}].each do |jit|
+          workers.jit = jit
+          l = Duel::Lane.new(config, run, on, processes: 1)
+
+          assert_in_delta 60.0, l.instance_variable_get(:@warm), 0.001, "the #{jruby} on JRuby"
+        ensure
+          l&.stop
+        end
+      end
+    end
   end
 
   # Without --warm, each worker warms up until the median of its samples

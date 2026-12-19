@@ -7,6 +7,32 @@ module Duel
     def print: (*_ToS objects) -> void
   end
 
+  # What a run does by default for workers on one kind of Ruby.
+  # @api private
+  class EngineDefaults < Struct[Integer | Float]
+    attr_accessor warm: Float
+    attr_accessor processes: Integer
+    attr_accessor cpus_per_lane: Integer
+    attr_accessor timeout: Float
+
+    # CRuby's, and any other Ruby's that isn't a JVM.
+    NATIVE: EngineDefaults
+
+    # JRuby's and TruffleRuby's.
+    JVM: EngineDefaults
+
+    # The engines that are JVMs.
+    JVMS: Array[String]
+
+    def self.new: (Float warm, Integer processes, Integer cpus_per_lane, Float timeout) -> instance
+
+    # The defaults of a run whose workers are on +engines+.
+    def self.for: (*String engines) -> EngineDefaults
+
+    # The benchmarks measured at once, on +cpus+.
+    def jobs: (?Integer cpus) -> Integer
+  end
+
   # Seconds each benchmark runs before it's measured, unless --warm says.
   # @api private
   JIT_WARM: Float
@@ -79,15 +105,18 @@ module Duel
     # The fewest seconds between measurements of a suspect: CONFIRM_GAP,
     # but in Duel's own tests.
     attr_accessor confirm_gap: Float
+    # Of jobs, processes and timeout, those nothing set: the defaults of
+    # the Rubies the versions run on (see EngineDefaults).
+    attr_accessor by_engine: Array[Symbol]
 
     def self.new: (?String? base, ?String? base_dir, ?String? candidate_dir, ?Regexp filter, ?Integer jobs,
                    ?Integer processes, ?Float limit, ?Float confidence, ?Float? warm, ?bool force, ?String? config_path,
                    ?Float timeout, ?Config::ruby ruby, ?String? pushed,
-                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit, ?Float confirm_gap) -> instance
+                   ?String? target, ?Float time_limit, ?String? accepted, ?String? repository, ?Array[:jobs | :processes] fit, ?Float confirm_gap, ?Array[Symbol] by_engine) -> instance
                 | (?base: String?, ?base_dir: String?, ?candidate_dir: String?, ?filter: Regexp, ?jobs: Integer,
                    ?processes: Integer, ?limit: Float, ?confidence: Float, ?warm: Float?, ?force: bool,
                    ?config_path: String?, ?timeout: Float, ?ruby: Config::ruby, ?pushed: String?,
-                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes], ?confirm_gap: Float) -> instance
+                   ?target: String?, ?time_limit: Float, ?accepted: String?, ?repository: String?, ?fit: Array[:jobs | :processes], ?confirm_gap: Float, ?by_engine: Array[Symbol]) -> instance
 
     def self.defaults: () -> Settings
   end
@@ -235,6 +264,10 @@ module Duel
     # What each side of the run measures, by name: its tree, and its own
     # Ruby and more of its environment, where it gives them.
     def sides: () -> Hash[String, Side]
+
+    # Sets the settings that nothing else did to the defaults of the
+    # Rubies the sides run on.
+    def default_by_engine: (Hash[String, Side] sides) -> void
 
     # The kind of run it is, whose files its workers load.
     def mode: () -> Symbol

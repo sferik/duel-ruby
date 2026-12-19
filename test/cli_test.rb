@@ -403,6 +403,8 @@ class CLITest < DuelTest
       [s.base, s.base_dir, s.candidate_dir, s.filter, s.jobs, s.limit, s.confidence, s.force, s.config_path, s.timeout, s.time_limit]
     assert_equal({"jruby" => 8, "truffleruby" => 8}.fetch(RUBY_ENGINE, 12), s.processes, "fewer of a JVM's")
     assert_equal({"jruby" => 300.0, "truffleruby" => 300.0}.fetch(RUBY_ENGINE, 60.0), s.timeout, "longer for a JVM to start")
+    assert_equal %i[jobs processes timeout], s.by_engine, "the versions' Rubies' may differ"
+    assert_equal %i[jobs], Dir.chdir(tmpdir) { cli("--processes", "8", "--timeout", "9").parse.by_engine }, "not what's given"
   end
 
   def test_finds_dot_duel_rb

@@ -660,6 +660,47 @@ class RunnerTest < DuelTest
     assert_equal %w[jruby jruby], runner.send(:prepare).values.map(&:engine)
   end
 
+  # What nothing set is the default of the Rubies the versions run on: a
+  # JVM's where either is one, and CRuby's where neither is, whatever the
+  # runner's own is. What was set stays.
+  def test_defaults_by_the_versions_engines
+    prepared = lambda do |engines, **set|
+      run = settings(jobs: 100, processes: 100, timeout: 100.0, by_engine: %i[jobs processes timeout], **set)
+      runner = Duel::Runner.new(Duel::Config.new(candidate), run, "base", out: StringIO.new)
+      runner.instance_variable_set(:@dir, tmpdir)
+      stub(Etc, :nprocessors, -> { 16 }) { stub(Duel::Rubies, :engine, ->(_) { engines.shift }) { runner.send(:prepare) } }
+      [run.jobs, run.processes, run.timeout]
+    end
+
+    assert_equal [8, 12, 60.0], prepared.call(%w[ruby ruby])
+    assert_equal [8, 12, 60.0], prepared.call(%w[ruby zruby]), "no JVM"
+    assert_equal [4, 8, 300.0], prepared.call(%w[ruby jruby])
+    assert_equal [4, 8, 300.0], prepared.call(%w[truffleruby ruby])
+    assert_equal [4, 100, 100.0], prepared.call(%w[ruby jruby], by_engine: %i[jobs]), "those set stay"
+  end
+
+  # A version's prepares get the timeout of both versions' Rubies, as
+  # they're found before any runs.
+  def test_the_engines_defaults_before_the_prepares
+    config = Duel::Config.new(candidate)
+    timeouts = []
+    run = settings(timeout: 1.0, by_engine: %i[timeout])
+    config.prepare(:version) { (timeouts << run.timeout) && {} }
+    runner = Duel::Runner.new(config, run, "base", out: StringIO.new)
+    runner.instance_variable_set(:@dir, tmpdir)
+    engines = %w[ruby jruby]
+    stub(Duel::Rubies, :engine, ->(_) { engines.shift }) { runner.send(:prepare) }
+
+    assert_equal [300.0, 300.0], timeouts
+  end
+
+  def test_engine_defaults
+    assert_equal [0.0, 12, 2, 60.0], Duel::EngineDefaults.for("ruby").to_a
+    assert_equal [60.0, 8, 4, 300.0], Duel::EngineDefaults.for("ruby", "jruby").to_a
+    assert_equal [1, 1, 2], [1, 2, 5].map { |cpus| Duel::EngineDefaults::NATIVE.jobs(cpus) }, "one at least"
+    assert_empty Duel::Settings.defaults.by_engine
+  end
+
   # A collector turned off (c.gc = :off) fails on TruffleRuby, whose
   # collector can't be, before any worker starts: on JRuby, it's Epsilon.
   def test_no_collector_on_truffleruby
