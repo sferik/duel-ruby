@@ -402,7 +402,7 @@ class ProcessSampleTest < DuelTest
       assert_raises(Duel::Failed) { runs.run(ruby("sleep")) }
     end
 
-    assert_match(/didn't end within 0.5s \(killed\)\z/, error.message)
+    assert_equal "head-1: #{ruby("sleep").join(" ")} didn't end within 0.5s (killed)", error.message
     refute alive?(started.fetch(0)), "killed, and waited for"
   end
 
@@ -612,7 +612,8 @@ class ProcessSampleTest < DuelTest
     ran = noting { Duel::ProcessSample.once(ruby(write), env, tmpdir, @log, reported: true, windows: false) }
 
     assert_equal({"cpu" => 123, "peak" => nil, "failed" => nil}, ran, "in base 10, the space around it left out")
-    assert_equal env.merge("DUEL_CPU_FILE" => report), @spawned.first[1].first, "with its environment"
+    # (JRuby on Windows unsets the others one by one: see Spawn.)
+    assert_equal env.merge("DUEL_CPU_FILE" => report), @spawned.first[1].first.compact, "with its environment"
     plain = noting { Duel::ProcessSample.once(ruby("p ENV.key?('DUEL_CPU_FILE')"), env, tmpdir, @log, windows: false) }
 
     assert_nil plain.fetch("failed")
