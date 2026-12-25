@@ -85,7 +85,8 @@ class GeneratorTest < PluginTest
     status, out = checked
 
     assert_nil status
-    assert_equal [%w[identical .github/workflows/perf.yml], %w[identical .github/workflows/perf-comment.yml]], out.lines.map(&:split)
+    assert_equal [%w[identical .github/workflows/perf.yml], %w[identical .github/workflows/perf-comment.yml],
+      %w[identical .github/workflows/perf-label.yml]], out.lines.map(&:split)
     assert_equal before, files.call, "nothing written"
     File.write(File.join(@dir, ".github/workflows/perf.yml"), read(".github/workflows/perf.yml").sub("name: Perf\n", "name: Mine\n"))
 
@@ -106,6 +107,7 @@ class GeneratorTest < PluginTest
       on:
       pull_request:
       missing  .github/workflows/perf-comment.yml
+      identical  .github/workflows/perf-label.yml
     OUT
     assert_equal before, files.call, "nothing written: not .duel.rb, the Gemfile, or the workflows"
     assert_equal 1, checked("--badge").first, "with other options, other workflows"
@@ -174,17 +176,20 @@ class GeneratorTest < PluginTest
     assert_equal({"contents" => "read", "pull-requests" => "read"}, YAML.safe_load(workflow).fetch("permissions"))
     assert_equal({"fetch-depth" => 0, "persist-credentials" => false}, duel.fetch("steps").first.fetch("with"))
     assert_equal ["Keep the report", "duel-report"], [duel.fetch("steps").last.fetch("name"), duel.fetch("steps").last.dig("with", "name")]
-    assert_equal render_own("perf-comment.yml", working_directory: nil, marker: "duel", accept_label: "duel: accept"),
-      read(".github/workflows/perf-comment.yml"), "Duel's own"
+    assert_equal render_own("perf-comment.yml", working_directory: nil, marker: "duel", accept_label: "duel: accept",
+      label_workflow: "Perf label", label_workflow_name: "'Perf label'"), read(".github/workflows/perf-comment.yml"), "Duel's own"
+    assert_equal render_own("perf-label.yml", working_directory: nil, accept_label: "duel: accept"), read(".github/workflows/perf-label.yml"), "Duel's own"
   end
 
   # And without a label that accepts a regression, as Duel's own is.
   def test_the_comment_workflow_without_a_label
     generate
+    File.delete(File.join(@dir, ".github/workflows/perf-label.yml"))
     regenerate(config: "Duel.configure { |c| c.accept_label = nil }\n")
 
     assert_equal render_own("perf-comment.yml", working_directory: nil, marker: "duel", accept_label: nil),
       read(".github/workflows/perf-comment.yml"), "Duel's own"
+    refute_path_exists File.join(@dir, ".github/workflows/perf-label.yml")
   end
 
   # Whether it comments is Duel's to say, from .duel.rb: the Comment on

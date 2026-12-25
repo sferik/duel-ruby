@@ -9,26 +9,22 @@ name: Perf comment<%= " (#{working_directory})" if working_directory %>
 #
 # And when the label that accepts a regression (c.accept_label in
 # .duel.rb) is added to a pull request, or taken off, it runs the Duel
-# job again.
+# job again, once the Perf label workflow has run.
 <% end -%>
 #
 # (The workflow must be on the default branch before it runs at all.)
 on:
   workflow_run:
-    workflows: ["Perf<%= " (#{working_directory})" if working_directory %>"]
+    workflows: ["Perf<%= " (#{working_directory})" if working_directory %>"<%= ", \"#{label_workflow}\"" if accept_label %>]
     types: [completed]
-<% if accept_label -%>
-  pull_request_target:
-    types: [labeled, unlabeled]
-<% end -%>
 
 <% if accept_label -%>
 # Each Perf run's report has a run of its own, which nothing cancels, and
-# a pull request's label changes run in turn. (The group's -caller keeps
-# it apart from any of the workflow it calls, where github.workflow is
-# this one's name too.)
+# a commit's label changes run in turn. (The group's -caller keeps it
+# apart from any of the workflow it calls, where github.workflow is this
+# one's name too.)
 concurrency:
-  group: ${{ github.workflow }}-caller-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  group: ${{ github.workflow }}-caller-${{ github.event.workflow_run.name == '<%= label_workflow %>' && github.event.workflow_run.head_sha || github.event.workflow_run.id }}
 <% else -%>
 # Each Perf run's report has a run of its own, which nothing cancels.
 # (The group's -caller keeps it apart from any of the workflow it calls,
@@ -49,7 +45,7 @@ jobs:
 <% else -%>
       actions: read # to get the report from the Perf run
 <% end -%>
-      pull-requests: write # to comment on the pull request with the report
+      pull-requests: write # to comment on the pull request with the report<%= ", and read its labels" if accept_label %>
 <% unless comment_inputs.empty? -%>
     with:
 <% comment_inputs.each do |name, value| -%>

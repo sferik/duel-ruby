@@ -85,14 +85,17 @@ module Duel
 
       # The workflows' templates, by where they're written: perf.yml, and
       # perf-comment.yml, which comments on a pull request with the
-      # report, or, for an app in a subdirectory, perf-<its path>.yml
-      # (perf-apps-blog.yml) and perf-<its path>-comment.yml, so that each
-      # of a monorepo's apps can have its own.
+      # report, and perf-label.yml, which runs for the label that accepts a
+      # regression, where there's one, or, for an app in a subdirectory,
+      # perf-<its path>.yml (perf-apps-blog.yml), perf-<its path>-comment.yml
+      # and perf-<its path>-label.yml, so that each of a monorepo's apps can
+      # have its own.
       def workflows
         dir = working_directory
         name = dir ? "perf-#{dir.tr("/", "-")}" : "perf"
         github = File.join(repository, ".github", "workflows")
-        {"perf.yml.tt" => File.join(github, "#{name}.yml"), "perf-comment.yml.tt" => File.join(github, "#{name}-comment.yml")}
+        {"perf.yml.tt" => File.join(github, "#{name}.yml"), "perf-comment.yml.tt" => File.join(github, "#{name}-comment.yml"),
+         "perf-label.yml.tt" => (File.join(github, "#{name}-label.yml") if accept_label)}.compact
       end
 
       # Whether the workflow at +path+ is what the template +source+ makes,
@@ -134,6 +137,10 @@ module Duel
       # The label that accepts a regression, for the workflows, as for
       # `duel init` (see Duel::Init#accept_label).
       def accept_label = (settings || ::Duel::Config.new).accept_label
+
+      # The name of the workflow that runs for that label, as for
+      # `duel init` (see Duel::Init#label_workflow).
+      def label_workflow = "Perf label#{" (#{working_directory})" if working_directory}"
 
       # Whether the workflow keeps a badge for the README (--badge), as for
       # `duel init` (see Duel::Init#badge?).

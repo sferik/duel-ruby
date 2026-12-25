@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The label that accepts a regression runs the Duel job again, as in
+  Duel's own workflows: `bin/rails generate duel:install` writes a third
+  workflow, `.github/workflows/perf-label.yml`, for it, as GitHub blocks
+  `pull_request_target` by default in public repositories. Run it with
+  `--check` to see what to change in
+  `.github/workflows/perf-comment.yml`.
+
 ## [0.5.0] - 2026-12-22
 
 ### Changed

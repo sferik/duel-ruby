@@ -18,10 +18,11 @@ at the API.
    `bundle install`. Then, unless the project is a Rails app (see step
    4), run `bundle exec duel init --badge` (or, if the project's README
    shows no badges, without `--badge`: see step 7), and read what it
-   wrote: `.duel.rb`, an example benchmark in `duel/`, two GitHub
-   Actions workflows (`.github/workflows/perf.yml`, and
-   `perf-comment.yml`, which comments on pull requests), Duel's Rake
-   task, if there's a Rakefile, and `gem "stackprof", platforms: :mri`
+   wrote: `.duel.rb`, an example benchmark in `duel/`, three
+   GitHub Actions workflows (`.github/workflows/perf.yml`,
+   `perf-comment.yml`, which comments on pull requests, and
+   `perf-label.yml`, which runs for the label that accepts a
+   regression), Duel's Rake task, if there's a Rakefile, and `gem "stackprof", platforms: :mri`
    in the Gemfile, for profiles of regressions. It lists what it did and
    what's next: run `bundle install` again for StackProf.
 
@@ -208,6 +209,9 @@ at the API.
      `.duel.rb` chooses when, and Duel also adds the report to the
      job's summary). It runs none of the pull request's code. Keep it as
      it is.
+   - `.github/workflows/perf-label.yml` runs when the label that accepts
+     a regression is added to a pull request or taken off, so that
+     `perf-comment.yml` runs the Duel job again. Keep it as it is.
    - The `push` job's comment on a pushed commit, and its
      `duel/passed/` branch that marks the last commit Duel passed, run
      only where `.duel.rb` sets `c.fail_on = :pull_requests` or

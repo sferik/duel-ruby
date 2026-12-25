@@ -107,6 +107,7 @@ class InitTest < DuelTest
         create    duel/my_gem_duel.rb
         create    .github/workflows/perf.yml
         create    .github/workflows/perf-comment.yml
+        create    .github/workflows/perf-label.yml
         append    Gemfile (gem "stackprof", platforms: :mri)
 
       Next:
@@ -193,11 +194,12 @@ class InitTest < DuelTest
     write(".duel.rb", %(Duel.configure { |c| c.accept_label = "perf: accept" }\n))
     whole.run
 
-    assert_includes read(".github/workflows/perf-comment.yml"), "github.event.label.name == 'perf: accept'"
+    assert_includes read(".github/workflows/perf-label.yml"), "github.event.label.name == 'perf: accept'"
+    assert_includes read(".github/workflows/perf-comment.yml"), "LABEL: 'perf: accept'\n"
     write(".duel.rb", %(Duel.configure { |c| c.accept_label = "perf: accept" }\n))
     whole("--force").run
 
-    assert_includes read(".github/workflows/perf-comment.yml"), "github.event.label.name == 'duel: accept'"
+    assert_includes read(".github/workflows/perf-label.yml"), "github.event.label.name == 'duel: accept'"
   end
 
   # A project whose configuration is in .config/ keeps it there: a
@@ -211,7 +213,8 @@ class InitTest < DuelTest
     refute_path_exists File.join(root, ".duel.rb")
     assert_includes @out.string, "skip      .config/duel.rb (it exists: --force to overwrite)\n"
     assert_includes @out.string, "(c.comment in .config/duel.rb says when)"
-    assert_includes read(".github/workflows/perf-comment.yml"), "github.event.label.name == 'perf: accept'"
+    assert_includes read(".github/workflows/perf-label.yml"), "github.event.label.name == 'perf: accept'"
+    assert_includes read(".github/workflows/perf-comment.yml"), "LABEL: 'perf: accept'\n"
     write(".config/duel.rb", %(Duel.configure { |c| c.use :not_a_plugin }\n))
     whole.run
 
@@ -229,7 +232,7 @@ class InitTest < DuelTest
     write(".duel.rb", %(Duel.configure { |c| c.use :not_a_plugin }\n))
     whole.run
 
-    assert_includes read(".github/workflows/perf-comment.yml"), "github.event.label.name == 'duel: accept'", "Duel's label"
+    assert_includes read(".github/workflows/perf-label.yml"), "github.event.label.name == 'duel: accept'", "Duel's label"
     assert_equal "duel init: .duel.rb didn't load (Duel::Error: c.use :not_a_plugin: no duel/not_a_plugin to require: add the " \
       "duel-not_a_plugin gem to the Gemfile), so the workflows take Duel's defaults\n", @err.string
   end
@@ -287,10 +290,10 @@ class InitTest < DuelTest
     comment = workflow.dig("jobs", "comment")
     get, ruby, post = comment.fetch("steps")
 
-    assert_equal [{"workflows" => ["Perf"], "types" => ["completed"]}, {}], [workflow.dig(true, "workflow_run"), workflow.fetch("permissions")]
-    assert_equal({"group" => "${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.id }}", "cancel-in-progress" => false},
+    assert_equal [{"workflows" => ["Perf", "Perf label"], "types" => ["completed"]}, {}], [workflow.dig(true, "workflow_run"), workflow.fetch("permissions")]
+    assert_equal({"group" => "${{ github.workflow }}-${{ github.event.workflow_run.name == 'Perf label' && github.event.workflow_run.head_sha || github.event.workflow_run.id }}", "cancel-in-progress" => false},
       workflow.fetch("concurrency"), "a run for each Perf run's report, and the label's in turn")
-    assert_equal "${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}",
+    assert_equal "${{ github.event.workflow_run.name != 'Perf label' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}",
       comment.fetch("if")
     assert_equal({"actions" => "read", "pull-requests" => "write"}, comment.fetch("permissions"))
     assert_equal({"name" => "duel-report", "path" => "${{ runner.temp }}/report", "run-id" => "${{ github.event.workflow_run.id }}",
@@ -358,16 +361,19 @@ class InitTest < DuelTest
     comment = YAML.safe_load(read(".github/workflows/perf-comment.yml"))
 
     refute_includes perf, "ACCEPT_LABEL"
-    assert_equal %w[workflow_run], comment.fetch(true).keys
+    refute_path_exists File.join(root, ".github/workflows/perf-label.yml")
+    assert_equal ["Perf"], comment.dig(true, "workflow_run", "workflows")
     assert_equal %w[comment], comment.fetch("jobs").keys
+    assert_equal "${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}", comment.dig("jobs", "comment", "if")
     assert_equal({"group" => "${{ github.workflow }}-${{ github.event.workflow_run.id }}", "cancel-in-progress" => false}, comment.fetch("concurrency"))
   end
 
-  # Whether the comment workflow runs the Duel job again, and how, when
-  # the label is +action+ (labeled or unlabeled) on a pull request whose
-  # head's Perf run (7, or none with +run+ nil) ended as +conclusion+:
-  # the gh run rerun it asks for, or nil.
-  def again(action, conclusion, run: "7")
+  # Whether the comment workflow runs the Duel job again, and how, where
+  # the pull request has the label, or not (+accepted+, as gh prints it:
+  # "true", "false", or "" where no open pull request's head is the
+  # commit), and the commit's Perf run (7, or none with an empty +run+)
+  # ended as +conclusion+: the gh run rerun it asks for, or nil.
+  def again(accepted, conclusion, run: "7")
     gem
     whole.run
     job = YAML.safe_load(read(".github/workflows/perf-comment.yml")).dig("jobs", "again")
@@ -379,11 +385,13 @@ class InitTest < DuelTest
         "run watch") ;;
         "run view") echo "#{conclusion}" ;;
         "run rerun") echo "$*" > #{tmpdir}/rerun ;;
+        "api --method") echo "$*" > #{tmpdir}/pulls; echo "#{accepted}" ;;
       esac
     SH
     FileUtils.chmod(0o755, File.join(bin, "gh"))
     step = job.dig("steps", 0)
-    env = {"PATH" => [bin, ENV.fetch("PATH")].join(File::PATH_SEPARATOR), "HEAD_SHA" => "abc", "ACTION" => action}
+    env = {"PATH" => [bin, ENV.fetch("PATH")].join(File::PATH_SEPARATOR), "HEAD_SHA" => "abc", "HEAD_OWNER" => "me",
+           "HEAD_BRANCH" => "faster", "GH_REPO" => "us/gem"}
 
     assert shell(env, step.fetch("run"))
     rerun = File.join(tmpdir, "rerun")
@@ -392,25 +400,47 @@ class InitTest < DuelTest
 
   # Adding the label runs the Duel job again where it failed, and taking
   # it off does where it passed (maybe only for the label), as the job
-  # reads the labels as it runs. The comment workflow does it, as it runs
-  # none of the pull request's code: a pull request's own workflow can't
-  # run one again from a fork.
+  # reads the labels as it runs. The comment workflow does it, once the
+  # label workflow has run, as it runs none of the pull request's code: a
+  # pull request's own workflow can't run one again from a fork. It reads
+  # whether the pull request has the label, and takes nothing the label
+  # workflow, the pull request's own, says.
   def test_running_duel_again_for_the_label
     gem
     whole.run
     workflow = YAML.safe_load(read(".github/workflows/perf-comment.yml"))
     job = workflow.dig("jobs", "again")
 
-    assert_equal({"types" => %w[labeled unlabeled]}, workflow.dig(true, "pull_request_target"))
-    assert_equal "github.event_name == 'pull_request_target' && github.event.label.name == 'duel: accept'", job.fetch("if")
-    assert_equal({"actions" => "write"}, job.fetch("permissions"))
+    assert_equal({"workflow_run" => {"workflows" => ["Perf", "Perf label"], "types" => ["completed"]}}, workflow.fetch(true))
+    assert_equal "github.event.workflow_run.name == 'Perf label' && github.event.workflow_run.conclusion == 'success'", job.fetch("if")
+    assert_includes workflow.dig("jobs", "comment", "if"), "github.event.workflow_run.name != 'Perf label' && "
+    assert_equal({"actions" => "write", "pull-requests" => "read"}, job.fetch("permissions"))
+    assert_equal "duel: accept", job.dig("steps", 0, "env", "LABEL")
     refute(job.fetch("steps").any? { |step| step.key?("uses") }, "it checks nothing out")
-    assert_equal "run rerun 7 --failed", again("labeled", "failure")
+    assert_equal "run rerun 7 --failed", again("true", "failure")
     assert_includes File.read(File.join(tmpdir, "list")), %(--workflow Perf --event pull_request --commit abc --limit 1)
-    assert_nil again("labeled", "success")
-    assert_equal "run rerun 7", again("unlabeled", "success")
-    assert_nil again("unlabeled", "failure")
-    assert_nil again("labeled", "failure", run: ""), "no run yet"
+    assert_includes File.read(File.join(tmpdir, "pulls")), "repos/us/gem/pulls -f state=open -f head=me:faster "
+    assert_nil again("true", "success")
+    assert_equal "run rerun 7", again("false", "success")
+    assert_nil again("false", "failure")
+    assert_nil again("", "success"), "closed, or with a newer commit"
+    assert_nil again("true", "failure", run: ""), "no run yet"
+  end
+
+  # The label workflow runs for the label alone, and can do nothing: with
+  # no permission, it checks nothing out. (GitHub blocks
+  # pull_request_target by default in public repositories.)
+  def test_the_label_workflow
+    gem
+    whole.run
+    workflow = YAML.safe_load(read(".github/workflows/perf-label.yml"))
+    job = workflow.dig("jobs", "label")
+
+    assert_equal "Perf label", workflow.fetch("name")
+    assert_equal({"pull_request" => {"types" => %w[labeled unlabeled]}}, workflow.fetch(true))
+    assert_equal({}, workflow.fetch("permissions"))
+    assert_equal "github.event.label.name == 'duel: accept'", job.fetch("if")
+    assert_equal [["run"]], job.fetch("steps").map(&:keys)
   end
 
   # A label with a quote in it is quoted in each workflow.
@@ -419,7 +449,8 @@ class InitTest < DuelTest
     write(".duel.rb", %(Duel.configure { |c| c.accept_label = "it's fine" }\n))
     whole.run
 
-    assert_includes YAML.safe_load(read(".github/workflows/perf-comment.yml")).dig("jobs", "again", "if"), "== 'it''s fine'"
+    assert_includes YAML.safe_load(read(".github/workflows/perf-label.yml")).dig("jobs", "label", "if"), "== 'it''s fine'"
+    assert_equal "it's fine", YAML.safe_load(read(".github/workflows/perf-comment.yml")).dig("jobs", "again", "steps", 0, "env", "LABEL")
   end
 
   # A merge queue's run is compared with its base, as a pull request
@@ -749,7 +780,7 @@ class InitTest < DuelTest
     whole.run
 
     assert_equal %(task :default\n\nrequire "duel/rake_task"\nDuel::RakeTask.new\n), read("Rakefile")
-    assert_includes @out.string, "  create    .github/workflows/perf-comment.yml\n  append    Rakefile\n  append    Gemfile"
+    assert_includes @out.string, "  create    .github/workflows/perf-comment.yml\n  create    .github/workflows/perf-label.yml\n  append    Rakefile\n  append    Gemfile"
     whole.run
 
     assert_equal %(task :default\n\nrequire "duel/rake_task"\nDuel::RakeTask.new\n), read("Rakefile")
@@ -877,7 +908,7 @@ class InitTest < DuelTest
     assert_includes workflow, %(--commit "$GITHUB_SHA" --marker 'duel gems/parser'\n)
     comments = YAML.safe_load_file(File.join(tmpdir, ".github", "workflows", "perf-gems-parser-comment.yml"))
 
-    assert_equal ["Perf (gems/parser)", ["Perf (gems/parser)"]], [YAML.safe_load(workflow).fetch("name"), comments.dig(true, "workflow_run", "workflows")],
+    assert_equal ["Perf (gems/parser)", ["Perf (gems/parser)", "Perf label (gems/parser)"]], [YAML.safe_load(workflow).fetch("name"), comments.dig(true, "workflow_run", "workflows")],
       "a workflow of its own, and its comments"
     assert_includes comments.dig("jobs", "comment", "steps", 2, "run"), %(--marker 'duel gems/parser'\n)
     assert_includes YAML.safe_load(workflow).dig("jobs", "badge", "steps", 1, "run"), "duel badge duel/badge-gems-parser ", "a badge of its own"
@@ -929,6 +960,14 @@ class InitTest < DuelTest
     workflow = repo_file("docs/ci.md")[/^```yaml\n# \.github\/workflows\/perf-comment\.yml\n(.*?)^```$/m, 1]
 
     assert_equal workflow, whole.files.fetch(".github/workflows/perf-comment.yml")
+  end
+
+  # And the one that runs for the label.
+  def test_the_guides_label_workflow
+    workflow = repo_file("docs/ci.md")[/^```yaml\n# \.github\/workflows\/perf-label\.yml\n(.*?)^```$/m, 1]
+
+    assert_equal workflow, whole.files.fetch(".github/workflows/perf-label.yml")
+    assert_equal workflow, init.files.fetch(".github/workflows/perf-label.yml"), "the same without --standalone"
   end
 
   # With --gitlab, GitLab CI jobs to include, not GitHub Actions
@@ -1052,7 +1091,7 @@ class InitTest < DuelTest
     before = Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort
 
     assert_equal 0, whole("--check").run
-    assert_equal "  same      .github/workflows/perf.yml\n  same      .github/workflows/perf-comment.yml\n", @out.string
+    assert_equal "  same      .github/workflows/perf.yml\n  same      .github/workflows/perf-comment.yml\n  same      .github/workflows/perf-label.yml\n", @out.string
     assert_equal read(".github/workflows/perf.yml"), File.binread(File.join(root, ".github/workflows/perf.yml")), "written with LF, as it is"
     crlf = File.join(root, ".github/workflows/perf-comment.yml")
     File.binwrite(crlf, File.binread(crlf).gsub("\n", "\r\n"))
@@ -1075,6 +1114,7 @@ class InitTest < DuelTest
        on:
          pull_request:
         missing   .github/workflows/perf-comment.yml
+        same      .github/workflows/perf-label.yml
     OUT
     assert_equal before - [".github/workflows/perf-comment.yml"], Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort, "nothing written"
     assert_equal 1, whole("--check", "--badge").run, "with other options, other workflows"
@@ -1337,9 +1377,8 @@ class InitTest < DuelTest
 
     assert_equal [gemfile, jit], [steps[3], steps[4].except("run")]
     assert_operator steps.index { |step| step["uses"]&.start_with?("ruby/setup-ruby") }, :>, 4
-    assert_equal %w[accept-label perf-workflow marker], comment.dig(true, "workflow_call", "inputs").keys
+    assert_equal %w[accept-label perf-workflow label-workflow marker], comment.dig(true, "workflow_call", "inputs").keys
     assert_includes comment.dig("jobs", "comment", "steps", 2, "run"), %(--marker "$MARKER"\n)
-    assert_includes comment.dig("jobs", "again", "if"), "github.event.label.name == inputs.accept-label"
   end
 
   # Duel's push workflow has the whole Perf workflow's jobs for a push,
@@ -1394,6 +1433,18 @@ class InitTest < DuelTest
     assert_equal [{"contents" => "write"}] * 3, push.fetch("jobs").values.map { |job| job.fetch("permissions") }
   end
 
+  # The reusable Perf comment workflow runs the Duel job again once the
+  # label workflow the caller names has run, and comments for any other.
+  def test_the_reusable_workflow_for_the_label
+    comment = YAML.safe_load(Duel::Init::Reusable.new([]).files.fetch(".github/workflows/duel-comment.yml"))
+
+    assert_includes comment.dig("jobs", "comment", "if"), "github.event.workflow_run.name != inputs.label-workflow && "
+    assert_equal "inputs.accept-label != '' && github.event.workflow_run.name == inputs.label-workflow && github.event.workflow_run.conclusion == 'success'",
+      comment.dig("jobs", "again", "if")
+    assert_equal "${{ inputs.accept-label }}", comment.dig("jobs", "again", "steps", 0, "env", "LABEL")
+    assert_equal "Perf label", comment.dig(true, "workflow_call", "inputs", "label-workflow", "default")
+  end
+
   # The reusable Perf workflow's Duel job runs where the caller says (on
   # a runner, within a limit, with submodules), names its check and its
   # report for a call that's one of several, and says what Duel said, for
@@ -1444,8 +1495,8 @@ class InitTest < DuelTest
     assert_equal "sferik/duel-ruby/.github/workflows/duel-comment.yml@v#{Duel::VERSION}", comment.dig("jobs", "comment", "uses")
     assert_equal({"actions" => "write", "pull-requests" => "write"}, comment.dig("jobs", "comment", "permissions"), "to run the Duel job again")
     assert_equal({"accept-label" => "duel: accept"}, comment.dig("jobs", "comment", "with"))
-    assert_equal %w[workflow_run pull_request_target], comment.fetch(true).keys
-    assert_equal({"group" => "${{ github.workflow }}-caller-${{ github.event.pull_request.number || github.event.workflow_run.id }}", "cancel-in-progress" => false},
+    assert_equal({"workflow_run" => {"workflows" => ["Perf", "Perf label"], "types" => ["completed"]}}, comment.fetch(true))
+    assert_equal({"group" => "${{ github.workflow }}-caller-${{ github.event.workflow_run.name == 'Perf label' && github.event.workflow_run.head_sha || github.event.workflow_run.id }}", "cancel-in-progress" => false},
       comment.fetch("concurrency"), "a group apart from any of the workflow it calls")
   end
 
@@ -1466,7 +1517,7 @@ class InitTest < DuelTest
     assert_equal [true, "write"], [jobs.dig("push", "with", "badge"), jobs.dig("push", "permissions", "contents")], "the badge, the push workflow's"
     assert_equal({"actions" => "read", "pull-requests" => "write"}, comment.dig("jobs", "comment", "permissions"))
     refute comment.fetch("jobs").fetch("comment").key?("with"), "nothing to pass on"
-    assert_equal %w[workflow_run], comment.fetch(true).keys, "no label to run it again for"
+    assert_equal ["Perf"], comment.dig(true, "workflow_run", "workflows"), "no label to run it again for"
     assert_equal({"group" => "${{ github.workflow }}-caller-${{ github.event.workflow_run.id }}", "cancel-in-progress" => false}, comment.fetch("concurrency"))
   end
 
@@ -1511,8 +1562,14 @@ class InitTest < DuelTest
     assert_equal({"working-directory" => "gems/parser", "badge" => true}, perf.dig("jobs", "push", "with").slice("working-directory", "badge"))
     assert_includes File.read(File.join(tmpdir, ".github", "workflows", "perf-gems-parser.yml")),
       %(      result: ${{ needs.duel.result }}\n      working-directory: "gems/parser"\n      badge: true\n), "as YAML strings: a directory named yes, say, isn't true"
-    assert_equal({"accept-label" => "duel: accept", "perf-workflow" => "Perf (gems/parser)", "marker" => "duel gems/parser"}, comment.dig("jobs", "comment", "with"))
-    assert_equal ["Perf (gems/parser)", ["Perf (gems/parser)"]], [perf.fetch("name"), comment.dig(true, "workflow_run", "workflows")]
+    assert_equal({"accept-label" => "duel: accept", "perf-workflow" => "Perf (gems/parser)", "label-workflow" => "Perf label (gems/parser)",
+                  "marker" => "duel gems/parser"}, comment.dig("jobs", "comment", "with"))
+    assert_equal "Perf label (gems/parser)", YAML.safe_load_file(File.join(tmpdir, ".github", "workflows", "perf-gems-parser-label.yml")).fetch("name")
+    File.write(File.join(project, ".duel.rb"), "Duel.configure { |c| c.accept_label = nil }\n")
+
+    assert_equal({"perf-workflow" => "Perf (gems/parser)", "marker" => "duel gems/parser"},
+      YAML.safe_load(init(at: project).files.fetch("../../.github/workflows/perf-gems-parser-comment.yml")).dig("jobs", "comment", "with"), "no label")
+    assert_equal ["Perf (gems/parser)", ["Perf (gems/parser)", "Perf label (gems/parser)"]], [perf.fetch("name"), comment.dig(true, "workflow_run", "workflows")]
   end
 
   # --check compares the workflows that call Duel's, and with

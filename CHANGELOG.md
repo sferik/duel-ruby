@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding the label that accepts a regression to a pull request, or
+  taking it off, runs the Duel job again. GitHub blocks
+  `pull_request_target`, which the Perf comment workflow ran on for the
+  label, by default in public repositories since December 2, 2026, so
+  nothing ran. Now `duel init` writes a third workflow,
+  `.github/workflows/perf-label.yml`, which runs for the label, and the
+  Perf comment workflow runs once it has. Run `duel init` to add it, and
+  `duel init --check` to see what to change in
+  `.github/workflows/perf-comment.yml`. Change it with the version of
+  `duel-comment.yml` that it calls, in a private repository too, where
+  `pull_request_target` still runs, but no longer runs Duel again. See
+  [Accept a regression with a label](docs/ci.md#accept-a-regression-with-a-label).
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

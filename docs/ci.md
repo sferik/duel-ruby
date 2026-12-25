@@ -341,25 +341,21 @@ name: Perf comment
 # says. Its report, a fork's too, is the comment, as Markdown.
 #
 # And when the label that accepts a regression (c.accept_label in
-# .duel.rb) is added to a pull request, or taken off, it runs the Duel
-# job again, which reads the labels as it runs: a run that failed, once
-# the label's added, or one that passed, once it's taken off.
+# .duel.rb) is added to a pull request, or taken off, the Perf label
+# workflow runs, and then this one runs the Duel job again, which reads
+# the labels as it runs: a run that failed, once the label's added, or
+# one that passed, once it's taken off.
 #
 # (The workflow must be on the default branch before it runs at all.)
 on:
   workflow_run:
-    workflows: ["Perf"]
+    workflows: ["Perf", "Perf label"]
     types: [completed]
-  # (This repository's own workflow, as for the comment, with a token
-  # that can run a workflow again: it checks nothing out, and runs none
-  # of the pull request's code.)
-  pull_request_target:
-    types: [labeled, unlabeled]
 
 # Each Perf run's report has a run of its own, which nothing cancels, and
-# a pull request's label changes run in turn.
+# a commit's label changes run in turn.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.name == 'Perf label' && github.event.workflow_run.head_sha || github.event.workflow_run.id }}
   cancel-in-progress: false
 
 permissions: {}
@@ -367,7 +363,7 @@ permissions: {}
 jobs:
   comment:
     name: Comment
-    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
+    if: ${{ github.event.workflow_run.name != 'Perf label' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read # to get the report from the Perf run
@@ -400,17 +396,20 @@ jobs:
   again:
     name: Run Duel again
     if: >-
-      github.event_name == 'pull_request_target' && github.event.label.name == 'duel: accept'
+      github.event.workflow_run.name == 'Perf label' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       actions: write # to run the Perf workflow's jobs again
+      pull-requests: read # for the pull request's labels
     steps:
       - name: Run Duel again
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          LABEL: 'duel: accept'
         run: |
           # The newest Perf run of the pull request's head commit, once it's
           # done (one that's running may have read the labels already).
@@ -419,9 +418,15 @@ jobs:
           [ -n "$id" ] || exit 0
           gh run watch "$id" --interval 30 > /dev/null || true
           conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
-          case "$ACTION:$conclusion" in
-            labeled:failure) gh run rerun "$id" --failed ;;
-            unlabeled:success) gh run rerun "$id" ;;
+          # Whether the pull request has the label now (or nothing, where
+          # it's closed, or has a newer commit, whose own run reads it). The
+          # Perf label workflow is the pull request's own, so it's only
+          # trusted to have run. (GitHub names no pull request for a fork's.)
+          accepted=$(gh api --method GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq '[.[] | select(.head.sha == env.HEAD_SHA)] | if length == 0 then empty else any(.[].labels[]; .name == env.LABEL) end')
+          case "$accepted:$conclusion" in
+            true:failure) gh run rerun "$id" --failed ;;
+            false:success) gh run rerun "$id" ;;
           esac
 ```
 
@@ -461,20 +466,62 @@ or for a push, of the pull request that merged it, and passes them to
 `pull-requests: read` permission. Without the labels, such as when
 GitHub's API fails, nothing is accepted.
 
-The labels are read as the Duel job runs, so `perf-comment.yml` runs
-the job again when the label changes. Its Run Duel again job runs on
-`pull_request_target`, with this repository's own workflow, when a
-label is added to a pull request or taken off. For the label `.duel.rb`
-names, it waits for the Perf run of the pull request's head commit to
-finish. Then it runs the failed jobs again where the label was added
-to a run that failed, or the whole run again where the label was
-taken off one that passed. The run the label accepts is commented on
+The labels are read as the Duel job runs, so the job runs again when
+the label changes. That takes a token that can write, which a workflow
+for a pull request from a fork doesn't get, so it takes two workflows.
+A small one, `.github/workflows/perf-label.yml`, runs when the label
+`.duel.rb` names is added to a pull request or taken off, and does
+nothing else:
+
+```yaml
+# .github/workflows/perf-label.yml
+name: Perf label
+
+# Runs when the label that accepts a regression (c.accept_label in
+# .duel.rb) is added to a pull request, or taken off, and does nothing
+# else: once it has run, the Perf comment workflow, which has a token
+# that can, runs the Duel job again. This one can't itself, as a pull
+# request from a fork gets a token that only reads, and GitHub blocks
+# pull_request_target, whose token could, in public repositories.
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  label:
+    name: Label
+    if: >-
+      github.event.label.name == 'duel: accept'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The Perf comment workflow runs the Duel job again."
+```
+
+Once it has run, `perf-comment.yml` does (`workflow_run`), with your
+repository's own copy of the workflow. Its Run Duel again job waits for
+the Perf run of the pull request's head commit to finish, and reads the
+pull request's labels. Then it runs the failed jobs again where the pull
+request has the label and the run failed, or the whole run again where
+it doesn't and the run passed. The run the label accepts is commented on
 as one that passed would be: with the default `c.comment = :failures`,
 only where the last comment's status isn't its own, so the report that
 failed isn't posted again. It checks nothing out and runs none of the
-pull request's code, and its only permission is `actions: write`. The
-workflows name the label as `.duel.rb` did when `duel init` wrote them,
-so if you rename it, rename it in both workflows too.
+pull request's code, and its permissions are `actions: write` and
+`pull-requests: read`. The workflows name the label as `.duel.rb` did
+when `duel init` wrote them, so if you rename it, rename it in them too.
+
+Before 0.5.1, `perf-comment.yml` ran on `pull_request_target` itself,
+which GitHub
+[blocks by default](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)
+in public repositories since December 2, 2026, so changing the label
+ran nothing. To update, run `duel init --check`, which shows how your
+workflows differ, and add `perf-label.yml`. GitHub runs neither of the
+two for a pull request that conflicts with its branch, or, for the
+first, one from a new contributor until you approve its workflows.
+Where the Duel job doesn't run again, run it yourself, with
+`gh run rerun <run id> --failed`.
 
 On a schedule, the same step looks for the pull requests merged since
 the last release with the label, and passes `duel` the last commit
@@ -870,8 +917,10 @@ devkit's (a database's client library's, say) can keep its gcc from
 running. Write them on one line, `;` between, the devkit's first.
 
 Duel's Perf comment workflow (`.github/workflows/duel-comment.yml`)
-takes `accept-label`, `marker`, and `perf-workflow` (the name of your
-Perf workflow, `Perf` by default).
+takes `accept-label`, `marker`, `perf-workflow` (the name of your Perf
+workflow, `Perf` by default), and `label-workflow` (the name of your
+[Perf label workflow](#accept-a-regression-with-a-label), `Perf label`
+by default).
 
 The jobs for pushes, and the badge's, write to the repository, so the
 call of Duel's push workflow grants `contents: write`. GitHub checks

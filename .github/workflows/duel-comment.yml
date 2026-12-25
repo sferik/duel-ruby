@@ -3,12 +3,12 @@ name: Duel comment
 # Duel's Perf comment workflow, reusable: a project's own Perf comment
 # workflow (as `duel init` writes it) calls it, triggered as that
 # workflow is (once the Perf workflow has run, and where there's a label
-# that accepts a regression, when it's added or taken off), and passes
-# on what .duel.rb sets that it needs as its inputs. Its jobs run as the
-# whole Perf comment workflow's that `duel init --standalone` writes do,
-# and the caller grants what they need (actions: read, or write to run
-# the Duel job again, and pull-requests: write), which each job narrows.
-# See Duel's docs/ci.md.
+# that accepts a regression, the Perf label workflow, which runs when
+# it's added or taken off), and passes on what .duel.rb sets that it
+# needs as its inputs. Its jobs run as the whole Perf comment workflow's
+# that `duel init --standalone` writes do, and the caller grants what
+# they need (actions: read, or write to run the Duel job again, and
+# pull-requests: write), which each job narrows. See Duel's docs/ci.md.
 on:
   workflow_call:
     inputs:
@@ -20,6 +20,10 @@ on:
         description: The name of the Perf workflow, whose runs it comments on
         type: string
         default: Perf
+      label-workflow:
+        description: The name of the Perf label workflow, which runs when the label is added or taken off
+        type: string
+        default: Perf label
       marker:
         description: What marks Duel's comments
         type: string
@@ -30,7 +34,7 @@ permissions: {}
 jobs:
   comment:
     name: Comment
-    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
+    if: ${{ github.event.workflow_run.name != inputs.label-workflow && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read # to get the report from the Perf run
@@ -66,17 +70,20 @@ jobs:
   again:
     name: Run Duel again
     if: >-
-      github.event_name == 'pull_request_target' && inputs.accept-label != '' && github.event.label.name == inputs.accept-label
+      inputs.accept-label != '' && github.event.workflow_run.name == inputs.label-workflow && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       actions: write # to run the Perf workflow's jobs again
+      pull-requests: read # for the pull request's labels
     steps:
       - name: Run Duel again
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          LABEL: ${{ inputs.accept-label }}
           PERF_WORKFLOW: ${{ inputs.perf-workflow }}
         run: |
           # The newest Perf run of the pull request's head commit, once it's
@@ -86,7 +93,13 @@ jobs:
           [ -n "$id" ] || exit 0
           gh run watch "$id" --interval 30 > /dev/null || true
           conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
-          case "$ACTION:$conclusion" in
-            labeled:failure) gh run rerun "$id" --failed ;;
-            unlabeled:success) gh run rerun "$id" ;;
+          # Whether the pull request has the label now (or nothing, where
+          # it's closed, or has a newer commit, whose own run reads it). The
+          # Perf label workflow is the pull request's own, so it's only
+          # trusted to have run. (GitHub names no pull request for a fork's.)
+          accepted=$(gh api --method GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq '[.[] | select(.head.sha == env.HEAD_SHA)] | if length == 0 then empty else any(.[].labels[]; .name == env.LABEL) end')
+          case "$accepted:$conclusion" in
+            true:failure) gh run rerun "$id" --failed ;;
+            false:success) gh run rerun "$id" ;;
           esac

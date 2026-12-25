@@ -14,9 +14,10 @@ require_relative "spawn"
 module Duel
   # `duel init`: sets Duel up in a gem or an app that isn't a Rails app
   # (duel-rails's generator sets a Rails app up). It writes .duel.rb, a
-  # benchmark to start from, and GitHub Actions workflows (Duel's, and
-  # one that comments on a pull request with its report, and with --badge
-  # a job that keeps a badge), or with
+  # benchmark to start from, and GitHub Actions workflows (Duel's, one
+  # that comments on a pull request with its report, and one that runs for
+  # the label that accepts a regression, and with --badge a job that keeps
+  # a badge), or with
   # --gitlab, GitLab CI jobs to include, adds a Rake
   # task to the Rakefile, and adds StackProf to the Gemfile (for profiles
   # of regressions, on CRuby). Its workflows are short ones that call
@@ -93,8 +94,10 @@ module Duel
       workflows = top.join(".github", "workflows")
       # (Ones that call Duel's, or with --standalone, whole ones.)
       perf, comment = @standalone ? %w[perf.yml perf-comment.yml] : %w[perf-caller.yml perf-comment-caller.yml]
-      written.merge(workflows.join(workflow_name).to_s => render(perf),
-        workflows.join(workflow_name.sub(/\.yml\z/, "-comment.yml")).to_s => render(comment))
+      written[workflows.join(workflow_name).to_s] = render(perf)
+      written[workflows.join(workflow_name.sub(/\.yml\z/, "-comment.yml")).to_s] = render(comment)
+      written[workflows.join(workflow_name.sub(/\.yml\z/, "-label.yml")).to_s] = render("perf-label.yml") if accept_label
+      written
     end
 
     private
@@ -353,9 +356,16 @@ module Duel
       {
         "accept-label" => accept_label,
         "perf-workflow" => ("Perf (#{working_directory})" if working_directory),
+        "label-workflow" => (label_workflow if working_directory && accept_label),
         "marker" => (marker if working_directory)
       }.compact.transform_values(&:to_json)
     end
+
+    # The name of the workflow that runs for the label that accepts a
+    # regression, and as the comment workflow's conditions have it.
+    def label_workflow = "Perf label#{" (#{working_directory})" if working_directory}"
+
+    def label_workflow_name = "'#{label_workflow}'"
 
     # The project's configuration, as the conventions have it.
     def config = Config.new(@root)
@@ -510,6 +520,8 @@ module Duel
 
       # Each an input's (see the templates' workflow_call).
       def accept_label = "${{ inputs.accept-label }}"
+
+      def label_workflow_name = "inputs.label-workflow"
 
       def ruby_version = "${{ inputs.ruby-version }}"
 

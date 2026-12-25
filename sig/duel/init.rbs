@@ -139,6 +139,12 @@ module Duel
     # The configuration's file, from the root: the project's, or .duel.rb.
     def config_file: () -> String
 
+    # The name of the workflow that runs for the label that accepts a
+    # regression, and as the comment workflow's conditions have it.
+    def label_workflow: () -> String
+
+    def label_workflow_name: () -> String
+
     # The label that accepts a regression, for the workflows, or nil.
     def accept_label: () -> String?
 

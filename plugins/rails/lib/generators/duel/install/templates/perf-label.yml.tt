@@ -1,0 +1,22 @@
+name: Perf label<%= " (#{working_directory})" if working_directory %>
+
+# Runs when the label that accepts a regression (c.accept_label in
+# .duel.rb) is added to a pull request, or taken off, and does nothing
+# else: once it has run, the Perf comment workflow, which has a token
+# that can, runs the Duel job again. This one can't itself, as a pull
+# request from a fork gets a token that only reads, and GitHub blocks
+# pull_request_target, whose token could, in public repositories.
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  label:
+    name: Label
+    if: >-
+      github.event.label.name == '<%= accept_label.gsub("'", "''") %>'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The Perf comment workflow runs the Duel job again."
