@@ -330,6 +330,20 @@ class GeneratorTest < PluginTest
     assert_equal "apps/blog", generator(File.join(@dir, "blog")).send(:working_directory), "through a symlink: where it is"
   end
 
+  # Its label workflow is its own too, and the one its comment workflow
+  # runs after.
+  def test_the_label_workflow_of_an_app_in_a_subdirectory
+    system("git", "init", "--quiet", @dir, exception: true)
+    app = File.join(@dir, "apps", "blog")
+    generate(root: app)
+    regenerate(app, badge: true)
+    label = YAML.safe_load(read(".github/workflows/perf-apps-blog-label.yml"))
+    comment = YAML.safe_load(read(".github/workflows/perf-apps-blog-comment.yml"))
+
+    assert_equal "Perf label (apps/blog)", label.fetch("name")
+    assert_equal ["Perf (apps/blog)", "Perf label (apps/blog)"], comment.dig(true, "workflow_run", "workflows")
+  end
+
   # Outside a repository, or without git: the app's own directory.
   def test_the_repository_outside_one
     assert_equal @dir, generator.send(:repository)
