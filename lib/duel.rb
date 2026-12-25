@@ -647,11 +647,20 @@ module Duel
     # is the fastest of +runs+ processes: by default, as many as take about
     # a second of CPU time, up to 3.
     #
+    # With +reported+, the process reports its own CPU time instead: the
+    # part of its work it measures, in nanoseconds, written to the file
+    # that the environment variable DUEL_CPU_FILE names (see
+    # ProcessSample::REPORT). What it doesn't measure, its VM's start say,
+    # isn't timed, and its peak memory, being the whole process's, isn't
+    # judged. One that exits without reporting fails.
+    #
+    #   duel_process "parse: a large file", "bin/parse", "big.json", reported: true
+    #
     # It isn't run in a worker, so what runs there doesn't apply to it:
     # hooks (the configuration's, and its file's), and plugins' metrics.
     # Nor do #duel's options: given one (around_iteration:, say), it
     # fails.
-    def duel_process(name, *command, code: nil, runs: nil, **options)
+    def duel_process(name, *command, code: nil, runs: nil, reported: false, **options)
       DSL.only_in(:duel, "duel_process", name)
       raise ArgumentError, "duplicate benchmark #{name.inspect}" if Duel.benchmark?(name)
       if options.key?(:ruby)
@@ -660,12 +669,13 @@ module Duel
       raise ArgumentError, "duel_process #{name.inspect}: give a command, or code:, not both" if command.empty? == code.nil?
       counted = runs.nil? || (runs.instance_of?(Integer) && runs.positive?)
       raise ArgumentError, "duel_process #{name.inspect}: runs: is a number of processes a sample, 1 or more, not #{runs.inspect}" unless counted
+      raise ArgumentError, "duel_process #{name.inspect}: reported: is true or false, not #{reported.inspect}" unless [true, false].include?(reported)
       unless options.empty?
         raise ArgumentError, "duel_process #{name.inspect}: #{options.keys.join(", ")} #{(options.size == 1) ? "is" : "are"} duel's, " \
           "for a benchmark run in a worker: a process benchmark runs no hooks, and is judged on its CPU time and peak memory alone"
       end
 
-      process = {"command" => (command unless command.empty?), "code" => code, "runs" => runs} #: Definition::process
+      process = {"command" => (command unless command.empty?), "code" => code, "runs" => runs, "reported" => reported} #: Definition::process
       Duel.benchmarks[name] = Definition.new(name, PROCESS_JUDGE, Duel.defining_file || caller_locations.fetch(0).path, nil, {}, process)
     end
 

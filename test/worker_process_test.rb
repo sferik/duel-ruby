@@ -144,20 +144,21 @@ class WorkerProcessTest < DuelTest
     assert_equal Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :off), @spawned.first.first.first, "as c.gc says"
     made = []
     runs = Struct.new(:log) do
-      def run(command) = (log << command) && {"timed" => {}}
+      def run(command, reported:) = (log << [command, reported]) && {"timed" => {}}
 
       def stop = log << :stop
     end.new(made)
     stub(Duel::ProcessSample, :new, ->(*args, **options) { (made << [args, options]) && runs }) do
-      assert_equal({"timed" => {}}, worker.run({"command" => %w[bin/rails runner 1], "code" => nil}))
-      worker.run({"command" => nil, "code" => "require 'x'"})
-      worker.run({"command" => nil, "code" => nil, "script" => "/s.rb"})
+      assert_equal({"timed" => {}}, worker.run({"command" => %w[bin/rails runner 1], "code" => nil, "reported" => false}))
+      worker.run({"command" => nil, "code" => "require 'x'", "reported" => true})
+      worker.run({"command" => nil, "code" => nil, "reported" => false, "script" => "/s.rb"})
     end
     worker.stop
 
     options = {env: {"E" => "1"}, chdir: "/base", log: File.join(@dir, "head-1.log"), timeout: 5.0}
 
-    assert_equal [[["head-1"], options], %w[bin/rails runner 1], [ruby, "-I", "/base/lib", "-e", "require 'x'"], [ruby, "-I", "/base/lib", "/s.rb"], :stop], made
+    assert_equal [[["head-1"], options], [%w[bin/rails runner 1], false], [[ruby, "-I", "/base/lib", "-e", "require 'x'"], true], [[ruby, "-I", "/base/lib", "/s.rb"], false], :stop], made,
+      "each run's process, and whether it reports its own CPU time"
   end
 
   # A process benchmark's processes load the worker's copies of its
@@ -167,8 +168,8 @@ class WorkerProcessTest < DuelTest
     env = {Duel::Config::NATIVE_COPIES => "/lane/head-1.native"}
     worker = worker_process(%w[sleep 0.2], env: env)
     made = []
-    runs = Struct.new(:log) { def run(command) = (log << command) && {"timed" => {}} }.new(made)
-    stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1"}) }
+    runs = Struct.new(:log) { def run(command, reported:) = (log << command) && {"timed" => {}} }.new(made)
+    stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1", "reported" => false}) }
 
     assert_equal [RbConfig.ruby, "-I", "/lane/head-1.native", "-I", "/base/lib", "-e", "1"], made.first.last(7)
   end
@@ -257,8 +258,8 @@ class WorkerProcessTest < DuelTest
 
     assert_equal [*(duels + %w[/gems/a/lib /gems/b/lib]).flat_map { |lib| ["-I", lib] }, "-r"], command.drop(2).first((duels.size * 2) + 5)
     made = []
-    runs = Struct.new(:log) { def run(command) = (log << command) && {"timed" => {}} }.new(made)
-    stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1"}) }
+    runs = Struct.new(:log) { def run(command, reported:) = (log << command) && {"timed" => {}} }.new(made)
+    stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1", "reported" => false}) }
 
     assert_equal [RbConfig.ruby, "-I", "/base/lib", "-I", "/gems/a/lib", "-I", "/gems/b/lib", "-e", "1"], made.first.last(9)
   end
@@ -288,9 +289,9 @@ class WorkerProcessTest < DuelTest
     assert_equal [{"E" => "1"}.merge(Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :between_samples)), "/jvm", "-Dworker=true", "-I"],
       @spawned.first.first.first(4)
     made = []
-    runs = Struct.new(:log) { def run(command) = (log << command) && {"timed" => {}} }.new(made)
+    runs = Struct.new(:log) { def run(command, reported:) = (log << command) && {"timed" => {}} }.new(made)
     stub(Duel::Rubies, :launch, launch) do
-      stub(Duel::ProcessSample, :new, ->(*, **) { runs }) { 2.times { worker.run({"command" => nil, "code" => "1"}) } }
+      stub(Duel::ProcessSample, :new, ->(*, **) { runs }) { 2.times { worker.run({"command" => nil, "code" => "1", "reported" => false}) } }
     end
 
     assert_equal [["/jvm", "-Dworker=false", "-I", "/base/lib", "-e", "1"]] * 2, made

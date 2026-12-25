@@ -88,7 +88,7 @@ class GivenFilesTest < DuelTest
     defined = Duel.benchmarks.fetch("in/s.rb (whole process)")
 
     assert_equal({"name" => "in/s.rb (whole process)", "judge" => %w[timed peak_memory], "meta" => {}, "file" => script,
-                  "process" => {"command" => nil, "code" => nil, "runs" => nil, "script" => script}}, defined.to_h)
+                  "process" => {"command" => nil, "code" => nil, "runs" => nil, "reported" => false, "script" => script}}, defined.to_h)
     assert_equal [script, {}], [defined.file, defined.hooks]
   ensure
     Duel.benchmarks.clear

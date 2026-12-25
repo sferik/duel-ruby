@@ -76,7 +76,7 @@ class ProcessSampleTest < DuelTest
     Duel::ProcessSample.new("head-1", env: env, chdir: chdir, log: @log, timeout: timeout, **options).tap { |sample| @samples << sample }
   end
 
-  def run_once(*command, **options) = noting { sampler(**options).run(command) }
+  def run_once(*command, reported: false, **options) = noting { sampler(**options).run(command, reported: reported) }
 
   # (On JRuby on Windows, its JVM's command: see Duel::Rubies.launch.)
   def ruby(code) = [*RUBY_COMMAND, "-e", code]
@@ -108,7 +108,7 @@ class ProcessSampleTest < DuelTest
     assert_equal [*Duel::WorkerProcess.load_path(RbConfig.ruby).flat_map { |lib| ["-I", lib] }, "-r", "duel/process_sample", "-e",
       "Duel::ProcessSample.main"], rest, "no argument (JRuby's spawn on Windows splits one at its spaces)"
     assert_equal({"env" => ENV.to_h, "chdir" => tmpdir, "log" => @log}, JSON.parse(sent.first.first), "its input's first line, first")
-    assert_equal [%w[true]] * 2, sent.drop(1).map { |(line)| JSON.parse(line) }, "then each run's"
+    assert_equal [{"command" => %w[true], "reported" => false}] * 2, sent.drop(1).map { |(line)| JSON.parse(line) }, "then each run's"
     (input, requests), (replies, output) = pipes
 
     assert_equal [input, output, true], options.values_at(:in, :out, :close_others), "a pipe each way"
@@ -484,11 +484,16 @@ class ProcessSampleTest < DuelTest
     # shell's, as a JVM's start, JRuby's, takes more CPU than the work.)
     commands = [ruby("x = 0; 1_000_000.times { |i| x ^= i }; puts :logged"), "exit 3", *(["kill -TERM $$"] unless windows?)]
     reports = commands.map do |command|
-      requests.puts JSON.generate(command)
+      requests.puts JSON.generate({"command" => command, "reported" => false})
 
       assert replies.wait_readable(30), "reported at once"
       [JSON.parse(replies.gets), logged]
     end
+    # (One that reports its own CPU time, as its request says.)
+    requests.puts JSON.generate({"command" => ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '9')"), "reported" => true})
+
+    assert replies.wait_readable(30)
+    assert_equal({"cpu" => 9, "peak" => nil, "failed" => nil}, JSON.parse(replies.gets))
     requests.close
     thread.join
     output.close
@@ -503,7 +508,7 @@ class ProcessSampleTest < DuelTest
     assert_equal "was killed by SIGTERM", killed.fetch("failed") unless windows?
 
     assert_nil replies.gets, "nothing else"
-    assert_equal commands.size, @spawned.size
+    assert_equal commands.size + 1, @spawned.size
     assert_still_to_wait_for(other, "only its own waited for")
   ensure
     [input, requests, replies, output].compact.each(&:close)
@@ -595,6 +600,58 @@ class ProcessSampleTest < DuelTest
     assert_kind_of Integer, ran.fetch("cpu")
   end
 
+  # A process that reports its own CPU time: what it wrote, in
+  # nanoseconds, to the file DUEL_CPU_FILE names (next to its log, and
+  # none left from a run before), in place of what it took, and no peak
+  # memory, its whole process's.
+  def test_once_reported
+    report = "#{@log}.cpu"
+    File.write(report, "1")
+    env = {"PATH" => ENV.fetch("PATH")}
+    write = "File.write(ENV.fetch('DUEL_CPU_FILE'), \" 0123\\n\") unless File.exist?(ENV.fetch('DUEL_CPU_FILE'))"
+    ran = noting { Duel::ProcessSample.once(ruby(write), env, tmpdir, @log, reported: true, windows: false) }
+
+    assert_equal({"cpu" => 123, "peak" => nil, "failed" => nil}, ran, "in base 10, the space around it left out")
+    assert_equal env.merge("DUEL_CPU_FILE" => report), @spawned.first[1].first, "with its environment"
+    plain = noting { Duel::ProcessSample.once(ruby("p ENV.key?('DUEL_CPU_FILE')"), env, tmpdir, @log, windows: false) }
+
+    assert_nil plain.fetch("failed")
+    assert_equal "false", File.readlines(@log, chomp: true).last, "none named unless it reports"
+    stub(Duel::Native::Windows::Spawned, :open, ->(_) {}) do
+      on_windows = noting { Duel::ProcessSample.once(ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '7')"), env, tmpdir, @log, reported: true, windows: true) }
+
+      assert_equal 7, on_windows.fetch("cpu"), "on Windows too"
+    end
+  end
+
+  # One that fails fails as any process does, whatever it reported, and
+  # one that reports no whole number failed, saying what it wrote.
+  def test_once_reported_badly
+    env = {"PATH" => ENV.fetch("PATH")}
+    failing = noting { Duel::ProcessSample.once(ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '5'); exit 3"), env, tmpdir, @log, reported: true) }
+
+    assert_equal "exited with 3", failing.fetch("failed")
+    {"1" => "it wrote none", "File.write(ENV.fetch('DUEL_CPU_FILE'), ' ')" => "it wrote none",
+     "File.write(ENV.fetch('DUEL_CPU_FILE'), '1.5s')" => %(it wrote "1.5s"),
+     "File.write(ENV.fetch('DUEL_CPU_FILE'), '-2')" => %(it wrote "-2"),
+     "File.write(ENV.fetch('DUEL_CPU_FILE'), 'x' * 50)" => "it wrote #{("x" * 40).inspect}"}.each do |code, wrote|
+      ran = noting { Duel::ProcessSample.once(ruby(code), env, tmpdir, @log, reported: true) }
+
+      assert_equal({"cpu" => 0, "peak" => nil, "failed" => "reported no CPU time: write the nanoseconds it took to the file DUEL_CPU_FILE " \
+        "names (#{wrote})"}, ran)
+    end
+  end
+
+  # Through its Ruby process of its own: a run that reports.
+  def test_a_run_reported
+    reported = run_once(*ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '42')"), reported: true)
+
+    assert_equal({"timed" => {"cpu" => 42}, "counted" => {}, "heap" => 0, "peak" => nil}, reported)
+    error = assert_raises(Duel::Failed) { run_once(*ruby("1"), reported: true) }
+
+    assert_match(/reported no CPU time/, error.message)
+  end
+
   # What it starts gets no other file descriptors.
   def test_once_gives_nothing_else
     skip "JRuby's spawn ignores close_others" if RUBY_ENGINE == "jruby"
@@ -629,7 +686,7 @@ class ProcessSampleTest < DuelTest
     spec = JSON.generate({"env" => {"PATH" => ENV.fetch("PATH")}, "chdir" => tmpdir, "log" => @log})
     reader, writer = IO.pipe
     writer.puts spec
-    writer.puts JSON.generate(["true"])
+    writer.puts JSON.generate({"command" => ["true"], "reported" => false})
     writer.close
     stdin = $stdin
     $stdin = reader

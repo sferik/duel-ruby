@@ -126,7 +126,7 @@ module Duel
       libs = [@env[Config::NATIVE_COPIES], File.join(@root, "lib"), *@gems].compact
       command = process.fetch("command") || [*(@launch ||= Rubies.launch(@ruby, @engine, @env)), *libs.flat_map { |lib| ["-I", lib] }, *(script || ["-e", code])]
       runs = @runs ||= ProcessSample.new(@label, env: @env, chdir: @root, log: File.join(@dir, "#{@label}.log"), timeout: @timeout)
-      runs.run(command)
+      runs.run(command, reported: process.fetch("reported"))
     end
 
     # Closing the connection ends the worker. One still running +wait+

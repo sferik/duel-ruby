@@ -1049,11 +1049,14 @@ class DSLTest < DuelTest
     RUBY
 
     assert_equal [Duel::Definition.new("boot", Duel::PROCESS_JUDGE, "/duel/boot_duel.rb", nil, {},
-      {"command" => %w[bin/rails runner 1], "code" => nil, "runs" => nil}),
-      Duel::Definition.new("shell", Duel::PROCESS_JUDGE, "/duel/boot_duel.rb", nil, {}, {"command" => ["bin/rails runner 1"], "code" => nil, "runs" => nil}),
-      Duel::Definition.new("require", Duel::PROCESS_JUDGE, "/duel/boot_duel.rb", nil, {}, {"command" => nil, "code" => %(require "my_gem"), "runs" => 5})],
+      {"command" => %w[bin/rails runner 1], "code" => nil, "runs" => nil, "reported" => false}),
+      Duel::Definition.new("shell", Duel::PROCESS_JUDGE, "/duel/boot_duel.rb", nil, {},
+        {"command" => ["bin/rails runner 1"], "code" => nil, "runs" => nil, "reported" => false}),
+      Duel::Definition.new("require", Duel::PROCESS_JUDGE, "/duel/boot_duel.rb", nil, {},
+        {"command" => nil, "code" => %(require "my_gem"), "runs" => 5, "reported" => false})],
       Duel.benchmarks.values
-    assert_equal({"command" => nil, "code" => %(require "my_gem"), "runs" => 5}, Duel.benchmarks.fetch("require").to_h.fetch("process"))
+    assert_equal({"command" => nil, "code" => %(require "my_gem"), "runs" => 5, "reported" => false},
+      Duel.benchmarks.fetch("require").to_h.fetch("process"))
     [["neither"], ["both", "true", {code: "1"}]].each do |name, *command|
       options = command.last.is_a?(Hash) ? command.pop : {}
       error = assert_raises(ArgumentError) { DSL.duel_process(name, *command, **options) }
@@ -1076,6 +1079,21 @@ class DSLTest < DuelTest
       assert_equal %(duel_process "boot": runs: is a number of processes a sample, 1 or more, not #{runs.inspect}), error.message
     end
     assert_equal ["one"], Duel.benchmarks.keys
+  end
+
+  # One that reports its own CPU time: true or false, and false unless
+  # it's given.
+  def test_duel_process_reported
+    DSL.duel_process("vm", "bin/run", "work.rb", reported: true)
+    DSL.duel_process("plain", code: "1", reported: false)
+
+    assert_equal [true, false], Duel.benchmarks.values.map { |benchmark| benchmark.process.fetch("reported") }
+    [nil, 1, "true", :yes].each do |reported|
+      error = assert_raises(ArgumentError) { DSL.duel_process("boot", "true", reported: reported) }
+
+      assert_equal %(duel_process "boot": reported: is true or false, not #{reported.inspect}), error.message
+    end
+    assert_equal %w[vm plain], Duel.benchmarks.keys
   end
 
   # What runs a benchmark in a worker doesn't run a process: duel's

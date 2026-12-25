@@ -61,7 +61,7 @@ module Duel
 
       scripts(environment).each do |path|
         name = name_of(path, config.root)
-        process = {"command" => nil, "code" => nil, "runs" => nil, "script" => path} #: Definition::process
+        process = {"command" => nil, "code" => nil, "runs" => nil, "reported" => false, "script" => path} #: Definition::process
         Duel.benchmarks[name] = Definition.new(name, PROCESS_JUDGE, path, nil, {}, process)
       end
       code = named(environment, CODE).map do |text|

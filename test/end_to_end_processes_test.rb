@@ -29,6 +29,30 @@ class EndToEndProcessesTest < DuelTest
     end
   end
 
+  # One that reports its own CPU time is judged on that alone: work it
+  # doesn't measure (its VM's start, say) isn't timed, and its peak
+  # memory isn't judged.
+  def test_a_process_benchmark_that_reports_its_cpu_time
+    skip "a JVM for every process: minutes of them (ProcessSampleTest runs real ones)" if RUBY_ENGINE == "jruby"
+
+    benchmarks = %(duel_process "vm", code: 'require "sample"; File.write(ENV.fetch("DUEL_CPU_FILE"), Sample::NS.to_s)', reported: true\n)
+    # (A start that takes a tenth of a second of CPU time, as it's loaded.)
+    boot = "t = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)\n" \
+      "nil while Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - t < 0.1"
+    base = project(File.join(tmpdir, "base"), benchmarks: benchmarks, extra: "NS = 1_000_000")
+    booting = project(File.join(tmpdir, "booting"), benchmarks: benchmarks, extra: "NS = 1_000_000\n#{boot}")
+    slower = project(File.join(tmpdir, "slower"), benchmarks: benchmarks, extra: "NS = 3_000_000")
+    results, out = compare(base, booting, processes: 1)
+    result = results.first
+
+    assert_predicate result, :passed?, out
+    assert_equal [1, %w[cpu]], [result.n, result.timed.keys]
+    assert_nil result.memory, "no peak memory judged"
+    results, out = compare(base, slower, processes: 1)
+
+    assert_equal %w[cpu], results.first.regressed, out
+  end
+
   def test_a_worker_that_cant_load_fails_the_lane
     base = project(File.join(tmpdir, "base"))
     candidate = project(File.join(tmpdir, "candidate"), benchmarks: "raise 'broken file'")

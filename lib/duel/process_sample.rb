@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require_relative "native"
 require_relative "platform"
@@ -21,6 +22,11 @@ module Duel
     # Seconds the Ruby process of its own may take to end once its input
     # is closed, before it's killed, with what it started (see #stop).
     STOP_WAIT = 10
+
+    # The environment variable that names the file a process benchmark
+    # that reports its own CPU time (see DSL#duel_process) writes it to,
+    # in nanoseconds.
+    REPORT = "DUEL_CPU_FILE"
 
     # Runs for the worker +label+, in +chdir+ with +env+ (over the
     # runner's own), each process's output to +log+. A run that takes
@@ -51,12 +57,13 @@ module Duel
 
     # Runs +command+ (as Process.spawn takes it) once, and returns its
     # sample ({"timed" => {"cpu" => nanoseconds}, "peak" => bytes or nil},
-    # as a worker's has it). One that fails, or takes more than the
+    # as a worker's has it): if +reported+, with the CPU time the process
+    # reported (see .once). One that fails, or takes more than the
     # timeout (it's killed, with what it started, and the Ruby process
     # that ran it), fails.
-    def run(command)
+    def run(command, reported: false)
       start unless @child
-      @requests.puts JSON.generate(command)
+      @requests.puts JSON.generate({"command" => command, "reported" => reported})
       # (Read on a thread of its own, waited for until the timeout: on JRuby
       # on Windows, IO.select takes Open3's pipe for ready before it is,
       # https://github.com/jruby/jruby/issues/5765, and wait_readable
@@ -95,8 +102,9 @@ module Duel
       @child = nil
     end
 
-    # Runs a process for each line of +input+ (a command, in JSON) after
-    # its first, with what that says ({"env", "chdir", "log"}), and
+    # Runs a process for each line of +input+ after its first (a command,
+    # and whether it reports its own CPU time: {"command", "reported"}, in
+    # JSON), with what that first says ({"env", "chdir", "log"}), and
     # reports each (see .once) as a line of +output+, at once, until the
     # input ends: run in the Ruby process of its own.
     def self.main(input: $stdin, output: $stdout)
@@ -104,7 +112,9 @@ module Duel
       spec = JSON.parse(first)
       output.sync = true
       while (line = input.gets)
-        output.puts JSON.generate(once(JSON.parse(line), spec.fetch("env"), spec.fetch("chdir"), spec.fetch("log")))
+        request = JSON.parse(line)
+        output.puts JSON.generate(once(request.fetch("command"), spec.fetch("env"), spec.fetch("chdir"), spec.fetch("log"),
+          reported: request.fetch("reported")))
       end
     end
 
@@ -116,7 +126,17 @@ module Duel
     # CycleClock). A command that can't start (there's no such program,
     # say, or on Windows, a shell command with no COMSPEC in +env+ to
     # find cmd.exe by) failed, and took nothing.
-    def self.once(command, env, chdir, log, windows: Platform::WINDOWS, starter: Spawn::STARTER)
+    #
+    # If +reported+, the CPU time is the one the process reported: the
+    # nanoseconds it wrote to the file (next to +log+) that REPORT names
+    # in its environment. Its peak memory isn't told then: it's the whole
+    # process's. One that exits without reporting a number failed.
+    def self.once(command, env, chdir, log, reported: false, windows: Platform::WINDOWS, starter: Spawn::STARTER)
+      report = "#{log}.cpu"
+      if reported
+        FileUtils.rm_f(report)
+        env = {**env, REPORT => report}
+      end
       before = cpu
       begin
         child = starter.logged(env, command, log: log, mode: "w", chdir: chdir, unsetenv_others: true, close_others: true)
@@ -132,10 +152,23 @@ module Duel
         else
           taken = cpu - before
         end
-        {"cpu" => taken, "peak" => peak, "failed" => (Spawn.why(code, signal) unless code == 0)} #: ended
+        failed = Spawn.why(code, signal) unless code == 0
+        return {"cpu" => taken, "peak" => peak, "failed" => failed} if failed || !reported
+
+        report_of(report)
       ensure
         spawned&.close
       end
+    end
+
+    # What a process that reports its own CPU time took: the nanoseconds
+    # it wrote to +report+ (a whole number, 0 or more), or else it failed.
+    def self.report_of(report)
+      written = File.exist?(report) ? File.read(report).strip : ""
+      return {"cpu" => Integer(written, 10), "peak" => nil, "failed" => nil} if written.match?(/\A\d+\z/)
+
+      {"cpu" => 0, "peak" => nil, "failed" => "reported no CPU time: write the nanoseconds it took to the file #{REPORT} names " \
+        "(#{written.empty? ? "it wrote none" : "it wrote #{written[0, 40].inspect}"})"}
     end
 
     # The CPU time of the children waited for so far, in nanoseconds.

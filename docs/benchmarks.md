@@ -326,3 +326,33 @@ To check an order that your code claims, fastest first, such as a list
 of backends it prefers, in one version, see the
 [duel-rank](../plugins/rank) plugin, whose `duel rank` fails where a
 later alternative is faster than an earlier one.
+
+### A process that reports its own time
+
+JRuby starts a JVM before it runs any of your code, and in a short
+program that can take most of the time. To compare only your code, time
+it yourself and pass `reported: true`:
+
+```ruby
+duel_process "parse: a large file", "bin/parse", "big.json", reported: true
+```
+
+In the program, write the CPU time it took, in whole nanoseconds, to the
+file that `DUEL_CPU_FILE` names:
+
+```ruby
+start = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond)
+parse(File.read(ARGV.fetch(0)))
+taken = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond) - start
+File.write(ENV.fetch("DUEL_CPU_FILE"), taken.to_s)
+```
+
+JRuby doesn't have that clock. Read the JVM's instead, which is in
+nanoseconds too:
+
+```ruby
+java.lang.management.ManagementFactory.getOperatingSystemMXBean.getProcessCpuTime
+```
+
+If the program doesn't write a number, the benchmark fails. Its peak
+memory isn't judged, because that includes the start.

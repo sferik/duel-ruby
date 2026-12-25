@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `duel_process … reported: true` judges a process on the CPU time that it
+  measures itself, so a virtual machine's start isn't counted. See
+  [A process that reports its own time](docs/benchmarks.md#a-process-that-reports-its-own-time).
+
 ### Fixed
 
 - Adding the label that accepts a regression to a pull request, or

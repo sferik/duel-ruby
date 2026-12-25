@@ -29,7 +29,7 @@ module Duel
     def self.sampled: (Integer cpu, Integer? peak) -> sampled
 
     # Runs +command+ once, and returns its sample.
-    def run: (Array[String] command) -> sampled
+    def run: (Array[String] command, ?reported: bool) -> sampled
 
     # Ends the Ruby process of its own, if it started.
     def stop: (?wait: Integer | Float) -> void
@@ -39,12 +39,19 @@ module Duel
     def self.main: (?input: IO, ?output: IO) -> void
 
     # Runs +command+ once, and returns what it took.
-    def self.once: (Array[String] command, Hash[String, String?] env, String chdir, String log, ?windows: bool, ?starter: Spawn::starter) -> ended
+    def self.once: (Array[String] command, Hash[String, String?] env, String chdir, String log, ?reported: bool, ?windows: bool,
+                    ?starter: Spawn::starter) -> ended
+
+    # What a process that reports its own CPU time took, as it wrote it
+    # to +report+.
+    def self.report_of: (String report) -> ended
 
     # The CPU time of the children waited for so far, in nanoseconds.
     def self.cpu: () -> Integer
 
     STOP_WAIT: Integer
+
+    REPORT: String
 
     private
 
