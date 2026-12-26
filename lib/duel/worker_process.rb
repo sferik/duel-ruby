@@ -121,10 +121,7 @@ module Duel
       # (Code, or a script, without a command.)
       script = process["script"]
       code = process.fetch("code") #: String
-      # (This worker's copies of its version's native extensions first,
-      # where it has them: see Lane.copy_native.)
-      libs = [@env[Config::NATIVE_COPIES], File.join(@root, "lib"), *@gems].compact
-      command = process.fetch("command") || [*(@launch ||= Rubies.launch(@ruby, @engine, @env)), *libs.flat_map { |lib| ["-I", lib] }, *(script || ["-e", code])]
+      command = process.fetch("command") || [*(@launch ||= Rubies.launch(@ruby, @engine, @env)), "-r", preload, *(script || ["-e", code])]
       runs = @runs ||= ProcessSample.new(@label, env: @env, chdir: @root, log: File.join(@dir, "#{@label}.log"), timeout: @timeout)
       runs.run(command, reported: process.fetch("reported"))
     end
@@ -141,6 +138,25 @@ module Duel
     def kill = @child.kill
 
     private
+
+    # The file a process benchmark's Ruby loads first, which puts its
+    # version's lib/ on the load path once Bundler has set up the bundle.
+    # With -I, it would be there as Bundler evaluates the candidate's
+    # gemspec, and one that requires its version from the load path would
+    # get the baseline's, not the lockfile's, which a frozen bundle
+    # refuses. (Bundler is loaded here because some Rubies load the
+    # command line's -r before RUBYOPT's.)
+    def preload
+      @preload ||= File.join(@dir, "#{@label}.rb").tap do |path|
+        # (This worker's copies of its version's native extensions first,
+        # where it has them: see Lane.copy_native.)
+        libs = [@env[Config::NATIVE_COPIES], File.join(@root, "lib"), *@gems].compact
+        File.write(path, <<~RUBY)
+          require ENV["BUNDLER_SETUP"] if ENV["BUNDLER_SETUP"]
+          $LOAD_PATH.unshift(#{libs.map(&:dump).join(", ")})
+        RUBY
+      end
+    end
 
     # What the worker says first (see Worker#hello), once it has loaded
     # and connected to +server+ (see #accept). One that doesn't get that
