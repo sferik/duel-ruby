@@ -177,12 +177,12 @@ class FakeWorkersTest < DuelTest
     given = []
     w.benchmark("q", process: process.merge("code" => "1")) do |side, n, label|
       given << [side, label]
-      {"timed" => {"cpu" => n}, "heap" => 0, "peak" => 9}
+      {"timed" => {"cpu" => n}, "taken" => 5, "heap" => 0, "peak" => 9}
     end
     worker = w.make("base-1", "/b", "/h", "/d")
 
-    assert_equal({"timed" => {"cpu" => 7}, "counted" => {}, "heap" => 0, "peak" => 1 << 20}, worker.run(process))
-    assert_equal({"timed" => {"cpu" => 1}, "counted" => {}, "heap" => 0, "peak" => 9}, worker.run(process.merge("code" => "1")))
+    assert_equal({"timed" => {"cpu" => 7}, "taken" => 7, "counted" => {}, "heap" => 0, "peak" => 1 << 20}, worker.run(process))
+    assert_equal({"timed" => {"cpu" => 1}, "taken" => 5, "counted" => {}, "heap" => 0, "peak" => 9}, worker.run(process.merge("code" => "1")))
     assert_equal [["baseline", "base-1"]], given
     assert_equal [["base-1", "p", {process:}], ["base-1", "q", {process: process.merge("code" => "1")}]], w.requests("run")
     unknown = {"command" => nil}

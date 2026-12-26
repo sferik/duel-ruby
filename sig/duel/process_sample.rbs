@@ -4,10 +4,10 @@ module Duel
   # @api private
   class ProcessSample
     # A process's sample, as a worker's has it.
-    type sampled = { "timed" => Hash[String, Integer], "counted" => Hash[String, Integer], "heap" => Integer, "peak" => Integer? }
+    type sampled = { "timed" => Hash[String, Integer], "taken" => Integer, "counted" => Hash[String, Integer], "heap" => Integer, "peak" => Integer? }
 
     # What the process of its own reports of a run.
-    type ended = { "cpu" => Integer, "peak" => Integer?, "failed" => String? }
+    type ended = { "cpu" => Integer, "taken" => Integer, "peak" => Integer?, "failed" => String? }
 
 
     @label: String
@@ -26,7 +26,7 @@ module Duel
     def self.fastest: (Array[sampled] samples) -> sampled
 
     # A process benchmark's sample: its CPU time and peak memory.
-    def self.sampled: (Integer cpu, Integer? peak) -> sampled
+    def self.sampled: (Integer cpu, Integer taken, Integer? peak) -> sampled
 
     # Runs +command+ once, and returns its sample.
     def run: (Array[String] command, ?reported: bool) -> sampled
@@ -43,8 +43,8 @@ module Duel
                     ?starter: Spawn::starter) -> ended
 
     # What a process that reports its own CPU time took, as it wrote it
-    # to +report+.
-    def self.report_of: (String report) -> ended
+    # to +report+, and +taken+ in all.
+    def self.report_of: (String report, Integer taken) -> ended
 
     # The CPU time of the children waited for so far, in nanoseconds.
     def self.cpu: () -> Integer

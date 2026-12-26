@@ -42,22 +42,24 @@ module Duel
     end
 
     # The fastest of +samples+ (one version's runs, as #run returns them):
-    # the least CPU time, and the least peak memory where every one has
-    # it.
+    # the least CPU time, judged and taken, and the least peak memory
+    # where every one has it.
     def self.fastest(samples)
       peaks = samples.map { |sample| sample.fetch("peak") }
       cpu = samples.map { |sample| sample.fetch("timed").fetch("cpu") }.min #: Integer
-      sampled(cpu, (peaks.min unless peaks.include?(nil)))
+      taken = samples.map { |sample| sample.fetch("taken") }.min #: Integer
+      sampled(cpu, taken, (peaks.min unless peaks.include?(nil)))
     end
 
-    # A process benchmark's sample, as a worker's is: its CPU time
-    # (nanoseconds) and its peak memory (bytes, or nil), counting nothing
-    # and leaving no heap.
-    def self.sampled(cpu, peak) = {"timed" => {"cpu" => cpu}, "counted" => {}, "heap" => 0, "peak" => peak}
+    # A process benchmark's sample, as a worker's is: the CPU time it's
+    # judged on and the CPU time the whole process took (nanoseconds, the
+    # same unless it reported its own), and its peak memory (bytes, or
+    # nil), counting nothing and leaving no heap.
+    def self.sampled(cpu, taken, peak) = {"timed" => {"cpu" => cpu}, "taken" => taken, "counted" => {}, "heap" => 0, "peak" => peak}
 
     # Runs +command+ (as Process.spawn takes it) once, and returns its
-    # sample ({"timed" => {"cpu" => nanoseconds}, "peak" => bytes or nil},
-    # as a worker's has it): if +reported+, with the CPU time the process
+    # sample ({"timed" => {"cpu" => nanoseconds}, "taken" => nanoseconds,
+    # "peak" => bytes or nil}, see .sampled): if +reported+, with the CPU time the process
     # reported (see .once). One that fails, or takes more than the
     # timeout (it's killed, with what it started, and the Ruby process
     # that ran it), fails.
@@ -85,7 +87,7 @@ module Duel
       failed = ended.fetch("failed")
       raise Failed, Spawn.with_tail("#{@label}: #{command.join(" ")} #{failed}", @log) if failed
 
-      ProcessSample.sampled(ended.fetch("cpu"), ended.fetch("peak"))
+      ProcessSample.sampled(ended.fetch("cpu"), ended.fetch("taken"), ended.fetch("peak"))
     end
 
     # Ends the Ruby process of its own, if it started: closing its input
@@ -119,15 +121,16 @@ module Duel
     end
 
     # Runs +command+ once, in +chdir+ with +env+ alone, its output to
-    # +log+, and returns what it took: its CPU time, its peak memory (or
-    # nil), and how it failed (or nil). On Windows, whose children's CPU
+    # +log+, and returns what it took: its CPU time (to judge, and what it
+    # took in all, the same here), its peak memory (or nil), and how it
+    # failed (or nil). On Windows, whose children's CPU
     # time Process.times doesn't have, what its own handle on the process
     # says (see Native::Windows::Spawned), its cycles in nanoseconds (see
     # CycleClock). A command that can't start (there's no such program,
     # say, or on Windows, a shell command with no COMSPEC in +env+ to
     # find cmd.exe by) failed, and took nothing.
     #
-    # If +reported+, the CPU time is the one the process reported: the
+    # If +reported+, the CPU time to judge is the one the process reported: the
     # nanoseconds it wrote to the file (next to +log+) that REPORT names
     # in its environment. Its peak memory isn't told then: it's the whole
     # process's. One that exits without reporting a number failed.
@@ -141,7 +144,7 @@ module Duel
       begin
         child = starter.logged(env, command, log: log, mode: "w", chdir: chdir, unsetenv_others: true, close_others: true)
       rescue SystemCallError => e
-        return {"cpu" => 0, "peak" => nil, "failed" => "couldn't start: #{e}"}
+        return {"cpu" => 0, "taken" => 0, "peak" => nil, "failed" => "couldn't start: #{e}"}
       end
       spawned = Native::Windows::Spawned.open(child.pid) if windows
       begin
@@ -153,21 +156,22 @@ module Duel
           taken = cpu - before
         end
         failed = Spawn.why(code, signal) unless code == 0
-        return {"cpu" => taken, "peak" => peak, "failed" => failed} if failed || !reported
+        return {"cpu" => taken, "taken" => taken, "peak" => peak, "failed" => failed} if failed || !reported
 
-        report_of(report)
+        report_of(report, taken)
       ensure
         spawned&.close
       end
     end
 
-    # What a process that reports its own CPU time took: the nanoseconds
-    # it wrote to +report+ (a whole number, 0 or more), or else it failed.
-    def self.report_of(report)
+    # What a process that reports its own CPU time took, +taken+ in all:
+    # the nanoseconds it wrote to +report+ (a whole number, 0 or more), or
+    # else it failed.
+    def self.report_of(report, taken)
       written = File.exist?(report) ? File.read(report).strip : ""
-      return {"cpu" => Integer(written, 10), "peak" => nil, "failed" => nil} if written.match?(/\A\d+\z/)
+      return {"cpu" => Integer(written, 10), "taken" => taken, "peak" => nil, "failed" => nil} if written.match?(/\A\d+\z/)
 
-      {"cpu" => 0, "peak" => nil, "failed" => "reported no CPU time: write the nanoseconds it took to the file #{REPORT} names " \
+      {"cpu" => 0, "taken" => taken, "peak" => nil, "failed" => "reported no CPU time: write the nanoseconds it took to the file #{REPORT} names " \
         "(#{written.empty? ? "it wrote none" : "it wrote #{written[0, 40].inspect}"})"}
     end
 

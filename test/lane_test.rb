@@ -2318,9 +2318,50 @@ class LaneVersionsTest < DuelTest
       workers.benchmark("boot", process: {"command" => nil, "code" => "1", "runs" => nil})
       l = lane(processes: 2)
 
-      assert_equal 3, l.send(:process_runs, [[{"timed" => {"cpu" => 0}}, {"timed" => {"cpu" => 0}}]]), "none at all, as good as nothing"
-      assert_equal "2", l.send(:process_runs, [[{"timed" => {"cpu" => 400_000_000}}, {"timed" => {"cpu" => 0}}]]).inspect, "a whole number"
+      assert_equal 3, l.send(:process_runs, [[{"taken" => 0}, {"taken" => 0}]]), "none at all, as good as nothing"
+      assert_equal "2", l.send(:process_runs, [[{"taken" => 400_000_000}, {"taken" => 0}]]).inspect, "a whole number"
       l.stop
+    end
+  end
+
+  # One that reports its own CPU time takes as many runs as the whole
+  # process's asks for: what it leaves out (a VM's start) takes as long.
+  def test_a_reported_process_benchmarks_runs
+    with_fake_workers do |workers|
+      workers.benchmark("boot", process: {"command" => nil, "code" => "1", "runs" => nil, "reported" => true}) do
+        {"timed" => {"cpu" => 10_000_000}, "taken" => 1_200_000_000, "peak" => nil}
+      end
+      l = lane(processes: 2)
+      result = l.compare("boot")
+      l.stop
+
+      assert_equal 2 * (Duel::Lane::PROCESS_WARMUP + 8), workers.requests("run").size, "a run a sample"
+      assert_equal 10_000_000, result.timed.fetch("cpu").fetch("candidate"), "judged on what it reported"
+    end
+  end
+
+  # One where both versions report less than is judged (in milliseconds,
+  # say) fails: it would pass unjudged. One that rises from less is
+  # judged, and one that doesn't report its own isn't held to it.
+  def test_a_process_benchmark_that_reports_too_little
+    {[10, 30] => true, [0, 0] => true, [299_999, 299_999] => true, [10, 300_000] => false, [300_000, 10] => false}.each do |(base, candidate), fails|
+      [true, false].each do |reported|
+        with_fake_workers do |workers|
+          workers.benchmark("boot", process: {"command" => nil, "code" => "1", "runs" => 1, "reported" => reported}) do |side, _, _|
+            {"timed" => {"cpu" => (side == "candidate") ? candidate : base}, "taken" => 1_000_000_000}
+          end
+          l = lane(processes: 2)
+          if reported && fails
+            error = assert_raises(Duel::Failed) { l.compare("boot") }
+
+            assert_equal "both versions reported too little CPU time to be judged (under 0.3ms): write it to the file DUEL_CPU_FILE " \
+              "names in nanoseconds, and measure more work if it is", error.message
+          else
+            assert_equal fails, l.compare("boot").timed.empty?, "#{base} to #{candidate}, reported: #{reported}"
+          end
+          l.stop
+        end
+      end
     end
   end
 

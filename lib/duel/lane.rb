@@ -573,13 +573,20 @@ module Duel
     # fastest of a few fresh processes (see #pair and #process_runs), as
     # its one iteration, paired as any other's, after PROCESS_WARMUP pairs
     # (the first runs read files the disk's cache hasn't yet), and each
-    # version's least peak memory, where it can be told.
+    # version's least peak memory, where it can be told. One that reports
+    # its own CPU time (see ProcessSample::REPORT) fails if both versions
+    # report less than is judged: left unjudged, it would pass whichever
+    # is faster, and it has likely reported it in another unit.
     def measure_process(name, result)
       @peaks = taking_part.transform_values { [] }
       result.n = 1
       floors = Array.new(PROCESS_WARMUP) { |i| pair(name, 1, i) }
       # (A process benchmark's.)
       process = process_of(name) #: Definition::process
+      if process["reported"] && below_cpu_floor?(floors)
+        raise Failed, "both versions reported too little CPU time to be judged (under #{cpu_spec.fetch("floor").fdiv(1_000_000)}ms): " \
+          "write it to the file #{ProcessSample::REPORT} names in nanoseconds, and measure more work if it is"
+      end
       judge(name, process.fetch("runs") || process_runs(floors), floors, result)
       return if @peaks.values.flatten.include?(nil)
 
@@ -591,11 +598,12 @@ module Duel
     # The runs a process benchmark's sample takes, by its warm-up's
     # samples (+floors+, of a run each): as many as take
     # PROCESS_SAMPLE_NS of CPU time on the slower version, up to
-    # PROCESS_RUNS, and one at least. A short process varies the most, and
+    # PROCESS_RUNS, and one at least. (The whole process's, even if it
+    # reports its own: what it leaves out takes as long.) A short process varies the most, and
     # the fastest of a few is steadier, but a long one's pairs take long
     # enough as they are.
     def process_runs(floors)
-      longest = floors.flatten.map { |sample| sample.fetch("timed").fetch("cpu") }.max #: Integer
+      longest = floors.flatten.map { |sample| sample.fetch("taken") }.max #: Integer
       # (Any number, for one that took none at all.)
       PROCESS_SAMPLE_NS.fdiv(longest).clamp(1, PROCESS_RUNS).floor
     end

@@ -145,7 +145,8 @@ class ProcessSampleTest < DuelTest
     end
     again = noting { runs.run(ruby("1")) }
 
-    assert_equal %w[timed counted heap peak], heavy.keys
+    assert_equal %w[timed taken counted heap peak], heavy.keys
+    assert_equal heavy.fetch("timed").fetch("cpu"), heavy.fetch("taken"), "judged on all it took"
     assert_equal [{}, 0], heavy.values_at("counted", "heap")
     assert_operator heavy.fetch("timed").fetch("cpu"), :>, light.fetch("timed").fetch("cpu")
     assert_operator again.fetch("timed").fetch("cpu"), :<, heavy.fetch("timed").fetch("cpu"), "each run's own"
@@ -231,7 +232,7 @@ class ProcessSampleTest < DuelTest
     if Duel::Platform::JRUBY_ON_WINDOWS
       assert_equal "exited with 3", ran.fetch("failed")
     else
-      assert_equal({"cpu" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - exit 3"}, ran)
+      assert_equal({"cpu" => 0, "taken" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - exit 3"}, ran)
     end
   end
 
@@ -243,7 +244,7 @@ class ProcessSampleTest < DuelTest
     if jruby_shell?
       assert_equal "exited with 127", ran.fetch("failed")
     else
-      assert_equal({"cpu" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - duel-no-such-program"}, ran)
+      assert_equal({"cpu" => 0, "taken" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - duel-no-such-program"}, ran)
     end
   end
 
@@ -438,7 +439,7 @@ class ProcessSampleTest < DuelTest
     if jruby_shell? # (see test_a_process_that_cant_start)
       assert_equal "exited with 127", missing.fetch("failed")
     else
-      assert_equal({"cpu" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - duel-no-such-program"}, missing)
+      assert_equal({"cpu" => 0, "taken" => 0, "peak" => nil, "failed" => "couldn't start: No such file or directory - duel-no-such-program"}, missing)
     end
   end
 
@@ -453,12 +454,12 @@ class ProcessSampleTest < DuelTest
     assert_equal [[10]], joined
   end
 
-  # The fastest of a version's runs: their least CPU time, and least peak
-  # memory, where each has one.
+  # The fastest of a version's runs: their least CPU time, judged and
+  # taken, and least peak memory, where each has one.
   def test_fastest
-    samples = [[30, 7], [20, 5], [25, 6]].map { |cpu, peak| {"timed" => {"cpu" => cpu}, "counted" => {}, "heap" => 0, "peak" => peak} }
+    samples = [[30, 90, 7], [20, 95, 5], [25, 80, 6], [26, 85, 8]].map { |cpu, taken, peak| {"timed" => {"cpu" => cpu}, "taken" => taken, "counted" => {}, "heap" => 0, "peak" => peak} }
 
-    assert_equal({"timed" => {"cpu" => 20}, "counted" => {}, "heap" => 0, "peak" => 5}, Duel::ProcessSample.fastest(samples))
+    assert_equal({"timed" => {"cpu" => 20}, "taken" => 80, "counted" => {}, "heap" => 0, "peak" => 5}, Duel::ProcessSample.fastest(samples))
     samples.last["peak"] = nil
 
     assert_nil Duel::ProcessSample.fastest(samples).fetch("peak")
@@ -493,13 +494,13 @@ class ProcessSampleTest < DuelTest
     requests.puts JSON.generate({"command" => ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '9')"), "reported" => true})
 
     assert replies.wait_readable(30)
-    assert_equal({"cpu" => 9, "peak" => nil, "failed" => nil}, JSON.parse(replies.gets))
+    assert_equal({"cpu" => 9, "peak" => nil, "failed" => nil}, JSON.parse(replies.gets).except("taken"))
     requests.close
     thread.join
     output.close
     (ran, logged), (failed,), (killed,) = reports
 
-    assert_equal %w[cpu peak failed], ran.keys
+    assert_equal %w[cpu taken peak failed], ran.keys
     assert_operator ran.fetch("cpu"), :>, 1_000_000
     assert_operator failed.fetch("cpu"), :<, ran.fetch("cpu"), "an exit, not work too"
     assert_nil ran.fetch("failed")
@@ -568,7 +569,7 @@ class ProcessSampleTest < DuelTest
     end
 
     assert_equal [@spawned.first.first], opened
-    assert_equal({"cpu" => 1_500_000, "peak" => 4096, "failed" => "exited with 3"}, ran)
+    assert_equal({"cpu" => 1_500_000, "taken" => 1_500_000, "peak" => 4096, "failed" => "exited with 3"}, ran)
     assert spawned.closed
     spawned.closed = false
     # (Waited for by Native::Child, or through Open3, by its thread.)
@@ -611,7 +612,8 @@ class ProcessSampleTest < DuelTest
     write = "File.write(ENV.fetch('DUEL_CPU_FILE'), \" 0123\\n\") unless File.exist?(ENV.fetch('DUEL_CPU_FILE'))"
     ran = noting { Duel::ProcessSample.once(ruby(write), env, tmpdir, @log, reported: true, windows: false) }
 
-    assert_equal({"cpu" => 123, "peak" => nil, "failed" => nil}, ran, "in base 10, the space around it left out")
+    assert_equal({"cpu" => 123, "peak" => nil, "failed" => nil}, ran.except("taken"), "in base 10, the space around it left out")
+    assert_operator ran.fetch("taken"), :>, 1_000_000, "and what the whole process took: its Ruby's start"
     # (JRuby on Windows unsets the others one by one: see Spawn.)
     assert_equal env.merge("DUEL_CPU_FILE" => report), @spawned.first[1].first.compact, "with its environment"
     plain = noting { Duel::ProcessSample.once(ruby("p ENV.key?('DUEL_CPU_FILE')"), env, tmpdir, @log, windows: false) }
@@ -638,6 +640,7 @@ class ProcessSampleTest < DuelTest
      "File.write(ENV.fetch('DUEL_CPU_FILE'), 'x' * 50)" => "it wrote #{("x" * 40).inspect}"}.each do |code, wrote|
       ran = noting { Duel::ProcessSample.once(ruby(code), env, tmpdir, @log, reported: true) }
 
+      assert_operator ran.delete("taken"), :>, 0
       assert_equal({"cpu" => 0, "peak" => nil, "failed" => "reported no CPU time: write the nanoseconds it took to the file DUEL_CPU_FILE " \
         "names (#{wrote})"}, ran)
     end
@@ -647,6 +650,7 @@ class ProcessSampleTest < DuelTest
   def test_a_run_reported
     reported = run_once(*ruby("File.write(ENV.fetch('DUEL_CPU_FILE'), '42')"), reported: true)
 
+    assert_operator reported.delete("taken"), :>, 1_000_000, "what the whole process took"
     assert_equal({"timed" => {"cpu" => 42}, "counted" => {}, "heap" => 0, "peak" => nil}, reported)
     error = assert_raises(Duel::Failed) { run_once(*ruby("1"), reported: true) }
 

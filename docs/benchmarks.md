@@ -330,21 +330,20 @@ later alternative is faster than an earlier one.
 ### A process that reports its own time
 
 JRuby starts a JVM before it runs any of your code, and in a short
-program that can take most of the time. To compare only your code, time
-it yourself and pass `reported: true`:
+program that can take most of the time. To compare only your code, pass
+`reported: true`, time it yourself, and write the CPU time it took, in
+whole nanoseconds, to the file that `DUEL_CPU_FILE` names:
 
 ```ruby
-duel_process "parse: a large file", "bin/parse", "big.json", reported: true
-```
+duel_process "parse: a large file", reported: true, code: <<~'RUBY'
+  require "my_gem"
 
-In the program, write the CPU time it took, in whole nanoseconds, to the
-file that `DUEL_CPU_FILE` names:
-
-```ruby
-start = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond)
-parse(File.read(ARGV.fetch(0)))
-taken = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond) - start
-File.write(ENV.fetch("DUEL_CPU_FILE"), taken.to_s)
+  json = File.read("big.json")
+  start = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond)
+  MyGem.parse(json)
+  taken = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID, :nanosecond) - start
+  File.write(ENV.fetch("DUEL_CPU_FILE"), taken.to_s)
+RUBY
 ```
 
 JRuby doesn't have that clock. Read the JVM's instead, which is in
@@ -354,5 +353,17 @@ nanoseconds too:
 java.lang.management.ManagementFactory.getOperatingSystemMXBean.getProcessCpuTime
 ```
 
-If the program doesn't write a number, the benchmark fails. Its peak
+A program of your own, such as `bin/parse`, can report its time too:
+
+```ruby
+duel_process "bin/parse: a large file", "bin/parse", "big.json", reported: true
+```
+
+But merge the change that makes it write the file first, and add the
+benchmark after: each version runs its own `bin/parse`, and until the
+base version's writes the file, the benchmark fails. With `code:`, both
+versions run the benchmark's code, so it can all go in one pull request.
+
+If the program doesn't write a number, or both versions report less than
+0.3 ms, which is too little to judge, the benchmark fails. Its peak
 memory isn't judged, because that includes the start.

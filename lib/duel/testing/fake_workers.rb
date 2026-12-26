@@ -95,7 +95,8 @@ module Duel
       # or by default CPU time per_iteration, two allocations and 1 KB per
       # iteration. A +process+ benchmark's runs (see Worker#run) are the
       # block's too (of one iteration), with a "peak" of their own (by
-      # default, 1 MB). Its +meta+ is what its kind of run knows of it (see
+      # default, 1 MB), and the CPU time "taken" by the whole process (by
+      # default, what's timed). Its +meta+ is what its kind of run knows of it (see
       # DSL#duel's meta:). With +only+, a version ("baseline" or
       # "candidate"), only that version's workers define it. Its +file+ is the
       # one that defines it.
@@ -158,7 +159,8 @@ module Duel
         when "run"
           measured = @measures.fetch(name).call(worker.side, 1, worker.label)
           none = {} #: Hash[String, untyped]
-          {"timed" => measured.fetch("timed"), "counted" => none, "heap" => 0, "peak" => measured.fetch("peak", 1 << 20)}
+          timed = measured.fetch("timed")
+          {"timed" => timed, "taken" => measured.fetch("taken", timed.fetch("cpu")), "counted" => none, "heap" => 0, "peak" => measured.fetch("peak", 1 << 20)}
         when "memory" then {"peak" => next_peak(worker.side)}
         when "laps" then {"laps" => next_laps(worker)}
         when "jit"
