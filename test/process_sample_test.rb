@@ -613,7 +613,9 @@ class ProcessSampleTest < DuelTest
     ran = noting { Duel::ProcessSample.once(ruby(write), env, tmpdir, @log, reported: true, windows: false) }
 
     assert_equal({"cpu" => 123, "peak" => nil, "failed" => nil}, ran.except("taken"), "in base 10, the space around it left out")
-    assert_operator ran.fetch("taken"), :>, 1_000_000, "and what the whole process took: its Ruby's start"
+    # (On Windows, Process.times, which this reads, doesn't have its children's:
+    # see test_a_run_reported.)
+    assert_operator ran.fetch("taken"), :>, 1_000_000, "and what the whole process took: its Ruby's start" unless Duel::Platform::WINDOWS
     # (JRuby on Windows unsets the others one by one: see Spawn.)
     assert_equal env.merge("DUEL_CPU_FILE" => report), @spawned.first[1].first.compact, "with its environment"
     plain = noting { Duel::ProcessSample.once(ruby("p ENV.key?('DUEL_CPU_FILE')"), env, tmpdir, @log, windows: false) }
