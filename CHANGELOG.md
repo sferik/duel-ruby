@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   puts its own `lib/` first on the load path, the baseline's process ran
   the candidate's code. Each version's `lib/` now goes first on the load
   path once Bundler has set up.
+- A process that fails shows its error, not only the end of the error's
+  backtrace: each backtrace is cut to its first three lines.
 
 ## [0.5.0] - 2026-12-22
 
