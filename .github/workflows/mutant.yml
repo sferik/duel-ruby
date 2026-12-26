@@ -25,7 +25,7 @@ env:
   # Subjects a runner takes, sized so a shard of the slowest stays well
   # inside the timeout below (each mutation reruns the tests that cover
   # its subject).
-  SUBJECTS_PER_SHARD: 20
+  SUBJECTS_PER_SHARD: 5
   # A ceiling on the fan-out: past it, shards grow rather than runners.
   MAX_SHARDS: 12
 
