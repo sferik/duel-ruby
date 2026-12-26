@@ -24,6 +24,7 @@ module Duel
     @engine: String
     @child: Spawn::Child
     @launch: Array[String]?
+    @preload: String?
     @runs: ProcessSample?
     @description: String
     @extensions: Hash[String, String]
@@ -97,6 +98,10 @@ module Duel
     def stop: (?wait: Integer | Float) -> void
 
     private
+
+    # The file a process benchmark's Ruby loads first, which puts its
+    # version's lib/ on the load path once Bundler has set up.
+    def preload: () -> String
 
     # What the worker says first, once it has loaded and connected. One
     # that doesn't get that far is killed, and its connection closed.
