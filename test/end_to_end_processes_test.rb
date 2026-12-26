@@ -29,6 +29,50 @@ class EndToEndProcessesTest < DuelTest
     end
   end
 
+  # Each version's own code, in the candidate's bundle, where the two
+  # differ in version: a gemspec that requires the version from the load
+  # path has the candidate's, as its lockfile does, or Bundler, whose
+  # bundle is frozen on CI, would refuse to run the baseline.
+  def test_a_process_benchmark_of_another_version_in_a_frozen_bundle
+    base = bundled(File.join(tmpdir, "base"), "1.0.0")
+    candidate = bundled(File.join(tmpdir, "candidate"), "2.0.0")
+    env = {"BUNDLE_GEMFILE" => File.join(candidate, "Gemfile"), "BUNDLE_LOCKFILE" => nil, "BUNDLE_FROZEN" => "true",
+           "BUNDLER_SETUP" => File.expand_path("../setup.rb", Bundler::SharedHelpers.method(:root).source_location.first)}
+    [base, candidate].each do |root|
+      worker = Duel::WorkerProcess.allocate
+      {label: "base-1", root: root, dir: tmpdir, env: env, ruby: RbConfig.ruby, engine: RUBY_ENGINE, gems: [], timeout: 120.0}
+        .each { |name, value| worker.instance_variable_set(:"@#{name}", value) }
+      code = %(require "bundled"\nabort Bundled::ROOT unless Bundled::ROOT == #{File.join(root, "lib").dump})
+
+      assert_operator worker.run({"command" => nil, "code" => code, "reported" => false}).fetch("timed").fetch("cpu"), :>, 0
+    ensure
+      worker&.instance_variable_get(:@runs)&.stop
+    end
+  end
+
+  # A gem of +version+ in +root+, with its lockfile.
+  def bundled(root, version)
+    {"lib/bundled/version.rb" => "module Bundled\n  VERSION = #{version.dump}\nend\n",
+     "lib/bundled.rb" => "require \"bundled/version\"\nBundled::ROOT = __dir__\n",
+     "Gemfile" => "gemspec\n",
+     "Gemfile.lock" => "PATH\n  remote: .\n  specs:\n    bundled (#{version})\n\nGEM\n  specs:\n\n" \
+                       "PLATFORMS\n  #{Gem::Platform.local}\n  ruby\n\nDEPENDENCIES\n  bundled!\n",
+     "bundled.gemspec" => <<~RUBY}.each do |path, text|
+       $LOAD_PATH.push File.expand_path("lib", __dir__)
+       require "bundled/version"
+       Gem::Specification.new do |gem|
+         gem.name = "bundled"
+         gem.version = Bundled::VERSION
+         gem.summary = "A gem"
+         gem.authors = ["Its author"]
+       end
+     RUBY
+      FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+      File.write(File.join(root, path), text)
+    end
+    File.realpath(root)
+  end
+
   # One that reports its own CPU time is judged on that alone: work it
   # doesn't measure (its VM's start, say) isn't timed, and its peak
   # memory isn't judged.

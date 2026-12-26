@@ -531,6 +531,7 @@ class CLITest < DuelTest
     runner = Object.new
     runner.define_singleton_method(:run) { [:results] }
     runner.define_singleton_method(:passed?) { |results| results == [:results] && passed }
+    runner.define_singleton_method(:errors?) { |_| false }
     runner.define_singleton_method(:faster?) { |_| false }
     status = stub(Duel::Runner, :new, ->(*args, **options) { (made << [*args, options]) && runner }) do
       Dir.chdir(dir) { cli(*argv, env: env).run }

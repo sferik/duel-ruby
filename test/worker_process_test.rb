@@ -157,8 +157,9 @@ class WorkerProcessTest < DuelTest
 
     options = {env: {"E" => "1"}, chdir: "/base", log: File.join(@dir, "head-1.log"), timeout: 5.0}
 
-    assert_equal [[["head-1"], options], [%w[bin/rails runner 1], false], [[ruby, "-I", "/base/lib", "-e", "require 'x'"], true], [[ruby, "-I", "/base/lib", "/s.rb"], false], :stop], made,
+    assert_equal [[["head-1"], options], [%w[bin/rails runner 1], false], [[ruby, "-r", preload, "-e", "require 'x'"], true], [[ruby, "-r", preload, "/s.rb"], false], :stop], made,
       "each run's process, and whether it reports its own CPU time"
+    assert_equal preloaded("/base/lib"), File.read(preload)
   end
 
   # A process benchmark's processes load the worker's copies of its
@@ -171,7 +172,16 @@ class WorkerProcessTest < DuelTest
     runs = Struct.new(:log) { def run(command, reported:) = (log << command) && {"timed" => {}} }.new(made)
     stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1", "reported" => false}) }
 
-    assert_equal [RbConfig.ruby, "-I", "/lane/head-1.native", "-I", "/base/lib", "-e", "1"], made.first.last(7)
+    assert_equal [RbConfig.ruby, "-r", preload, "-e", "1"], made.first.last(5)
+    assert_equal preloaded("/lane/head-1.native", "/base/lib"), File.read(preload)
+  end
+
+  # What a process benchmark's Ruby loads first: Bundler, where there's a
+  # bundle, and then +libs+ go on the load path.
+  def preload = File.join(@dir, "head-1.rb")
+
+  def preloaded(*libs)
+    %(require ENV["BUNDLER_SETUP"] if ENV["BUNDLER_SETUP"]\n$LOAD_PATH.unshift(#{libs.map(&:dump).join(", ")})\n)
   end
 
   # Of the process that said hello, which may not be the one started.
@@ -261,7 +271,8 @@ class WorkerProcessTest < DuelTest
     runs = Struct.new(:log) { def run(command, reported:) = (log << command) && {"timed" => {}} }.new(made)
     stub(Duel::ProcessSample, :new, ->(*) { runs }) { worker.run({"command" => nil, "code" => "1", "reported" => false}) }
 
-    assert_equal [RbConfig.ruby, "-I", "/base/lib", "-I", "/gems/a/lib", "-I", "/gems/b/lib", "-e", "1"], made.first.last(9)
+    assert_equal [RbConfig.ruby, "-r", preload, "-e", "1"], made.first.last(5)
+    assert_equal preloaded("/base/lib", "/gems/a/lib", "/gems/b/lib"), File.read(preload)
   end
 
   # Where there are no Unix sockets (JRuby on Windows), over a port of
@@ -294,7 +305,7 @@ class WorkerProcessTest < DuelTest
       stub(Duel::ProcessSample, :new, ->(*, **) { runs }) { 2.times { worker.run({"command" => nil, "code" => "1", "reported" => false}) } }
     end
 
-    assert_equal [["/jvm", "-Dworker=false", "-I", "/base/lib", "-e", "1"]] * 2, made
+    assert_equal [["/jvm", "-Dworker=false", "-r", preload, "-e", "1"]] * 2, made
     assert_equal [[jruby, "jruby", Duel::Rubies.worker_environment({"E" => "1"}, "jruby", gc: :between_samples)], [jruby, "jruby", {"E" => "1"}]], asked
   end
 

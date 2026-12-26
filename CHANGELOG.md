@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `duel-comment.yml` that it calls, in a private repository too, where
   `pull_request_target` still runs, but no longer runs Duel again. See
   [Accept a regression with a label](docs/ci.md#accept-a-regression-with-a-label).
+- A process benchmark (`duel_process`) no longer fails in a frozen bundle,
+  as on CI, when the project's version has changed since the baseline.
+  Its process had the baseline's `lib/` on the load path as Bundler set
+  up, so a gemspec that requires its version from there got the
+  baseline's, which isn't the one in the lockfile. And where a gemspec
+  puts its own `lib/` first on the load path, the baseline's process ran
+  the candidate's code. Each version's `lib/` now goes first on the load
+  path once Bundler has set up.
+- A process that fails shows its error, not only the end of the error's
+  backtrace: each backtrace is cut to its first three lines.
+- The warning for a run that passes anyway (with `c.fail_on` or
+  `c.accept_label`) says "failed", not "slower", where a benchmark raised
+  an error.
 
 ## [0.5.0] - 2026-12-22
 

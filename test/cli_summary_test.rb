@@ -281,6 +281,9 @@ class CLISummaryTest < DuelTest
 
     assert_equal "Only a pull request fails (`c.fail_on`), so this push passes.", @summarized.first.last.fetch(:note)
     assert_equal [false, "fail_on"], @reported.first.last.values_at(:passed, :passed_anyway), "the JSON report's, of why"
+    run_faked(passed: false, errors: true, env: {"GITHUB_OUTPUT" => output, "GITHUB_EVENT_NAME" => "push"})
+
+    assert_includes @out.string, warning.sub("slower", "failed"), "a benchmark that failed isn't slower"
     configure("c.fail_on = :every_run")
 
     assert_equal [1, "comment=none\nstatus=failed\n", 1, ""], outcome.call, "every run"
