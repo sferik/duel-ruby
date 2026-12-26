@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path once Bundler has set up.
 - A process that fails shows its error, not only the end of the error's
   backtrace: each backtrace is cut to its first three lines.
+- The warning for a run that passes anyway (with `c.fail_on` or
+  `c.accept_label`) says "failed", not "slower", where a benchmark raised
+  an error.
 
 ## [0.5.0] - 2026-12-22
 
