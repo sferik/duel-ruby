@@ -349,7 +349,7 @@ module Duel
       results = runner.run
       passed = runner.passed?(results)
       @faster = runner.faster?(results)
-      status = passed ? 0 : slower(config)
+      status = passed ? 0 : slower(config, runner.errors?(results))
       @passed = (baseline.passed_branch if (passed || accepted?(config)) && marks_passed?(config, settings))
       @regression = "accepted" if @accepted && !runner.errors?(results)
       outputs(passed ? "passed" : "failed")
@@ -370,21 +370,23 @@ module Duel
     # failed): 1, or 0 where the pull request's label accepts it
     # (Config#accept_label), or on GitHub Actions outside a pull request,
     # where c.fail_on says only a pull request fails, with
-    # a warning that says so, and a note in the report.
-    def slower(config)
+    # a warning that says so (and whether a benchmark failed: +errors+), and
+    # a note in the report.
+    def slower(config, errors)
+      how = errors ? "failed" : "slower"
       if accepted?(config)
         # (Set: see #accepted?.)
         label = config.accept_label #: String
         @accepted = true
         @passed_anyway = "accept_label"
-        return passing("accepted with the #{label} label", "Accepted with the #{Report.code(label)} label.")
+        return passing("#{how}, but accepted with the #{label} label", "Accepted with the #{Report.code(label)} label.")
       end
       return 1 unless pull_requests_only?(config) && outside_pull_request?
 
       # (Outside a pull request on CI, so there's one: see #event.)
       run = event #: String
       @passed_anyway = "fail_on"
-      passing("only a pull request fails (c.fail_on), so this #{run} passes",
+      passing("#{how}, but only a pull request fails (c.fail_on), so this #{run} passes",
         "Only a pull request fails (#{Report.code("c.fail_on")}), so this #{run} passes.", plain_warnings? ? WARNED : 0)
     end
 
@@ -392,7 +394,7 @@ module Duel
     # as +why+ says, in a warning (on GitHub Actions, an annotation), and as
     # +note+ says in the report.
     def passing(why, note, exit = 0)
-      @out.puts "#{plain_warnings? ? "duel: " : "::warning::Duel: "}slower, but #{why}"
+      @out.puts "#{plain_warnings? ? "duel: " : "::warning::Duel: "}#{why}"
       @note = note
       exit
     end
