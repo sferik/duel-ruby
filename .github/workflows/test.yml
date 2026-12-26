@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: dblock/bored-ci/coordinator@92516b8e5ecb1e98eab37bb9545f011ec8178236 # v0.9.0
+      - uses: dblock/bored-ci/coordinator@56ad32fde2d8705ae8c757252f42275349258b5e # v0.10.0
         with:
           list: files
           queues: ${{ needs.builds.outputs.queues }}
@@ -142,7 +142,7 @@ jobs:
       - name: Run tests
         id: tests
         continue-on-error: ${{ endsWith(matrix.entry.ruby, '-head') }}
-        uses: dblock/bored-ci/worker@92516b8e5ecb1e98eab37bb9545f011ec8178236 # v0.9.0
+        uses: dblock/bored-ci/worker@56ad32fde2d8705ae8c757252f42275349258b5e # v0.10.0
         env:
           COVERAGE: "false"
           # JRuby's --dev starts each process faster, and the tests start many
