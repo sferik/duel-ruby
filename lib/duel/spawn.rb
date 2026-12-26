@@ -40,6 +40,11 @@ module Duel
     # The lines of a process's log a failure shows (see .tail).
     LOG_LINES = 10
 
+    # The lines of each backtrace in it that a failure shows, and what one
+    # looks like, on CRuby or on JRuby.
+    BACKTRACE_LINES = 3
+    BACKTRACE = /\A\s+(?:from |\S.* at .+:\d+\z)/
+
     # A process started, to wait for and stop.
     class Child
       # What Process.kill raises for a process that's gone: ESRCH, or on
@@ -221,10 +226,20 @@ module Duel
 
     # The end of the log at +path+, for a failure to show: its last
     # LOG_LINES lines, of those after its first +from+ bytes (if any), without
-    # CRLF's CR (a Windows program's).
+    # CRLF's CR (a Windows program's), each backtrace shortened, so that it
+    # doesn't push out the error above it.
     def self.tail(path, from)
       log = Message.text(File.read(path, nil, from))
-      log.lines(chomp: true).last(LOG_LINES).map { |line| "#{line}\n" }.join
+      shortened(log.lines(chomp: true)).last(LOG_LINES).map { |line| "#{line}\n" }.join
+    end
+
+    # +lines+, with only the first BACKTRACE_LINES of each backtrace, and
+    # how many more it had, as Ruby's --backtrace-limit says it.
+    def self.shortened(lines)
+      lines.chunk { |line| BACKTRACE.match?(line) }.flat_map do |backtrace, chunk|
+        more = chunk.size - BACKTRACE_LINES
+        (backtrace && more.positive?) ? [*chunk.first(BACKTRACE_LINES), "\t ... #{more} levels..."] : chunk
+      end
     end
 
     # +message+, then the end of the log at +path+ (see .tail), where

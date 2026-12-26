@@ -14,6 +14,8 @@ module Duel
     COPY_WAIT: Integer
     CHUNK: Integer
     LOG_LINES: Integer
+    BACKTRACE_LINES: Integer
+    BACKTRACE: Regexp
     STARTER: starter
 
     # A process started, to wait for and stop.
@@ -80,6 +82,9 @@ module Duel
 
     # The end of the log at +path+, for a failure to show.
     def self.tail: (String path, Integer? from) -> String
+
+    # +lines+, with each backtrace in them shortened.
+    def self.shortened: (Array[String] lines) -> Array[String]
 
     # +message+, then the end of the log at +path+, if it has any.
     def self.with_tail: (String message, String? path, ?Integer? from) -> String

@@ -552,6 +552,24 @@ class SpawnTest < DuelTest
     assert_equal "caf\uFFFD\n", Duel::Spawn.tail(@log, nil), "text, whatever it printed"
   end
 
+  # A backtrace's first BACKTRACE_LINES lines, and how many more it had,
+  # so that the error above it, and what it was caused by, are shown.
+  def test_tail_of_a_backtrace
+    ruby = ->(count) { (1..count).map { |i| "\tfrom /a.rb:#{i}:in 'a'\n" }.join }
+    File.write(@log, "/a.rb:1:in 'a': no (Error)\n\nTry this.\n#{ruby.call(12)}/b.rb:1:in 'b': why (Error)\n#{ruby.call(4)}")
+
+    assert_equal 3, Duel::Spawn::BACKTRACE_LINES
+    assert_equal "\nTry this.\n#{ruby.call(3)}\t ... 9 levels...\n/b.rb:1:in 'b': why (Error)\n#{ruby.call(3)}\t ... 1 levels...\n".lines.last(10).join,
+      Duel::Spawn.tail(@log, nil)
+    File.write(@log, "Error: no\n#{ruby.call(3)}")
+
+    assert_equal "Error: no\n#{ruby.call(3)}", Duel::Spawn.tail(@log, nil), "a short one, whole"
+    jruby = (1..12).map { |i| "    a at /a.rb:#{i}\n" }
+    File.write(@log, "Error: no\n#{jruby.join}")
+
+    assert_equal "Error: no\n#{jruby.first(3).join}\t ... 9 levels...\n", Duel::Spawn.tail(@log, nil), "JRuby's"
+  end
+
   # A failure's message, with the end of its log where there's a log with
   # anything in it.
   def test_with_tail
