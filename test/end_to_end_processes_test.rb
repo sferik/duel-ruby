@@ -37,7 +37,7 @@ class EndToEndProcessesTest < DuelTest
     base = bundled(File.join(tmpdir, "base"), "1.0.0")
     candidate = bundled(File.join(tmpdir, "candidate"), "2.0.0")
     env = {"BUNDLE_GEMFILE" => File.join(candidate, "Gemfile"), "BUNDLE_LOCKFILE" => nil, "BUNDLE_FROZEN" => "true",
-           "BUNDLER_SETUP" => File.join(Gem.loaded_specs.fetch("bundler").full_gem_path, "lib/bundler/setup.rb")}
+           "BUNDLER_SETUP" => File.expand_path("../setup.rb", Bundler::SharedHelpers.method(:root).source_location.first)}
     [base, candidate].each do |root|
       worker = Duel::WorkerProcess.allocate
       {label: "base-1", root: root, dir: tmpdir, env: env, ruby: RbConfig.ruby, engine: RUBY_ENGINE, gems: [], timeout: 120.0}
