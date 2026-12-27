@@ -97,7 +97,7 @@ jobs:
           fi
           echo "labels=$labels" >> "$GITHUB_OUTPUT"
       # (And whatever else your tests need set up: packages, services.)
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         id: ruby
         with:
           ruby-version: "3.4" # (or none, with a .ruby-version)
@@ -164,7 +164,7 @@ jobs:
         with:
           name: duel-report
           path: ${{ runner.temp }}/report
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: steps.report.outcome == 'success'
         with:
           ruby-version: ruby
@@ -203,7 +203,7 @@ jobs:
     permissions:
       contents: write # to move the branch
     steps:
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ruby
       # Duel's own code, from RubyGems (none of the push's).
@@ -378,7 +378,7 @@ jobs:
           path: ${{ runner.temp }}/report
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: steps.report.outcome == 'success'
         with:
           ruby-version: ruby
@@ -686,7 +686,7 @@ keeps `.duel.rb`), or add the job yourself:
     permissions:
       contents: write # to move the badge's branch
     steps:
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ruby
       # Duel's own code, from RubyGems (none of the push's).
@@ -1309,7 +1309,7 @@ compare. `duel init` adds these steps for a project that has a
             [ "$ruby" = "$(ruby_of HEAD)" ] && ruby=
           fi
           echo "ruby=$ruby" >> "$GITHUB_OUTPUT"
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         id: baseline-ruby
         if: steps.baseline.outputs.ruby != ''
         with:

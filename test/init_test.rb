@@ -10,7 +10,7 @@ class InitTest < DuelTest
   cover "Duel::Init*"
 
   # The actions the workflows use, each at a commit (a tag can be moved).
-  SETUP_RUBY = "ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0"
+  SETUP_RUBY = "ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b"
   DOWNLOAD_ARTIFACT = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
 
   # Every action the workflows Duel writes use (and the reusable ones,
@@ -708,7 +708,7 @@ class InitTest < DuelTest
     steps = repo_file("docs/ci.md")[/^```yaml\n      # \(After the step that sets up the candidate's Ruby, id: ruby\.\)\n(.*?)^```$/m, 1]
 
     assert_includes whole.files.fetch(".github/workflows/perf.yml"),
-      "      - uses: #{SETUP_RUBY} # v1.342.0\n        id: ruby\n        with:\n          bundler-cache: true\n#{steps}      # Against the branch it targets"
+      "      - uses: #{SETUP_RUBY} # v1.353.0\n        id: ruby\n        with:\n          bundler-cache: true\n#{steps}      # Against the branch it targets"
   end
 
   # Without a gemspec: lib/'s only file is the library, or there's none

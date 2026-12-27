@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The warning for a run that passes anyway (with `c.fail_on` or
   `c.accept_label`) says "failed", not "slower", where a benchmark raised
   an error.
+- Duel's workflows can set up Ruby 4.1.0. They named a release of
+  `ruby/setup-ruby` from before it, so `ruby-version: "4.1"` failed on
+  Windows, and ran a preview of 4.1 on Linux and macOS. They now name
+  v1.353.0. Workflows that `duel init --standalone` wrote name it
+  themselves: `duel init --check --standalone` shows what to change
+  (https://github.com/sferik/duel-ruby/issues/84).
 
 ## [0.5.0] - 2026-12-22
 

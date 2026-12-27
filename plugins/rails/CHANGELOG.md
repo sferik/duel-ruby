@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pull_request_target` by default in public repositories. Run it with
   `--check` to see what to change in
   `.github/workflows/perf-comment.yml`.
+- The workflows that `bin/rails generate duel:install` writes can set up
+  Ruby 4.1.0: they name v1.353.0 of `ruby/setup-ruby`, not a release from
+  before it (https://github.com/sferik/duel-ruby/issues/84). Run it with
+  `--check` to see what to change in yours.
 
 ## [0.5.0] - 2026-12-22
 
