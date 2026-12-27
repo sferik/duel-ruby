@@ -167,7 +167,7 @@ jobs:
             zjit) echo "RUBY_ZJIT_ENABLE=1" >> "$GITHUB_ENV" ;;
             *) echo "::error::jit: $JIT: give none, yjit or zjit" && exit 1 ;;
           esac
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         id: ruby
         with:
           working-directory: ${{ inputs.working-directory }}
@@ -210,7 +210,7 @@ jobs:
             [ "$ruby" = "$(ruby_of HEAD)" ] && ruby=
           fi
           echo "ruby=$ruby" >> "$GITHUB_OUTPUT"
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         id: baseline-ruby
         if: steps.baseline.outputs.ruby != ''
         with:

@@ -437,14 +437,14 @@ jobs:
           ref: duel-runtimes
           path: tmp/runtimes
           persist-credentials: false
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: head
           bundler-cache: true
       - run: echo "NEWEST_RUBY=$(ruby -e 'print RbConfig.ruby')" >> "$GITHUB_ENV"
       # (Last, so that it's the one that runs Duel. Keep its version as it
       # is: with another, the comparison starts over.)
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: "4.0.1"
           bundler-cache: true
