@@ -16,10 +16,12 @@ module MutantShard
     output, status = Open3.capture2(*command)
     raise "mutant couldn't list its subjects#{" touched since #{ref}" if ref}" unless status.success?
 
-    # A subject's name has no space, which tells it apart from the
-    # "Subjects in environment: N" line mutant ends the listing with.
-    output.lines.map(&:chomp).select { |line| line.start_with?("Duel") && !line.include?(" ") }
+    listed(output)
   end
+
+  # The subjects that mutant's listing names, one per line. Versions after
+  # 0.17 put each subject's number of mutations before its name.
+  def listed(output) = output.lines.filter_map { |line| line[/\A *(?:\d+ )?(Duel\S*)$/, 1] }
 
   # Interleaved rather than contiguous slices: mutant lists subjects sorted,
   # so a namespace's slow subjects (those whose tests start servers, or
