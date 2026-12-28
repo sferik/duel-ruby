@@ -11,6 +11,8 @@ makes their code slower fails CI.
   equality, equivalency and hash methods automatically
 - [dkubb/memoizable](https://github.com/dkubb/memoizable): memoizes
   method return values
+- [ged/ruby-pg](https://github.com/ged/ruby-pg): the Ruby interface to
+  PostgreSQL
 - [hashie/hashie](https://github.com/hashie/hashie): a collection of
   tools that extend Hashes and make them more useful
 - [httprb/form_data](https://github.com/httprb/form_data): builds form
