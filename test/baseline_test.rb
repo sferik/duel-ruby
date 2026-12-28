@@ -324,6 +324,21 @@ class BaselineTest < DuelTest
     assert_nil none.ref
   end
 
+  # A deleted target is looked for once (one that's there, too), so what
+  # the report says of the baseline is what it was found by.
+  def test_the_deleted_target_is_found_once
+    deleted = baseline(target: "gone", target_commit: @first)
+    deleted.ref
+    git("branch", "gone", "main")
+
+    assert_equal @first, deleted.deleted_target
+    there = baseline(target: "gone", target_commit: @first)
+    there.ref
+    git("branch", "-D", "gone")
+
+    assert_nil there.deleted_target
+  end
+
   def test_unchanged_when_only_unwatched_files_changed
     assert_predicate baseline, :unchanged?, "only the README since main"
     refute_predicate baseline(base: "v1.0"), :unchanged?, "lib/ changed since the release"

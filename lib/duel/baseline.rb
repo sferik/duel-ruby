@@ -226,9 +226,12 @@ module Duel
     # (Settings#target_commit), where the branch is gone, or else nil.
     # Merging the pull request below it in a stack can delete one after the
     # run's event, and the pull request's merge commit still has its commit.
+    # (Looked for once, so a report says what #ref compared with.)
     def deleted_target
+      return @deleted_target if instance_variable_defined?(:@deleted_target)
+
       commit = @settings.target_commit
-      commit if commit?(commit) && !commit?(@settings.target)
+      @deleted_target = (commit if commit?(commit) && !commit?(@settings.target))
     end
 
     # Builds the tree in +dir+ (Config#build), if there's a build: the

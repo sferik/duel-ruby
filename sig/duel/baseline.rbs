@@ -10,6 +10,7 @@ module Duel
     @settings: Settings
     @ref: String?
     @release: String?
+    @deleted_target: String?
     @prefix: String?
 
     def initialize: (Config config, Settings settings) -> void
