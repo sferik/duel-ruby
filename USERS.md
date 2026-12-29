@@ -21,6 +21,7 @@ makes their code slower fails CI.
   client with a chainable API, streaming support, and timeouts
 - [laserlemon/simple_oauth](https://github.com/laserlemon/simple_oauth):
   builds and verifies OAuth headers
+- [mbj/mutant](https://github.com/mbj/mutant): mutation testing for Ruby
 - [mbj/unparser](https://github.com/mbj/unparser): turns a Ruby AST into
   semantically equivalent Ruby source
 - [omniauth/omniauth](https://github.com/omniauth/omniauth): flexible
