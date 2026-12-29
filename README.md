@@ -458,7 +458,11 @@ with your repository's:
 [![Duel](https://raw.githubusercontent.com/OWNER/REPO/duel/badge/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/perf.yml)
 ```
 
-See [Show whether the last push passed](docs/ci.md#show-whether-the-last-push-passed)
+Until the first push that Duel compares, there's no badge to show, so
+write a placeholder first, with
+`bundle exec duel badge duel/badge --placeholder` (`duel init --badge`
+offers to). See
+[Show whether the last push passed](docs/ci.md#show-whether-the-last-push-passed)
 for how the job keeps it. Without the job, use Duel's own badge, which
 is always green, linked to your Perf workflow's runs too:
 

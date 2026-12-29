@@ -17,10 +17,14 @@ module Duel
     # What its commit says, before the push it names.
     MESSAGE: String
 
+    # What a placeholder's commit says.
+    PLACEHOLDER: String
+
     @argv: Array[String]
     @status: String?
     @result: String?
     @regression: String?
+    @placeholder: bool?
 
     def initialize: (Array[String] argv, env: CLI::_Env, out: _Output, err: _Output) -> void
 
@@ -44,6 +48,20 @@ module Duel
 
     # Writes the image, alone, to the branch, in a commit naming the push.
     def write: (String branch, String svg, String sha) -> Integer
+
+    # Makes the branch with a placeholder, unless it's there.
+    def place: (String branch) -> Integer
+
+    # What GitHub says of the branch, or nil where it isn't there.
+    def there?: (String branch) -> String?
+
+    # Makes a commit with the image alone, and returns its SHA.
+    def commit: (String svg, String message) -> String?
+
+    # Makes the branch at the commit, or returns nil.
+    def make: (String branch, String commit) -> String?
+
+    def repository: () -> String
 
     def left: (String branch) -> Integer
 

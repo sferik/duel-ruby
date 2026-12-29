@@ -256,7 +256,10 @@ at the API.
    named them (`duel/badge-gems-parser` and `perf-gems-parser.yml` for
    `gems/parser`, say). The branch doesn't exist until the first push to
    the default branch that Duel compares, so until then, the badge
-   shows no image: say so when you report back.
+   shows no image. `bundle exec duel badge duel/badge --placeholder`
+   writes one that says "pending" to it, with `gh`. It pushes that branch
+   to the project's repository, so run it only if I say to, before the
+   README is pushed, and say so when you report back.
 
    Where there's no job to keep the badge (on GitLab CI, or where the
    workflow doesn't run for pushes to the default branch), use Duel's

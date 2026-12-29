@@ -587,6 +587,15 @@ class InitTest < DuelTest
         "M0 0h81.939C83.629 0 85 1.343 85 3v14c0 1.657-1.37 3-3.061 3H0V0z"), grey
   end
 
+  # The placeholder is the green one, narrower for its words, and grey.
+  def test_the_placeholder_badge
+    green, pending = %w[badge badge-pending].map { |name| repo_file("assets/#{name}.svg") }
+
+    assert_equal green.sub('width="133"', 'width="106"').gsub("perf guarded", "pending").sub("#34D058", "#959DA5")
+      .sub("#28A745", "#6A737D").sub("M0 0h76.939C78.629 0 80 1.343 80 3v14c0 1.657-1.37 3-3.061 3H0V0z",
+        "M0 0h49.939C51.629 0 53 1.343 53 3v14c0 1.657-1.37 3-3.061 3H0V0z"), pending
+  end
+
   # On a push, a job of its own comments on the commit, as Duel says
   # (only where a regression in a push passes: see Config#fail_on), with
   # the permission that takes, and running none of the code either.
@@ -1195,6 +1204,83 @@ class InitTest < DuelTest
 
     assert_empty labeled(answers: REPO)
     refute_includes @out.string, "Create the label"
+  end
+
+  PLACEHOLDER_STEP = "Run `bundle exec duel badge duel/badge --placeholder`, so the README's badge shows until the first push that Duel compares.\n"
+
+  # Runs `duel init --badge` as #labeled does, with no label to ask about,
+  # and `duel badge` faked: it exits with +status+. Returns the calls to gh
+  # and what it wrote a placeholder to.
+  def placed(*argv, input: terminal, status: 0, answers: REPO, at: root)
+    gem
+    write(".duel.rb", "Duel.configure { |c| c.accept_label = nil }\n")
+    calls = []
+    placed = []
+    command = whole(*argv, input: input, at: at)
+    command.define_singleton_method(:cli) do |*args|
+      calls << args
+      answers[args.first(3)]
+    end
+    command.define_singleton_method(:place_badge) do |repo|
+      placed << repo
+      status
+    end
+    command.run
+    [calls, placed]
+  end
+
+  # At a terminal, with --badge, it asks whether to write a placeholder.
+  def test_writing_a_placeholder_badge
+    assert_equal [[%w[gh repo view --json nameWithOwner --jq .nameWithOwner]], ["me/my_gem"]], placed("--badge", input: terminal("y\n"))
+    assert_includes @out.string, "Write a placeholder to duel/badge in me/my_gem with gh, so the README's badge shows until the first push that Duel compares? [y/N] "
+    refute_includes @out.string, PLACEHOLDER_STEP
+  end
+
+  # Where it doesn't write one, the next steps say to.
+  def test_not_writing_a_placeholder_badge
+    assert_empty placed("--badge", input: terminal("n\n")).last
+    assert_includes @out.string, PLACEHOLDER_STEP
+    assert_equal ["me/my_gem"], placed("--badge", input: terminal("y\n"), status: 1).last
+    assert_includes @out.string, PLACEHOLDER_STEP, "it failed"
+    assert_empty placed("--badge", input: terminal("y\n"), answers: {}).last
+    assert_includes @out.string, PLACEHOLDER_STEP, "not a GitHub repository, say"
+    refute_includes @out.string, "[y/N]"
+    [[[], StringIO.new("y\n")], [["--dry-run"], terminal("y\n")]].each do |argv, input|
+      assert_equal [[], []], placed("--badge", *argv, input: input)
+      assert_includes @out.string, PLACEHOLDER_STEP
+    end
+  end
+
+  def test_no_placeholder_without_a_badge
+    [[], %w[--badge --gitlab], %w[--badge --buildkite]].each do |argv|
+      assert_equal [[], []], placed(*argv, input: terminal("y\n")), argv.inspect
+      refute_includes @out.string, "placeholder", argv.inspect
+    end
+  end
+
+  # It asks gh for the repository once, for the label and the placeholder.
+  def test_the_label_and_a_placeholder
+    calls = labeled("--badge", input: terminal("n\nn\n"), answers: REPO.merge(%w[gh label list] => ""))
+
+    assert_equal [%w[gh repo view --json nameWithOwner --jq .nameWithOwner], LISTED], calls
+    assert_equal 2, @out.string.scan("[y/N]").size
+  end
+
+  # `duel badge`, run for the repository, and the branch of the project's.
+  def test_placing_a_badge
+    bin = File.join(tmpdir, "bin")
+    fake_command(File.join(bin, "gh"), "echo x")
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = path_with(bin, original)
+
+    assert_equal 0, init.send(:place_badge, "me/my_gem")
+    assert_equal "duel badge: duel/badge is there already, so it's left as it is\n", @out.string
+    fake_command(File.join(bin, "gh"), %(echo "$2" >&2; exit 1))
+
+    assert_equal 1, init.send(:place_badge, "me/my_gem")
+    assert_equal "duel badge: gh api repos/me/my_gem/git/trees: repos/me/my_gem/git/trees\n", @err.string
+  ensure
+    ENV["PATH"] = original
   end
 
   # gh (or glab), run in the project: what it prints, or nil where it

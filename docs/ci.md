@@ -629,8 +629,21 @@ permission that moving a branch takes. For a project in a subdirectory
 of its repository, the branch names the directory, such as
 `duel/badge-gems-parser`.
 
-Until the first push to your default branch after you add the job, the
-branch doesn't exist, and the badge doesn't show.
+Until the first push to your default branch that Duel compares, the
+branch doesn't exist, and your README would show a broken image. To show
+a grey badge that says "pending" until then, write a placeholder before
+you push the README:
+
+```sh
+bundle exec duel badge duel/badge --placeholder
+```
+
+It writes to the GitHub repository that you run it in, with
+[gh](https://cli.github.com) signed in as someone who can push there, and
+leaves a branch that's there already as it is. `duel init --badge` offers
+to run it, at a terminal. GitHub caches an image that isn't there for
+some five minutes, so if you've already looked at the README, the
+placeholder can take as long to show.
 
 A workflow from before Duel 0.5.0 says "perf regressed" where a label
 accepted the regression. `duel init` leaves a workflow you have as it is,
