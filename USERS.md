@@ -43,6 +43,8 @@ makes their code slower fails CI.
   swappable back-end for XML parsing
 - [sferik/robin](https://github.com/sferik/robin): fast, reliable
   background jobs for Ruby
+- [simplecov-ruby/execution_map](https://github.com/simplecov-ruby/execution_map):
+  records which lines each block of code executed
 - [simplecov-ruby/simplecov](https://github.com/simplecov-ruby/simplecov):
   code coverage for Ruby
 
