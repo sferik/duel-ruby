@@ -260,7 +260,7 @@ class MemcachedTest < PluginTest
   def test_its_cpu_time_when_asked_for
     config = self.config(cpu: true)
     measured = shared do
-      Duel::Testing.measure(config) { 200.times { @connection.value.stats } }
+      Duel::Testing.measure(config) { keep_busy(@connection.value) }
     end
 
     assert_equal({"memcached_cpu" => {kind: :timed, unit: "µs", floor: 300, limit: 1.05, unit_ns: 1000, across: false}},
@@ -511,6 +511,17 @@ class MemcachedTest < PluginTest
   end
 
   private
+
+  # Asks the server for its statistics until its CPU time has gone up, for
+  # +seconds+ at most. (Windows counts it in ticks of about 15.6 ms, which
+  # a few hundred replies may not take.)
+  def keep_busy(connection, seconds: 10)
+    before = Duel::Memcached.cpu_time(connection)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    until Duel::Memcached.cpu_time(connection) > before || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      200.times { connection.stats }
+    end
+  end
 
   # The server's settings (stats settings), by name.
   def settings(server)
