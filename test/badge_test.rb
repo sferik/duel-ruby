@@ -113,6 +113,48 @@ class BadgeTest < DuelTest
       "Delete it (git push origin --delete duel), or rename it.\n", @out.string
   end
 
+  # A placeholder, for the README to show until the first push that Duel
+  # compares: made where there's no branch, in a commit that names no push,
+  # so that push's badge replaces it.
+  def test_a_placeholder
+    status, calls = badge("--placeholder")
+
+    assert_equal 0, status
+    assert_equal [["repos/me/mine/git/ref/heads/duel/badge", :quiet],
+      ["repos/me/mine/git/trees", "--method", "POST", "-f", "tree[][path]=badge.svg", "-f", "tree[][mode]=100644", "-f", "tree[][type]=blob",
+        "-f", "tree[][content]=#{Duel::Badge.svg("pending")}", "--jq", ".sha"],
+      ["repos/me/mine/git/commits", "--method", "POST", "-f", "message=A placeholder for Duel's badge", "-f", "tree=tree1", "--jq", ".sha"],
+      ["repos/me/mine/git/refs", "--method", "POST", "-f", "ref=refs/heads/duel/badge", "-f", "sha=commit1"]], calls
+    assert_equal "duel badge: duel/badge shows a placeholder, until the first push that Duel compares\n", @out.string
+    assert_equal 5, badge(message: "A placeholder for Duel's badge\n", compared: "ahead").last.size, "a push's badge replaces it"
+    assert_equal "pending", Duel::Badge.svg("pending")[/Duel - ([^<]*)</, 1]
+  end
+
+  def test_a_placeholder_where_there_is_a_badge
+    status, calls = badge("--placeholder", message: "Duel's badge, for def123\n")
+
+    assert_equal [0, [["repos/me/mine/git/ref/heads/duel/badge", :quiet]]], [status, calls]
+    assert_equal "duel badge: duel/badge is there already, so it's left as it is\n", @out.string
+  end
+
+  def test_a_placeholder_failing
+    assert_equal [1, 2], badge("--placeholder", failing: ["trees"]).then { |status, calls| [status, calls.size] }
+    assert_equal [1, 3], badge("--placeholder", failing: ["commits"]).then { |status, calls| [status, calls.size] }
+    assert_equal 1, badge("--placeholder", failing: ["POST -f ref"], blocker: "duel").first
+    assert_includes @out.string, "The branch duel keeps Duel from making duel/badge"
+    refute_includes @out.string, "placeholder"
+  end
+
+  # It's written by hand, outside GitHub Actions, where gh fills in the
+  # repository it's run in.
+  def test_the_repository
+    named = ->(env, *argv) { Duel::Badge.new(argv, env: env, out: StringIO.new, err: StringIO.new).tap { |run| run.send(:parser).parse(argv) }.send(:repository) }
+
+    assert_equal ["{owner}/{repo}", "me/mine"], [named.call({}, "--placeholder"), named.call(GITHUB, "--placeholder")]
+    assert_equal "me/mine", named.call(GITHUB)
+    assert_raises(KeyError) { named.call({}) }
+  end
+
   def test_options
     assert_equal 0, command("--help").run
   rescue SystemExit
@@ -121,6 +163,7 @@ class BadgeTest < DuelTest
     assert_equal Duel::Badge::USAGE + "        --status STATUS              The Duel job's status (its output: passed, failed or neutral)\n" \
       "        --regression REGRESSION      What became of a regression (the Duel job's output: accepted, or nothing)\n" \
       "        --result RESULT              The Duel job's result (success or failure, say)\n" \
+      "        --placeholder                Write one to show until the first push that Duel compares, where there's no badge\n" \
       "    -h, --help                       Print this help\n", @out.string
     assert_equal 0, command("-h").run
     assert_equal [2, "duel badge: missing argument: BRANCH\n"], [command.run, @err.string]

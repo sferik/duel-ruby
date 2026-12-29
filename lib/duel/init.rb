@@ -8,6 +8,7 @@ require "optparse"
 require "pathname"
 require "tempfile"
 require_relative "../duel"
+require_relative "badge"
 require_relative "comment"
 require_relative "spawn"
 
@@ -77,6 +78,7 @@ module Duel
       add_rake_task
       add_stackprof
       create_label
+      write_placeholder
       @out.print next_steps
       0
     rescue OptionParser::ParseError => e
@@ -163,7 +165,7 @@ module Duel
       label = accept_label
       return unless label && !@dry_run && @input.tty?
 
-      repo = (@gitlab ? gitlab_project : cli("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")&.chomp) or return
+      repo = (@gitlab ? gitlab_project : github_project) or return
       names = (@gitlab ? gitlab_labels(repo) : github_labels(repo, label)) or return
       if names.include?(label)
         said("skip", "label #{label} (#{repo} has it)")
@@ -171,7 +173,7 @@ module Duel
       end
 
       @out.print "Create the label #{label.inspect} in #{repo} with #{@gitlab ? "glab" : "gh"}, so a #{request} can accept a regression? [y/N] "
-      return unless @input.gets.to_s.strip.match?(/\Ay(?:es)?\z/i)
+      return unless yes?
 
       described = ["--repo", repo, "--description", "Accepts a regression that Duel found"]
       created = @gitlab ? cli("glab", "label", "create", "--name", label, "--color", "##{LABEL_COLOR}", *described) :
@@ -181,6 +183,32 @@ module Duel
       said("create", "label #{label} (#{repo})")
       @label = true
     end
+
+    # Writes a placeholder to the branch that will hold the badge, with gh,
+    # if the answer to whether to is yes: like #create_label, it asks only
+    # at a terminal, and not on a dry run, and where it doesn't, the next
+    # steps say to.
+    def write_placeholder
+      return unless keeps_badge? && !@dry_run && @input.tty?
+
+      repo = github_project or return
+      @out.print "Write a placeholder to #{badge_branch} in #{repo} with gh, so the README's badge shows until the first push that Duel compares? [y/N] "
+      @placeholder = place_badge(repo).zero? if yes?
+    end
+
+    # Runs `duel badge --placeholder` for the GitHub repository +repo+.
+    # Returns its exit status.
+    def place_badge(repo) = Badge.new([badge_branch, "--placeholder"], env: {"GITHUB_REPOSITORY" => repo}, out: @out, err: @err).run
+
+    # Whether a workflow it writes keeps a badge: GitHub Actions' does,
+    # with --badge.
+    def keeps_badge? = badge? && !@gitlab && !@buildkite
+
+    def yes? = @input.gets.to_s.strip.match?(/\Ay(?:es)?\z/i)
+
+    # The project's GitHub repository, as gh has it (OWNER/NAME), or nil.
+    # (Asked once, where it's there.)
+    def github_project = @github_project ||= cli("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")&.chomp
 
     # The names of the GitHub repository +repo+'s labels that gh finds by
     # +label+, or nil.
@@ -313,6 +341,8 @@ module Duel
       steps << "Create the label #{accept_label.inspect} in your repository, so a #{request} can accept a regression (c.accept_label)." if
         accept_label && !@label
       steps << "Run `bundle exec duel --force`. It compares the code with itself, and passes when the benchmarks are sound."
+      steps << "Run `bundle exec duel badge #{badge_branch} --placeholder`, so the README's badge shows until the first push that Duel compares." if
+        keeps_badge? && !@placeholder
       steps << if @gitlab
         "Include #{gitlab_file} from .gitlab-ci.yml, and add the tokens it says to, for comments. On a merge request, the job " \
           "compares the code with the branch it targets."

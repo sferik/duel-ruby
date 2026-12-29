@@ -43,6 +43,8 @@ module Duel
     @gitlab: bool?
     @buildkite: bool?
     @badge: bool?
+    @placeholder: bool?
+    @github_project: String?
     @settings: Config?
     @stackprof: bool?
 
@@ -71,6 +73,22 @@ module Duel
     # Creates the label that accepts a regression, with gh, if it's missing
     # and the answer to whether to is yes.
     def create_label: () -> void
+
+    # Writes a placeholder to the badge's branch, with gh, if the answer to
+    # whether to is yes.
+    def write_placeholder: () -> void
+
+    # Runs `duel badge --placeholder`, and returns its exit status.
+    def place_badge: (String repo) -> Integer
+
+    # Whether a workflow it writes keeps a badge.
+    def keeps_badge?: () -> bool?
+
+    # Whether the answer read is yes.
+    def yes?: () -> bool
+
+    # The project's GitHub repository, as gh has it, or nil.
+    def github_project: () -> String?
 
     # The names of the GitHub repository's labels gh finds, or nil.
     def github_labels: (String repo, String label) -> Array[String]?

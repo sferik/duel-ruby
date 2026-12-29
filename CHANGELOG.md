@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `duel badge BRANCH --placeholder` writes a grey badge that says
+  "pending", so that a README's badge isn't a broken image until the
+  first push that Duel compares. `duel init --badge` offers to run it.
+  See [Show whether the last push passed](docs/ci.md#show-whether-the-last-push-passed).
 - `duel_process … reported: true` judges a process on the CPU time that it
   measures itself, so a virtual machine's start isn't counted. See
   [A process that reports its own time](docs/benchmarks.md#a-process-that-reports-its-own-time).
