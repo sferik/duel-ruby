@@ -22,7 +22,7 @@ on:
       - "docs/runtimes.md"
       - "!plugins/**"
       - "!.github/workflows/plugin-*.yml"
-  # Nightly, TruffleRuby's tests (see the test job's matrix) only.
+  # Nightly, the development versions' tests (see the nightly job) only.
   schedule:
     - cron: "30 4 * * *"
   # By hand (Actions > Test > Run workflow): a push GitHub can't diff (a
@@ -57,7 +57,6 @@ jobs:
               { "os": "windows-latest", "ruby": "jruby-10.1", "workers": 3, "processes": 2 },
               { "os": "windows-latest", "ruby": "jruby-10.0", "workers": 3, "processes": 2 },
               { "os": "macos-latest",   "ruby": "jruby-10.1", "workers": 2, "processes": 2 },
-              { "os": "ubuntu-latest",  "ruby": "jruby-head", "workers": 2, "processes": 3 },
               { "os": "ubuntu-latest",  "ruby": "jruby-10.1", "workers": 2, "processes": 3 },
               { "os": "ubuntu-latest",  "ruby": "jruby-10.0", "workers": 2, "processes": 3 },
               { "os": "windows-latest", "ruby": "4.0",        "workers": 1, "processes": 3 },
@@ -65,8 +64,7 @@ jobs:
               { "os": "ubuntu-latest",  "ruby": "3.3",        "workers": 1, "processes": 3 },
               { "os": "ubuntu-latest",  "ruby": "3.4",        "workers": 1, "processes": 3 },
               { "os": "ubuntu-latest",  "ruby": "4.0",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "4.1",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "ruby-head",  "workers": 1, "processes": 3 }
+              { "os": "ubuntu-latest",  "ruby": "4.1",        "workers": 1, "processes": 3 }
             ]
         # One entry for each worker, with its build's queue, and its name:
         # the Ruby alone on Linux, and the system alone for its CRuby, as
@@ -112,8 +110,6 @@ jobs:
     needs: builds
     runs-on: ${{ matrix.entry.os }}
     timeout-minutes: 45
-    # The development versions (Ruby's and JRuby's) get an early look, but
-    # can't fail the build.
     strategy:
       fail-fast: false
       matrix:
@@ -126,22 +122,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - id: ruby
-        uses: ruby/setup-ruby@v1
-        continue-on-error: ${{ endsWith(matrix.entry.ruby, '-head') }}
+      - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.entry.ruby }}
           bundler-cache: true
-      # A development version's failure is advisory: the step's failure
-      # shows, but the job (and its check) passes, with a warning.
       # Each of a worker's processes loads the tests once and runs the files
       # it takes, with coverage off (the Coverage job checks it). (On
       # Windows, each test is named as it runs, so that one that hangs
       # shows which. On macOS, the skipped tests are named, as what a
       # system can't measure shows there.)
       - name: Run tests
-        id: tests
-        continue-on-error: ${{ endsWith(matrix.entry.ruby, '-head') }}
         uses: dblock/bored-ci/worker@56ad32fde2d8705ae8c757252f42275349258b5e # v0.10.0
         env:
           COVERAGE: "false"
@@ -152,25 +142,27 @@ jobs:
           workers: ${{ matrix.entry.workers }}
           processes: ${{ matrix.entry.processes }}
           serve: minitest ${{ matrix.entry.os == 'windows-latest' && '-v' || matrix.entry.os == 'macos-latest' && '--show-skips' || '' }}
-      - name: Note an advisory failure
-        if: steps.ruby.outcome == 'failure' || steps.tests.outcome == 'failure'
-        run: echo "::warning title=${{ matrix.entry.ruby }} (advisory)::A step failed on ${{ matrix.entry.ruby }}, a development version"
 
-  # TruffleRuby's tests, the slowest, run nightly (on the schedule),
-  # alone: a push or pull request waits for the rest only. Its failure is
-  # advisory, as the other development versions' are.
+  # The development versions' tests (Ruby's, JRuby's and TruffleRuby's) run
+  # nightly (on the schedule), alone: a push or pull request waits for the
+  # rest only. Their failures are advisory: the step's failure shows, but
+  # the job passes, with a warning.
   nightly:
-    name: truffleruby-head
+    name: ${{ matrix.ruby }}
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: [truffleruby-head, jruby-head, ruby-head]
     steps:
       - uses: actions/checkout@v7
       - id: ruby
         uses: ruby/setup-ruby@v1
         continue-on-error: true
         with:
-          ruby-version: truffleruby-head
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       # The test files in 3 processes at once, given files by the time
       # they took (test/parallel_runtime.log), so that they finish about
@@ -178,14 +170,17 @@ jobs:
       - name: Run tests
         id: tests
         continue-on-error: true
+        env:
+          # JRuby's --dev starts each process faster, and the tests start many
+          JRUBY_OPTS: ${{ startsWith(matrix.ruby, 'jruby') && '--dev' || '' }}
         run: bundle exec rake test:parallel
       - name: Note an advisory failure
         if: steps.ruby.outcome == 'failure' || steps.tests.outcome == 'failure'
-        run: echo "::warning title=truffleruby-head (advisory)::A step failed on truffleruby-head, a development version"
+        run: echo "::warning title=${{ matrix.ruby }} (advisory)::A step failed on ${{ matrix.ruby }}, a development version"
 
   coverage:
     name: Coverage (100% line, branch and method)
-    # (Nightly, only TruffleRuby's tests run.)
+    # (Nightly, only the development versions' tests run.)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
