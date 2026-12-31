@@ -3,9 +3,9 @@ name: duel-rank
 # duel-rank, a gem of its own in plugins/rank: its tests, lint, types
 # and mutation testing. They run only when something in it changes, or
 # this workflow does (plugins.yml runs its tests when Duel's code
-# changes). Nightly, only its tests on TruffleRuby (the slowest) run.
-# Run by hand (Actions > duel-rank > Run workflow), mutant mutates every
-# subject.
+# changes). Nightly, only its tests on the development versions of Ruby
+# run. Run by hand (Actions > duel-rank > Run workflow), mutant mutates
+# every subject.
 on:
   push:
     branches: [main]
@@ -45,9 +45,9 @@ jobs:
       matrix:
         # JRuby and TruffleRuby too: `duel rank` ranks on each Ruby.
         # The slowest first, so they start before the rest of the queue
-        # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
-        # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.3", "3.4", "4.0", "4.1", "ruby-head"]') }}
+        # The development versions run nightly (on the schedule), alone: a
+        # push or pull request waits for the rest only.
+        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head", "jruby-head", "ruby-head"]' || '["jruby-10.0", "jruby-10.1", "3.3", "3.4", "4.0", "4.1"]') }}
     steps:
       - uses: actions/checkout@v7
       - id: ruby

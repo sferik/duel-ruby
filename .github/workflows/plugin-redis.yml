@@ -1,10 +1,10 @@
 name: duel-redis
 
-# duel-redis, a gem of its own in plugins/redis: its tests, lint,
-# types, mutation testing and benchmarks. They run only when something
-# in it changes, or this workflow does. Nightly, only its benchmarks
-# run, against its last release, and its tests on TruffleRuby (the
-# slowest). Run by hand (Actions > duel-redis > Run workflow), mutant
+# duel-redis, a gem of its own in plugins/redis: its tests, lint, types,
+# mutation testing and benchmarks. They run only when something in it
+# changes, or this workflow does. Nightly, only its benchmarks run,
+# against its last release, and its tests on the development versions of
+# Ruby. Run by hand (Actions > duel-redis > Run workflow), mutant
 # mutates every subject and Duel compares anyway.
 on:
   push:
@@ -44,9 +44,9 @@ jobs:
       fail-fast: false
       matrix:
         # The slowest first, so they start before the rest of the queue
-        # TruffleRuby's, the slowest, run nightly (on the schedule), alone:
-        # a push or pull request waits for the rest only.
-        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head"]' || '["jruby-10.0", "jruby-10.1", "jruby-head", "3.3", "3.4", "4.0", "4.1", "ruby-head"]') }}
+        # The development versions run nightly (on the schedule), alone: a
+        # push or pull request waits for the rest only.
+        ruby-version: ${{ fromJSON(github.event_name == 'schedule' && '["truffleruby-head", "jruby-head", "ruby-head"]' || '["jruby-10.0", "jruby-10.1", "3.3", "3.4", "4.0", "4.1"]') }}
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y redis-server
