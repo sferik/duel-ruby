@@ -32,45 +32,45 @@ on:
 permissions:
   contents: read
 
+# The builds: each Ruby on each system is a queue of the test files.
+# `workers` is how many runners take files from it at once, and
+# `processes` how many each runner runs at once, as a runner has 4 cores
+# (3 on macOS) (https://github.com/dblock/bored-ci). To give a build
+# more of either, or fewer, change its number. (The slowest first, so
+# they start before the rest. GitHub runs only a few macOS jobs at once
+# for the whole account, so macOS runs 4.0 and JRuby 10.1 alone, in 3
+# jobs.)
+env:
+  BUILDS: |
+    [
+      { "os": "windows-latest", "ruby": "jruby-10.1", "workers": 3, "processes": 2 },
+      { "os": "windows-latest", "ruby": "jruby-10.0", "workers": 3, "processes": 2 },
+      { "os": "macos-latest",   "ruby": "jruby-10.1", "workers": 2, "processes": 2 },
+      { "os": "ubuntu-latest",  "ruby": "jruby-10.1", "workers": 2, "processes": 3 },
+      { "os": "ubuntu-latest",  "ruby": "jruby-10.0", "workers": 2, "processes": 3 },
+      { "os": "windows-latest", "ruby": "4.0",        "workers": 1, "processes": 3 },
+      { "os": "macos-latest",   "ruby": "4.0",        "workers": 1, "processes": 3 },
+      { "os": "ubuntu-latest",  "ruby": "3.3",        "workers": 1, "processes": 3 },
+      { "os": "ubuntu-latest",  "ruby": "3.4",        "workers": 1, "processes": 3 },
+      { "os": "ubuntu-latest",  "ruby": "4.0",        "workers": 1, "processes": 3 },
+      { "os": "ubuntu-latest",  "ruby": "4.1",        "workers": 1, "processes": 3 }
+    ]
+
 jobs:
-  # The builds: each Ruby on each system is a queue of the test files.
-  # `workers` is how many runners take files from it at once, and
-  # `processes` how many each runner runs at once, as a runner has 4 cores
-  # (3 on macOS) (https://github.com/dblock/bored-ci). To give a build
-  # more of either, or fewer, change its number. (The slowest first, so
-  # they start before the rest. GitHub runs only a few macOS jobs at once
-  # for the whole account, so macOS runs 4.0 and JRuby 10.1 alone, in 3
-  # jobs.)
+  # Lists the workers of every build in BUILDS, for the test job's matrix.
   builds:
     name: builds
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      queues: ${{ steps.builds.outputs.queues }}
       workers: ${{ steps.builds.outputs.workers }}
     steps:
       - id: builds
-        env:
-          BUILDS: |
-            [
-              { "os": "windows-latest", "ruby": "jruby-10.1", "workers": 3, "processes": 2 },
-              { "os": "windows-latest", "ruby": "jruby-10.0", "workers": 3, "processes": 2 },
-              { "os": "macos-latest",   "ruby": "jruby-10.1", "workers": 2, "processes": 2 },
-              { "os": "ubuntu-latest",  "ruby": "jruby-10.1", "workers": 2, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "jruby-10.0", "workers": 2, "processes": 3 },
-              { "os": "windows-latest", "ruby": "4.0",        "workers": 1, "processes": 3 },
-              { "os": "macos-latest",   "ruby": "4.0",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "3.3",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "3.4",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "4.0",        "workers": 1, "processes": 3 },
-              { "os": "ubuntu-latest",  "ruby": "4.1",        "workers": 1, "processes": 3 }
-            ]
         # One entry for each worker, with its build's queue, and its name:
         # the Ruby alone on Linux, and the system alone for its CRuby, as
         # the jobs were named.
         run: |
-          echo "queues=$(jq 'length' <<< "$BUILDS")" >> "$GITHUB_OUTPUT"
           echo "workers=$(jq -c '[.[] | . as $build | range(1; .workers + 1) | $build + {
             worker: .,
             queue: "\($build.os | sub("-latest$"; ""))-\($build.ruby)",
@@ -82,23 +82,30 @@ jobs:
   # This job holds the queues: it lists the test files of each, the
   # slowest first by the time they took in the last run, and waits for
   # the workers below. (At most 2 files at once: there are few, and some
-  # take far longer than the rest.)
+  # take far longer than the rest.) It needs no other job, so that it's in
+  # line for a runner before the workers are: when runners are scarce, a
+  # worker that starts first waits for it, and holds a runner meanwhile.
   queues:
     name: queues
     if: github.event_name != 'schedule'
-    needs: builds
     runs-on: ubuntu-latest
-    # A hang fails the job, rather than running for GitHub's six hours
-    timeout-minutes: 45
+    # A hang fails the job, rather than running for GitHub's six hours.
+    # (More than queue-wait and timeout, below, together.)
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v7
+      - id: builds
+        run: echo "queues=$(jq 'length' <<< "$BUILDS")" >> "$GITHUB_OUTPUT"
       - uses: dblock/bored-ci/coordinator@56ad32fde2d8705ae8c757252f42275349258b5e # v0.10.0
         with:
           list: files
-          queues: ${{ needs.builds.outputs.queues }}
+          queues: ${{ steps.builds.outputs.queues }}
           batch: auto:2
           # (The replies last about 35 minutes of workers: no longer.)
           timeout: 2100
+          # (How long a queue's first worker may take to get a runner. The
+          # timeout counts for each queue from when that worker starts.)
+          queue-wait: 1800
           # (The workers reach the queues through this run's artifacts,
           # which only its jobs can upload, so there is no tunnel.)
           tunnel: artifacts
@@ -139,6 +146,8 @@ jobs:
           JRUBY_OPTS: ${{ startsWith(matrix.entry.ruby, 'jruby') && '--dev' || '' }}
         with:
           queue: ${{ matrix.entry.queue }}
+          # (The queues job may still be in line for a runner.)
+          wait: 1200
           workers: ${{ matrix.entry.workers }}
           processes: ${{ matrix.entry.processes }}
           serve: minitest ${{ matrix.entry.os == 'windows-latest' && '-v' || matrix.entry.os == 'macos-latest' && '--show-skips' || '' }}
