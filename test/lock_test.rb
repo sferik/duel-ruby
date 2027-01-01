@@ -39,6 +39,19 @@ class LockTest < DuelTest
 
   def end_holder(pid) = end_group(pid)
 
+  # Waits for Windows to let go of a killed process's lock, which it may do
+  # a moment after the kill (and JRuby there can't wait for the process to
+  # end: see end_group). Up to 10 seconds: a lock that's still held then is
+  # for the test to find.
+  def wait_for_windows_to_unlock
+    deadline = monotonic + 10
+    File.open(File.join(@dir, "lock"), "a+") do |file|
+      sleep 0.01 until Duel::Lock.lock(file) || monotonic > deadline
+    end
+  end
+
+  def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
   def test_holds_it_and_says_whose_it_is
     skip "Windows keeps a locked file from being read" if windows?
 
@@ -214,6 +227,7 @@ class LockTest < DuelTest
   # A run that crashed holds nothing: its lock ended with it.
   def test_a_run_that_crashed
     end_holder(holder)
+    wait_for_windows_to_unlock if windows?
 
     assert_equal :ran, Duel::Lock.hold(@dir) { :ran }
   end
