@@ -69,7 +69,12 @@ class EndToEndComparingTest < DuelTest
   def test_the_same_code_passes
     base = project(File.join(tmpdir, "base"))
     candidate = project(File.join(tmpdir, "candidate"))
-    results, out = compare(base, candidate)
+    # (On JRuby, 5 workers of each version, the fewest judged by how they
+    # differ from each other: one JVM can run the same code several times
+    # slower than the next until its JIT catches up, as it may not in so
+    # short a warm-up on a busy machine. Judged over pairs, as fewer are,
+    # that looked like a slowdown.)
+    results, out = compare(base, candidate, processes: (RUBY_ENGINE == "jruby") ? 5 : 3)
 
     assert_equal ["work"], results.map(&:name)
     assert_empty results.reject(&:passed?), out
