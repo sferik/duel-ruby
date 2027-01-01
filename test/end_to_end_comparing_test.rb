@@ -19,9 +19,14 @@ class EndToEndComparingTest < DuelTest
     # TruffleRuby's grow to some 1.5 GB each as they warm up, and 16 of
     # them ran a CI runner out of memory.)
     fewer = Duel::JIT_WARM.zero? ? [] : %w[--processes 3]
+    # (No waits between its confirmations: see ConfirmTest.)
+    unwaiting = Duel::Settings.defaults.tap { |s| s.confirm_gap = 0.0 }
     duel = lambda do |dir, *options|
       out = StringIO.new
-      [Dir.chdir(dir) { Duel::CLI.new(["--base", base, "--jobs", "1", *fewer, *options], env: {}, out: out).run }, out.string]
+      status = stub(Duel::Settings, :defaults, -> { unwaiting.dup }) do
+        Dir.chdir(dir) { Duel::CLI.new(["--base", base, "--jobs", "1", *fewer, *options], env: {}, out: out).run }
+      end
+      [status, out.string]
     end
 
     assert_equal 0, duel.call(candidate).first

@@ -563,7 +563,8 @@ class TestingTest < DuelTest
     assert_equal %w[base/base-1 base/base-2 same/head-1 same/head-2], Dir[File.join(tmpdir, "*", "*-?")].map { |path| path.delete_prefix("#{tmpdir}/") }
     assert_includes passed.output, "1 benchmark in"
     assert_same config, Duel.config
-    failed = Duel::Testing.compare(base, slower, warm: warm, processes: 1, limit: 1.1)
+    # (No waits between its confirmations: see ConfirmTest.)
+    failed = Duel::Testing.compare(base, slower, warm: warm, processes: 1, limit: 1.1, confirm_gap: 0.0)
 
     refute_predicate failed, :passed?
     assert_includes failed["work"].regressed, "cpu"
