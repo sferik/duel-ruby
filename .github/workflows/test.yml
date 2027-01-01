@@ -32,6 +32,13 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels its run for the push before, to leave
+# the runners to the new one. Every other run has a group of its own, so
+# each commit on main is tested in full.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # The builds: each Ruby on each system is a queue of the test files.
 # `workers` is how many runners take files from it at once, and
 # `processes` how many each runner runs at once, as a runner has 4 cores
