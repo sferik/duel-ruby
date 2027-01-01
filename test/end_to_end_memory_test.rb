@@ -11,6 +11,7 @@ class EndToEndMemoryTest < DuelTest
   # its peak fails, and the same memory passes.
   def test_peak_memory
     skip "no way to tell the memory in use here" unless Duel::Native::Memory.used
+    skip "a JVM for every measurement: minutes of them there (JRuby runs it on Linux and macOS)" if RUBY_ENGINE == "jruby" && windows?
 
     # (With a setup of its own: the fresh workers measuring it run no trial.)
     benchmarks = %(require "sample"\nduel("big", judge: %i[timed counted peak_memory]) { once { @more = 0 }\n Sample.big.size + @more }\n)
